@@ -5,7 +5,6 @@ use std::time::{Duration, SystemTime};
 
 use anyhow::{Context, Result, anyhow};
 use bombadil::driver::RunId;
-use bombadil::specification::verifier::Verifier;
 use bombadil::{
     driver::{DriverEvent, InterfaceDriver, InterfaceSession},
     specification::domain::Snapshot,
@@ -46,9 +45,7 @@ pub struct BrowserDriver {
 impl InterfaceDriver for BrowserDriver {
     type Session = BrowserSession;
 
-    fn new_session(&self, _: RunId) -> Result<(Self::Session, Verifier)> {
-        let verifier = Verifier::new(&self.specification_bundle)?;
-
+    fn new_session(&self, _: RunId) -> Result<Self::Session> {
         let coverage = if self.browser_options.instrumentation
             == InstrumentationConfig::none()
         {
@@ -83,15 +80,12 @@ impl InterfaceDriver for BrowserDriver {
 
         browser.initiate()?;
 
-        Ok((
-            BrowserSession {
-                _chromium: chromium,
-                browser,
-                specification_bundle: self.specification_bundle.clone(),
-                coverage,
-            },
-            verifier,
-        ))
+        Ok(BrowserSession {
+            _chromium: chromium,
+            browser,
+            specification_bundle: self.specification_bundle.clone(),
+            coverage,
+        })
     }
 }
 
