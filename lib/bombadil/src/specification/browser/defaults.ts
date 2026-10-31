@@ -8,6 +8,7 @@ export {
 import {
   scroll,
   clicks,
+  hovers,
   inputs,
   navigation,
   waitOnce,
@@ -18,6 +19,7 @@ import { ActionTemplate, weighted } from "@antithesishq/bombadil/browser";
 export const defaultActions: ActionGenerator<ActionTemplate> = weighted([
   [100, clicks],
   [100, inputs],
+  [10, hovers],
   [50, scroll],
   [10, navigation],
   [1, waitOnce],

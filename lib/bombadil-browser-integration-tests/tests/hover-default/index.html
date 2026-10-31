@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Default Hover Test</title>
+    <style>
+        #items { display: none; }
+        .menu:hover > #items { display: block; }
+        p:hover { color: red; }
+    </style>
+</head>
+<body>
+    <h1>Default Hover Test</h1>
+    <p>Only changes colour.</p>
+    <div class="menu">
+        <span>Menu</span>
+        <ul id="items">
+            <li>Item</li>
+        </ul>
+    </div>
+</body>
+</html>
