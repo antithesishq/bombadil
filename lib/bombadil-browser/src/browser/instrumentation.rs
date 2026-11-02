@@ -53,6 +53,17 @@ pub fn instrument_js_coverage(
         )
         .context("failed enabling request interception")?;
 
+    // A service worker answers requests before Fetch interception sees them, so
+    // its scripts would run uninstrumented.
+    if config.instrument_files || config.instrument_inline {
+        connection
+            .send(
+                network::SetBypassServiceWorkerParams::new(true),
+                Some(session_id),
+            )
+            .context("failed bypassing service workers")?;
+    }
+
     let events = connection.events.subscribe::<fetch::EventRequestPaused>();
 
     let session_id = session_id.clone();

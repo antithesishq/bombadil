@@ -36,7 +36,7 @@ use bombadil::{
 };
 use bombadil_browser::{
     browser::actions::{BrowserAction, BrowserActionTemplate},
-    browser_options::{BrowserOptions, Emulation},
+    browser_options::{BrowserOptions, Emulation, VirtualTimePolicy},
     chromium::{self, LaunchOptions},
     convert::ToSchema,
     cookie::BrowserCookie,
@@ -115,6 +115,7 @@ struct BrowserIntegrationTest<'a> {
     instrumentation: InstrumentationConfig,
     requires_full_browser: bool,
     screenshot_check: Option<ScreenshotCheck>,
+    virtual_time_policy: Option<VirtualTimePolicy>,
 }
 
 /// A boolean extractor, and the size a screenshot only exceeds when showing
@@ -151,6 +152,7 @@ impl<'a> BrowserIntegrationTest<'a> {
             instrumentation: InstrumentationConfig::default(),
             requires_full_browser: false,
             screenshot_check: None,
+            virtual_time_policy: Some(VirtualTimePolicy::Advance),
         }
     }
 
@@ -243,6 +245,14 @@ impl<'a> BrowserIntegrationTest<'a> {
         self
     }
 
+    fn virtual_time_policy(
+        mut self,
+        virtual_time_policy: Option<VirtualTimePolicy>,
+    ) -> Self {
+        self.virtual_time_policy = virtual_time_policy;
+        self
+    }
+
     fn fixture_directory(name: &str) -> String {
         format!("{}/tests/{name}", env!("CARGO_MANIFEST_DIR"))
     }
@@ -274,6 +284,7 @@ impl<'a> BrowserIntegrationTest<'a> {
             instrumentation,
             requires_full_browser,
             screenshot_check,
+            virtual_time_policy,
         } = self;
         setup();
         let _guard = acquire();
@@ -477,9 +488,8 @@ impl<'a> BrowserIntegrationTest<'a> {
             extra_headers,
             cookies,
             // The screenshot check needs the page's clock to be the real one.
-            virtual_time_policy: screenshot_check.is_none().then_some(
-                bombadil_browser::browser_options::VirtualTimePolicy::Advance,
-            ),
+            virtual_time_policy: virtual_time_policy
+                .filter(|_| screenshot_check.is_none()),
         };
         let debugger_options = DebuggerOptions::Managed {
             launch_options: LaunchOptions {
@@ -1447,6 +1457,38 @@ export const servedByNetwork = now(() => {
     protocols.current.every((protocol) => protocol !== "")
   );
 });
+"##,
+        )
+        .run();
+}
+
+#[test]
+fn test_service_worker() {
+    BrowserIntegrationTest::new("service-worker")
+        .time_limit(Duration::from_secs(10))
+        // A worker that fetches during install never activates under
+        // virtual time.
+        .virtual_time_policy(None)
+        // Only script.js has blocks, so a block hit means the page ran the
+        // instrumented script and not the worker's cached copy.
+        .instrumentation(InstrumentationConfig {
+            instrument_files: true,
+            instrument_inline: false,
+        })
+        .expect_blocks_hit()
+        .specification(
+            r##"
+import { eventually } from "@antithesishq/bombadil";
+import { extract } from "@antithesishq/bombadil/browser";
+export { clicks } from "@antithesishq/bombadil/browser/defaults/actions";
+
+const count = extract((state) =>
+  Number(state.document.querySelector("#count")?.textContent)
+);
+
+export const scriptHandlesClicks = eventually(
+  () => count.current > 0
+).within(8, "seconds");
 "##,
         )
         .run();
