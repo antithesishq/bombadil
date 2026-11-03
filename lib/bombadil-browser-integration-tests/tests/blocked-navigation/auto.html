@@ -1,0 +1,12 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <title>Scripted on load</title>
+  </head>
+  <body>
+    <script>
+      sessionStorage.setItem("auto", "attempted");
+      location.href = `http://localhost:${parseInt(location.port) + 1}/blocked-navigation/outside.html`;
+    </script>
+  </body>
+</html>

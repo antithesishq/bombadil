@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <title>Blocked navigation</title>
+  </head>
+  <body>
+    <button id="stay">Stay</button>
+    <button id="scripted">Scripted</button>
+    <a id="auto" href="/blocked-navigation/auto.html">Scripted on load</a>
+    <a id="redirect">Server redirect</a>
+    <div id="attempts"></div>
+    <script>
+      const portOther = parseInt(location.port) + 1;
+      const attempt = (name) => sessionStorage.setItem(name, "attempted");
+
+      document.getElementById("scripted").addEventListener("click", () => {
+        attempt("scripted");
+        location.href = `http://localhost:${portOther}/blocked-navigation/outside.html`;
+      });
+      const redirect = document.getElementById("redirect");
+      redirect.href = `/redirect-to-port/${portOther}/blocked-navigation/outside.html`;
+      redirect.addEventListener("click", () => attempt("redirect"));
+
+      // An attempt is offered once, so that a run gets through all of them.
+      window.addEventListener("pageshow", () => {
+        const attempted = Object.keys(sessionStorage).sort();
+        for (const name of attempted) {
+          document.getElementById(name).hidden = true;
+        }
+        document.getElementById("attempts").textContent = attempted.join(", ");
+      });
+    </script>
+  </body>
+</html>
