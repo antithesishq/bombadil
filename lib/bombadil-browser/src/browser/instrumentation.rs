@@ -2,6 +2,7 @@ use anyhow::{Context, Result, anyhow, bail};
 use base64::Engine;
 use base64::prelude::BASE64_STANDARD;
 use cdp_protocol::cdp::browser_protocol::fetch;
+use cdp_protocol::cdp::browser_protocol::io;
 use cdp_protocol::cdp::browser_protocol::network;
 use cdp_protocol::cdp::browser_protocol::page;
 use cdp_protocol::cdp::browser_protocol::target::SessionId;
@@ -16,6 +17,10 @@ use url::Url;
 use crate::instrumentation;
 use crate::instrumentation::BlockRegistry;
 use crate::instrumentation::InstrumentationConfig;
+use crate::instrumentation::source_id::SourceId;
+use crate::instrumentation::source_map::{
+    self, Location, SourceMap, source_mapping_url,
+};
 use crate::match_pattern::MatchPattern;
 
 pub fn instrument_js_coverage(
@@ -66,6 +71,24 @@ pub fn instrument_js_coverage(
 
     let events = connection.events.subscribe::<fetch::EventRequestPaused>();
 
+    // Scripts wait for their source maps on a separate thread, one at a time,
+    // so requests without a map aren't held up.
+    let (source_map_jobs, source_map_jobs_rx) =
+        mpmc::unbounded::<SourceMapJob>();
+    let mut source_map_resolver = SourceMapResolver {
+        connection: connection.clone(),
+        session_id: session_id.clone(),
+        frame_id: frame_id_main.clone(),
+        allow_urls: allow_urls.clone(),
+        blocks: blocks.clone(),
+        source_maps: SourceMaps::new(SOURCE_MAPS_BYTES_MAX),
+    };
+    thread::spawn(move || {
+        for job in source_map_jobs_rx {
+            source_map_resolver.finish(job);
+        }
+    });
+
     let session_id = session_id.clone();
     let cleanup_connection = connection.clone();
     let cleanup_session_id = session_id.clone();
@@ -73,23 +96,11 @@ pub fn instrument_js_coverage(
     let worker = thread::spawn(move || -> Result<()> {
         let continue_request =
             |event: &fetch::EventRequestPaused| -> Result<()> {
-                connection
-                    .send(
-                        fetch::ContinueRequestParams::builder()
-                            .request_id(event.request_id.clone())
-                            .build()
-                            .map_err(|error| {
-                                anyhow!(
-                                    "failed building ContinueRequestParams: {}",
-                                    error
-                                )
-                            })?,
-                        Some(&session_id),
-                    )
-                    .map(|_| ())
-                    .context("failed continuing request")
+                continue_request(&connection, &session_id, event)
             };
-        let intercept = |event: &fetch::EventRequestPaused| -> Result<()> {
+        let intercept = |event: &fetch::EventRequestPaused| -> Result<
+            Option<ScriptAwaitingMap>,
+        > {
             let url = Url::parse(&event.request.url)
                 .context("request URL does not parse")?;
             let is_document =
@@ -105,7 +116,7 @@ pub fn instrument_js_coverage(
                 && event.response_error_reason.is_none()
             {
                 if interception != Interception::Block {
-                    return continue_request(event);
+                    return continue_request(event).map(|()| None);
                 }
                 log::info!("blocked navigation to disallowed URL: {url}");
                 // The browser shows its error page and the test strategy
@@ -122,21 +133,21 @@ pub fn instrument_js_coverage(
                         "failed blocking navigation to {url}: {error:#}"
                     );
                 }
-                return Ok(());
+                return Ok(None);
             }
 
             if interception != Interception::Instrument {
                 log::debug!(
                     "passing through request to a disallowed URL: {url}"
                 );
-                return continue_request(event);
+                return continue_request(event).map(|()| None);
             }
 
             // Any non-200 upstream response is forwarded as-is.
             if let Some(status) = event.response_status_code
                 && status != 200
             {
-                return continue_request(event);
+                return continue_request(event).map(|()| None);
             }
 
             let headers: HashMap<String, String> =
@@ -189,14 +200,18 @@ pub fn instrument_js_coverage(
                     );
                     body.clone()
                 } else {
-                    let instrumented =
-                        instrumentation::js::instrument_source_code(
+                    // Block IDs depend on the map, so wait for the map before
+                    // instrumenting.
+                    if source_mapping_url(&body).is_some() {
+                        return Ok(Some(ScriptAwaitingMap {
+                            url,
                             source_id,
-                            &body,
-                            // As we can't know if the script is an ES module or a regular script,
-                            // we use this source type to let the parser decide.
-                            SourceType::unambiguous(),
-                        )?;
+                            text: body,
+                            etag,
+                        }));
+                    }
+                    let instrumented =
+                        instrument_script(source_id, &body, None)?;
                     blocks.register(instrumented.blocks);
                     instrumented.text
                 }
@@ -223,85 +238,38 @@ pub fn instrument_js_coverage(
                 );
             };
 
-            // Exclude headers that are invalidated by instrumentation
-            // or connection-specific (hop-by-hop headers per HTTP
-            // specification)
-            let excluded_headers = [
-                "content-length",
-                "content-encoding",
-                "transfer-encoding",
-                "content-md5",
-                "digest",
-                "content-range",
-                "connection",
-                "keep-alive",
-                "proxy-authenticate",
-                "proxy-authorization",
-                "te",
-                "trailer",
-                "upgrade",
-                "etag",
-            ];
-
-            let mut builder = fetch::FulfillRequestParams::builder()
-                .request_id(event.request_id.clone())
-                .body(BASE64_STANDARD.encode(body_instrumented))
-                .response_code(200)
-                .response_header(fetch::HeaderEntry {
-                    name: "etag".to_string(),
-                    value: etag,
-                });
-
-            if let Some(headers) = &event.response_headers {
-                for header in headers {
-                    let name_lower = header.name.to_lowercase();
-                    if !excluded_headers.contains(&name_lower.as_str()) {
-                        builder = builder.response_header(fetch::HeaderEntry {
-                            name: header.name.clone(),
-                            value: header.value.clone(),
-                        });
-                    }
-                }
-            }
-
-            connection
-                .send(
-                    builder.build().map_err(|error| {
-                        anyhow!(
-                            "failed building FulfillRequestParams: {}",
-                            error
-                        )
-                    })?,
-                    Some(&session_id),
-                )
-                .context("failed fulfilling request")?;
-            log::debug!(
-                "intercepted and instrumented request: {}",
-                event.request.url
-            );
-            Ok(())
+            fulfill_request(
+                &connection,
+                &session_id,
+                event,
+                body_instrumented,
+                etag,
+            )?;
+            Ok(None)
         };
 
         while let Some(event) = events.next()? {
-            if let Err(error) = intercept(&event) {
-                let error_debug = format!("{error:?}");
-                if error_debug.contains("Invalid InterceptionId") {
-                    log::debug!(
-                        "interception invalidated (likely due to navigation): {}",
-                        event.request.url
-                    );
-                    continue;
+            match intercept(&event) {
+                Ok(None) => {}
+                Ok(Some(script)) => {
+                    let job = SourceMapJob { event, script };
+                    if let Err(mpmc::SendError(job)) = source_map_jobs.send(job)
+                    {
+                        finish_script(
+                            &connection,
+                            &session_id,
+                            &blocks,
+                            job,
+                            None,
+                        );
+                    }
                 }
-
-                log::warn!(
-                    "failed handling request to {}, continuing it as is: {error:#}",
-                    event.request.url
-                );
-                if let Err(error) = continue_request(&event) {
-                    log::warn!(
-                        "failed continuing request after handling it failed: {error:#}"
-                    );
-                }
+                Err(error) => continue_after_failure(
+                    &connection,
+                    &session_id,
+                    &event,
+                    error,
+                ),
             }
         }
 
@@ -331,6 +299,341 @@ pub fn instrument_js_coverage(
     });
 
     Ok(error_rx)
+}
+
+fn continue_request(
+    connection: &cdp::Connection,
+    session_id: &SessionId,
+    event: &fetch::EventRequestPaused,
+) -> Result<()> {
+    connection
+        .send(
+            fetch::ContinueRequestParams::builder()
+                .request_id(event.request_id.clone())
+                .build()
+                .map_err(|error| {
+                    anyhow!("failed building ContinueRequestParams: {}", error)
+                })?,
+            Some(session_id),
+        )
+        .map(|_| ())
+        .context("failed continuing request")
+}
+
+fn continue_after_failure(
+    connection: &cdp::Connection,
+    session_id: &SessionId,
+    event: &fetch::EventRequestPaused,
+    error: anyhow::Error,
+) {
+    let error_debug = format!("{error:?}");
+    if error_debug.contains("Invalid InterceptionId") {
+        log::debug!(
+            "interception invalidated (likely due to navigation): {}",
+            event.request.url
+        );
+        return;
+    }
+
+    log::warn!(
+        "failed handling request to {}, continuing it as is: {error:#}",
+        event.request.url
+    );
+    if let Err(error) = continue_request(connection, session_id, event) {
+        log::warn!(
+            "failed continuing request after handling it failed: {error:#}"
+        );
+    }
+}
+
+fn fulfill_request(
+    connection: &cdp::Connection,
+    session_id: &SessionId,
+    event: &fetch::EventRequestPaused,
+    body_instrumented: String,
+    etag: String,
+) -> Result<()> {
+    // Exclude headers that are invalidated by instrumentation
+    // or connection-specific (hop-by-hop headers per HTTP
+    // specification)
+    let excluded_headers = [
+        "content-length",
+        "content-encoding",
+        "transfer-encoding",
+        "content-md5",
+        "digest",
+        "content-range",
+        "connection",
+        "keep-alive",
+        "proxy-authenticate",
+        "proxy-authorization",
+        "te",
+        "trailer",
+        "upgrade",
+        "etag",
+    ];
+
+    let mut builder = fetch::FulfillRequestParams::builder()
+        .request_id(event.request_id.clone())
+        .body(BASE64_STANDARD.encode(body_instrumented))
+        .response_code(200)
+        .response_header(fetch::HeaderEntry {
+            name: "etag".to_string(),
+            value: etag,
+        });
+
+    if let Some(headers) = &event.response_headers {
+        for header in headers {
+            let name_lower = header.name.to_lowercase();
+            if !excluded_headers.contains(&name_lower.as_str()) {
+                builder = builder.response_header(fetch::HeaderEntry {
+                    name: header.name.clone(),
+                    value: header.value.clone(),
+                });
+            }
+        }
+    }
+
+    connection
+        .send(
+            builder.build().map_err(|error| {
+                anyhow!("failed building FulfillRequestParams: {}", error)
+            })?,
+            Some(session_id),
+        )
+        .context("failed fulfilling request")?;
+    log::debug!(
+        "intercepted and instrumented request: {}",
+        event.request.url
+    );
+    Ok(())
+}
+
+fn instrument_script(
+    source_id: SourceId,
+    text: &str,
+    source_map: Option<&SourceMap>,
+) -> Result<instrumentation::Instrumented> {
+    Ok(instrumentation::js::instrument_source_code(
+        source_id,
+        text,
+        // As we can't know if the script is an ES module or a regular script,
+        // we use this source type to let the parser decide.
+        SourceType::unambiguous(),
+        source_map,
+    )?)
+}
+
+struct ScriptAwaitingMap {
+    url: Url,
+    source_id: SourceId,
+    text: String,
+    etag: String,
+}
+
+struct SourceMapJob {
+    event: fetch::EventRequestPaused,
+    script: ScriptAwaitingMap,
+}
+
+fn finish_script(
+    connection: &cdp::Connection,
+    session_id: &SessionId,
+    blocks: &BlockRegistry,
+    SourceMapJob { event, script }: SourceMapJob,
+    source_map: Option<&SourceMap>,
+) {
+    let fulfilled =
+        instrument_script(script.source_id, &script.text, source_map).and_then(
+            |instrumented| {
+                blocks.register(instrumented.blocks);
+                fulfill_request(
+                    connection,
+                    session_id,
+                    &event,
+                    instrumented.text,
+                    script.etag,
+                )
+            },
+        );
+    if let Err(error) = fulfilled {
+        continue_after_failure(connection, session_id, &event, error);
+    }
+}
+
+struct SourceMapResolver {
+    connection: cdp::Connection,
+    session_id: SessionId,
+    frame_id: page::FrameId,
+    allow_urls: Vec<MatchPattern>,
+    blocks: BlockRegistry,
+    source_maps: SourceMaps<SourceMap>,
+}
+
+/// A dev server can serve a module under a new URL on every reload, each with
+/// its own small map. The map of a single large bundle can be tens of
+/// megabytes.
+const SOURCE_MAPS_BYTES_MAX: usize = 64 << 20;
+
+/// The parsed map of each script. Emptied before a map that would take it over
+/// `bytes_max`, so only a single map can be over.
+struct SourceMaps<M> {
+    bytes_max: usize,
+    bytes: usize,
+    maps: HashMap<SourceId, CachedMap<M>>,
+}
+
+struct CachedMap<M> {
+    etag: String,
+    source_map: M,
+    bytes: usize,
+}
+
+impl<M> SourceMaps<M> {
+    fn new(bytes_max: usize) -> Self {
+        SourceMaps {
+            bytes_max,
+            bytes: 0,
+            maps: HashMap::new(),
+        }
+    }
+
+    fn get(&self, source_id: &SourceId, etag: &str) -> Option<&M> {
+        let cached = self.maps.get(source_id)?;
+        (cached.etag == etag).then_some(&cached.source_map)
+    }
+
+    fn put(
+        &mut self,
+        source_id: SourceId,
+        etag: String,
+        source_map: M,
+        bytes: usize,
+    ) {
+        if let Some(replaced) = self.maps.remove(&source_id) {
+            self.bytes -= replaced.bytes;
+        }
+        if self.bytes + bytes > self.bytes_max {
+            self.maps.clear();
+            self.bytes = 0;
+        }
+        let cached = CachedMap {
+            etag,
+            source_map,
+            bytes,
+        };
+        self.maps.insert(source_id, cached);
+        self.bytes += bytes;
+    }
+}
+
+impl SourceMapResolver {
+    fn finish(&mut self, job: SourceMapJob) {
+        let script = &job.script;
+        if self
+            .source_maps
+            .get(&script.source_id, &script.etag)
+            .is_none()
+        {
+            match self.source_map(script) {
+                Ok((source_map, bytes)) => self.source_maps.put(
+                    script.source_id.clone(),
+                    script.etag.clone(),
+                    source_map,
+                    bytes,
+                ),
+                Err(error) => {
+                    log::debug!("no source map for {}: {error:#}", script.url);
+                }
+            }
+        }
+        let source_map = self.source_maps.get(&script.source_id, &script.etag);
+        finish_script(
+            &self.connection,
+            &self.session_id,
+            &self.blocks,
+            job,
+            source_map,
+        );
+    }
+
+    /// The script's map and the size of its JSON.
+    fn source_map(
+        &self,
+        script: &ScriptAwaitingMap,
+    ) -> Result<(SourceMap, usize)> {
+        let map_url = source_mapping_url(&script.text)
+            .context("the script names no map")?;
+        let json = match source_map::locate(&script.url, map_url)? {
+            Location::Inline(json) => json,
+            Location::Remote(url) => {
+                if Interception::of(&self.allow_urls, &url, false)
+                    != Interception::Instrument
+                {
+                    bail!("the map is at a disallowed URL: {url}");
+                }
+                self.load(&url)?
+            }
+        };
+        Ok((SourceMap::parse(&json)?, json.len()))
+    }
+
+    /// Loads `url` the way the page would, with its cookies and through the
+    /// browser's proxy.
+    fn load(&self, url: &Url) -> Result<String> {
+        let resource = self
+            .connection
+            .send(
+                network::LoadNetworkResourceParams {
+                    frame_id: Some(self.frame_id.clone()),
+                    url: url.to_string(),
+                    options: network::LoadNetworkResourceOptions::new(
+                        false, true,
+                    ),
+                },
+                Some(&self.session_id),
+            )
+            .context("failed loading the map")?
+            .resource;
+        let stream = match resource.stream {
+            Some(stream) if resource.success => stream,
+            _ => bail!(
+                "failed loading the map: {} (HTTP status {:?})",
+                resource.net_error_name.as_deref().unwrap_or("no error"),
+                resource.http_status_code,
+            ),
+        };
+        let json = self.read(url, stream).context("failed reading the map")?;
+        String::from_utf8(json).context("the map is not UTF-8")
+    }
+
+    fn read(&self, url: &Url, stream: io::StreamHandle) -> Result<Vec<u8>> {
+        let mut bytes = Vec::new();
+        let read = (|| -> Result<()> {
+            loop {
+                let chunk = self.connection.send(
+                    io::ReadParams::new(stream.clone()),
+                    Some(&self.session_id),
+                )?;
+                if chunk.base64_encoded == Some(true) {
+                    BASE64_STANDARD.decode_vec(&chunk.data, &mut bytes)?;
+                } else {
+                    bytes.extend_from_slice(chunk.data.as_bytes());
+                }
+                if chunk.eof {
+                    return Ok(());
+                }
+            }
+        })();
+        if let Err(error) = self
+            .connection
+            .post(io::CloseParams::new(stream), Some(&self.session_id))
+        {
+            log::debug!("failed closing the stream of {url}: {error:#}");
+        }
+        read?;
+        Ok(bytes)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -427,6 +730,28 @@ mod tests {
             patterns.push(MatchPattern::from_origin(&origin).unwrap());
         }
         patterns
+    }
+
+    #[hegel::test]
+    fn test_source_maps_keep_the_last_map_and_fit_the_others(tc: TestCase) {
+        let bytes_max = tc.draw(integers::<usize>());
+        let mut source_maps = SourceMaps::new(bytes_max);
+        let puts = tc.draw(integers::<usize>().max_value(20));
+        for map in 0..puts {
+            let script = tc.draw(sampled_from(vec!["/a.js", "/b.js", "/c.js"]));
+            let etag = tc.draw(sampled_from(vec!["1", "2"]));
+            let bytes = tc.draw(integers::<usize>().max_value(usize::MAX / 32));
+            let source_id = SourceId(script.into());
+            source_maps.put(source_id.clone(), etag.to_string(), map, bytes);
+
+            assert_eq!(source_maps.get(&source_id, etag), Some(&map));
+            let other = if etag == "1" { "2" } else { "1" };
+            assert_eq!(source_maps.get(&source_id, other), None);
+            let total: usize =
+                source_maps.maps.values().map(|cached| cached.bytes).sum();
+            assert_eq!(source_maps.bytes, total);
+            assert!(total <= bytes_max || source_maps.maps.len() == 1);
+        }
     }
 
     #[hegel::test]
