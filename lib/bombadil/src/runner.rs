@@ -11,7 +11,7 @@ use serde_json::json;
 
 use crate::antithesis;
 use crate::driver::{DriverEvent, InterfaceSession, TraceWriter};
-use crate::model::{Picked, StepError};
+use crate::model::{Picked, StepError, TemplateRegistry};
 use crate::specification::convert::{
     ToSchema, violation_with_pretty_functions,
 };
@@ -95,6 +95,7 @@ pub fn run<
     strategy: &mut Strategy,
     verifier: Verifier,
     writer: &mut Writer,
+    templates: Option<&TemplateRegistry>,
     interrupted: Arc<AtomicBool>,
 ) -> Result<Strategy::StopValue> {
     log::info!("starting test");
@@ -105,8 +106,15 @@ pub fn run<
         action_pending: false,
         error: None,
     };
-    let result =
-        run_test(session, verifier, writer, interrupted, strategy, &mut last);
+    let result = run_test(
+        session,
+        verifier,
+        writer,
+        templates,
+        interrupted,
+        strategy,
+        &mut last,
+    );
 
     let error = match &result {
         Ok(_) => last.error,
@@ -178,6 +186,7 @@ fn run_test<
     driver: &mut Session,
     mut verifier: Verifier,
     writer: &mut Writer,
+    templates: Option<&TemplateRegistry>,
     interrupted: Arc<AtomicBool>,
     strategy: &mut Strategy,
     last: &mut LastStep<Session::Action>,
@@ -257,6 +266,9 @@ fn run_test<
                 let actions = strategy.constrain(&state, step_result.actions);
                 let leaves = actions.leaves();
 
+                if let Some(templates) = templates {
+                    templates.record(&leaves)?;
+                }
                 writer.write(
                     &state,
                     &snapshots,
