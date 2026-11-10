@@ -114,6 +114,7 @@ impl TerminalIntegrationTest {
                     verifier,
                     &mut trace_writer,
                     None,
+                    None,
                     Arc::new(AtomicBool::new(false)),
                 )?;
                 Ok(strategy.violations_count)

@@ -32,7 +32,7 @@ use bombadil::{
     antithesis,
     driver::{RunId, TraceWriter},
     fuzzer,
-    model::{Recorded, TemplateRegistry},
+    model::{Recorded, TemplateRegistry, Weights},
     specification::{bundler::bundle, verifier::Specification},
     styled,
 };
@@ -40,7 +40,7 @@ use bombadil_browser::strategy::{
     ExitReason, TestMode, TestResult, TestStrategy,
 };
 use bombadil_browser::{
-    browser::actions::BrowserAction,
+    browser::actions::{BrowserAction, BrowserActionTemplate},
     instrumentation::{
         self, BlockRegistry, CoverageComponents, InstrumentationConfig,
     },
@@ -376,6 +376,10 @@ pub struct FuzzOptions {
     /// s (seconds), m (minutes), h (hours), or d (days).
     #[arg(long, value_parser = duration::parse_duration, default_value = "30s")]
     pub time_limit_run: Duration,
+    /// Learned action weights (JSON) to pick actions by in the states they
+    /// cover. Other states use spec weights.
+    #[arg(long, value_name = "WEIGHTS_FILE")]
+    pub weights: Option<PathBuf>,
 }
 
 #[derive(Clone)]
@@ -992,6 +996,12 @@ fn browser_fuzz(
         ActionTemplates::create(&shared_options.action_templates)?;
     let specification = load_specification(&shared_options.target);
 
+    let weights = fuzz_options
+        .weights
+        .as_deref()
+        .map(Weights::<BrowserActionTemplate>::load)
+        .transpose()?;
+
     let interrupted = Arc::new(AtomicBool::new(false));
     {
         let interrupted = interrupted.clone();
@@ -1030,6 +1040,7 @@ fn browser_fuzz(
             allow_urls: allow_urls.clone(),
             quiet: true,
         },
+        weights,
         interrupted,
         time_limit_fuzz: fuzz_options.time_limit_fuzz,
         time_limit_run: fuzz_options.time_limit_run,

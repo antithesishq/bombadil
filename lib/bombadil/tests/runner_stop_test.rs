@@ -52,6 +52,9 @@ impl ActionTemplate<FakeAction> for FakeAction {
     fn category_hash<H: std::hash::Hasher>(&self, hasher: &mut H) {
         hasher.write_u8(0)
     }
+    fn contains(&self, other: &Self) -> bool {
+        self == other
+    }
 }
 
 impl FromGeneratedAction for FakeAction {
@@ -227,6 +230,7 @@ fn interrupt_before_run_terminates_driver_and_invokes_on_interrupted() {
         &mut strategy,
         verifier,
         &mut trace_writer,
+        None,
         None,
         interrupted,
     )
@@ -414,6 +418,7 @@ fn run_stuck<const STALL_MILLIS: u64>(
         dummy_verifier(),
         &mut writer,
         None,
+        None,
         interrupted,
     );
     StuckRunOutcome {
@@ -576,6 +581,7 @@ fn run_failing(
         &mut strategy,
         dummy_verifier(),
         &mut writer,
+        None,
         None,
         Arc::new(AtomicBool::new(true)),
     );
