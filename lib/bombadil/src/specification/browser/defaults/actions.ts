@@ -441,6 +441,71 @@ export const inputs: ActionGenerator<ActionTemplate> = actions(() => {
   }
 });
 
+// Viewport
+
+/**
+ * The texts of the page's media queries that match right now, sorted. It
+ * changes when the page switches between its responsive layouts.
+ */
+export const mediaQueriesActive = extract((state) => {
+  const active: string[] = [];
+  for (const query of state.mediaQueries) {
+    if (query.active) active.push(query.text);
+  }
+  return active;
+}).setStateKeyBehavior("default");
+
+const VIEWPORT_MIN = 200;
+const VIEWPORT_MAX = 4000;
+
+function addEdges(pixels: number, edges: Set<number>): void {
+  for (const edge of [
+    Math.ceil(pixels) - 1,
+    Math.floor(pixels),
+    Math.floor(pixels) + 1,
+  ]) {
+    if (edge >= VIEWPORT_MIN && edge <= VIEWPORT_MAX) edges.add(edge);
+  }
+}
+
+const WIDTH_FEATURES = ["width", "min-width", "max-width"];
+const HEIGHT_FEATURES = ["height", "min-height", "max-height"];
+
+const viewportEdges = extract((state) => {
+  const widths = new Set<number>();
+  const heights = new Set<number>();
+  for (const query of state.mediaQueries) {
+    for (const { feature, pixels } of query.expressions) {
+      if (pixels === null) continue;
+      if (WIDTH_FEATURES.includes(feature)) addEdges(pixels, widths);
+      else if (HEIGHT_FEATURES.includes(feature)) addEdges(pixels, heights);
+    }
+  }
+  return { widths: [...widths], heights: [...heights] };
+}).setStateKeyBehavior("excluded");
+
+/**
+ * Resizes the viewport to the sizes right around the lengths in the page's
+ * own media queries, where its layout may change. Generates nothing for a
+ * page without such media queries.
+ */
+export const viewports: ActionGenerator<ActionTemplate> = actions(() => {
+  if (contentType.current !== "text/html") return [];
+  const { width, height } = window.current.inner;
+  const resizes: ActionTemplate[] = [];
+  for (const edge of viewportEdges.current.widths) {
+    if (edge !== width) {
+      resizes.push({ SetViewport: { width: edge, height } });
+    }
+  }
+  for (const edge of viewportEdges.current.heights) {
+    if (edge !== height) {
+      resizes.push({ SetViewport: { width, height: edge } });
+    }
+  }
+  return resizes;
+});
+
 // Navigation
 
 export const back: ActionGenerator<ActionTemplate> = actions(() => {

@@ -8,7 +8,7 @@ use cdp_protocol::cdp::browser_protocol::target::SessionId;
 use cdp_protocol::cdp::js_protocol::runtime;
 use cdp_protocol::cdp::{
     browser_protocol::{
-        headless_experimental,
+        css, headless_experimental,
         page::{self, CaptureScreenshotFormat},
         performance,
     },
@@ -58,6 +58,7 @@ pub struct BrowserState {
     pub coverage: Coverage,
     pub screenshot: Arc<PendingScreenshot>,
     pub resources: Resources,
+    pub media_queries: Vec<MediaQuery>,
 }
 
 impl RunState for BrowserState {
@@ -384,6 +385,58 @@ impl Resources {
     }
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub struct MediaQuery {
+    pub text: String,
+    pub active: bool,
+    pub expressions: Vec<MediaExpression>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct MediaExpression {
+    pub feature: String,
+    pub value: f64,
+    pub unit: String,
+    pub pixels: Option<f64>,
+}
+
+impl MediaQuery {
+    /// One entry per distinct query text, sorted by text.
+    pub fn from_medias(medias: Vec<css::CssMedia>) -> Vec<Self> {
+        let mut queries: Vec<Self> = medias
+            .into_iter()
+            .filter(|media| !media.text.is_empty())
+            .map(|media| {
+                let mut active = false;
+                let mut expressions = Vec::new();
+                for query in media.media_list.into_iter().flatten() {
+                    active |= query.active;
+                    expressions.extend(query.expressions.into_iter().map(
+                        |expression| MediaExpression {
+                            feature: expression.feature,
+                            value: expression.value,
+                            unit: expression.unit,
+                            pixels: expression.computed_length,
+                        },
+                    ));
+                }
+                MediaQuery {
+                    text: media.text,
+                    active,
+                    expressions,
+                }
+            })
+            .collect();
+        queries.sort_unstable_by(|a, b| a.text.cmp(&b.text));
+        queries.dedup_by(|duplicate, kept| {
+            let same = duplicate.text == kept.text;
+            kept.active |= same && duplicate.active;
+            same
+        });
+        queries
+    }
+}
+
 #[derive(Deserialize)]
 struct RuntimeStateSnapshot {
     url: String,
@@ -462,6 +515,9 @@ impl BrowserState {
         let navigation_history = connection
             .request(page::GetNavigationHistoryParams {}, Some(session_id))
             .context("requesting capture navigation history")?;
+        let media_queries = connection
+            .request(css::GetMediaQueriesParams {}, Some(session_id))
+            .context("requesting capture media queries")?;
 
         // Navigation history is independent of runtime evaluation. Metrics must
         // follow the coverage and transition-hash work in the runtime snapshot.
@@ -474,6 +530,9 @@ impl BrowserState {
         let navigation_history_result = navigation_history
             .wait()
             .context("reading capture navigation history")?;
+        let media_queries_result = media_queries
+            .wait()
+            .context("reading capture media queries")?;
         let performance_metrics_result = connection
             .send(performance::GetMetricsParams {}, Some(session_id))
             .context("reading capture performance metrics")?;
@@ -533,6 +592,7 @@ impl BrowserState {
             },
             screenshot,
             resources,
+            media_queries: MediaQuery::from_medias(media_queries_result.medias),
         })
     }
 

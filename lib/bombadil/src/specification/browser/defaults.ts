@@ -11,6 +11,7 @@ import {
   hovers,
   inputs,
   navigation,
+  viewports,
   waitOnce,
 } from "@antithesishq/bombadil/browser/defaults/actions";
 import { ActionGenerator } from "@antithesishq/bombadil";
@@ -22,5 +23,6 @@ export const defaultActions: ActionGenerator<ActionTemplate> = weighted([
   [10, hovers],
   [50, scroll],
   [10, navigation],
+  [5, viewports],
   [1, waitOnce],
 ]);

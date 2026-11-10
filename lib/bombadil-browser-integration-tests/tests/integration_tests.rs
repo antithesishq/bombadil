@@ -1737,6 +1737,51 @@ export const viewportApplied = eventually(() => size.current === "1024x768");
 }
 
 #[test]
+fn test_media_queries() {
+    BrowserIntegrationTest::new("media-queries")
+        .time_limit(Duration::from_secs(10))
+        .specification(
+            r##"
+import { always, eventually } from "@antithesishq/bombadil";
+import { extract } from "@antithesishq/bombadil/browser";
+import {
+  mediaQueriesActive,
+  viewports,
+} from "@antithesishq/bombadil/browser/defaults/actions";
+
+export { viewports };
+
+const queries: [string, (width: number) => boolean][] = [
+  ["(min-width: 300px)", (width) => width >= 300],
+  ["(400px <= width < 2000px)", (width) => width >= 400 && width < 2000],
+  ["(min-width: 600px)", (width) => width >= 600],
+  ["screen and (max-width: 600px)", (width) => width <= 600],
+  ["(max-width: 899px)", (width) => width <= 899],
+  ["(min-width: 75em)", (width) => width >= 1200],
+  ["(width >= 1500px)", (width) => width >= 1500],
+  ["(min-width: 1700px)", (width) => width >= 1700],
+  ["(min-width: 1800px)", (width) => width >= 1800],
+];
+
+const widthInner = extract((state) => state.window.innerWidth);
+
+export const activeQueriesFollowWidth = always(() => {
+  const expected = queries
+    .filter(([, matches]) => matches(widthInner.current))
+    .map(([text]) => text)
+    .sort();
+  return JSON.stringify(mediaQueriesActive.current) === JSON.stringify(expected);
+});
+
+export const reachesCrossOriginQuery = eventually(() =>
+  mediaQueriesActive.current.includes("(min-width: 1700px)"),
+);
+"##,
+        )
+        .run();
+}
+
+#[test]
 fn test_custom_element_slot() {
     BrowserIntegrationTest::new("custom-element-slot")
         .time_limit(Duration::from_secs(5))
