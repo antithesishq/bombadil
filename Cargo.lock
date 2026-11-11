@@ -581,6 +581,7 @@ dependencies = [
  "hegeltest",
  "hotpath",
  "include_dir",
+ "insta",
  "libghostty-vt",
  "log",
  "mime_guess",

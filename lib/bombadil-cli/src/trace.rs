@@ -46,6 +46,10 @@ pub struct TraceArgs {
     /// it holds the same screenshot, and refused otherwise
     #[arg(long, value_name = "DIRECTORY")]
     screenshots: Option<PathBuf>,
+    /// With --json, leave the snapshots the specification excludes from
+    /// the state key out of each state's metadata
+    #[arg(long)]
+    drop_excluded: bool,
 }
 
 /// States to show, by index.
@@ -171,6 +175,9 @@ fn show_into(
     if args.screenshots.is_some() && states.driver != TraceDriver::Browser {
         bail!("--screenshots only applies to browser traces");
     }
+    if args.drop_excluded && !args.json {
+        bail!("--drop-excluded only applies with --json");
+    }
     let mut extracted = args
         .screenshots
         .as_ref()
@@ -231,14 +238,20 @@ fn show_into(
         };
         if args.json {
             // The metadata as written, so its numbers aren't rounded.
-            let mut line = format!(
-                r#"{{"index":{},"metadata":{},"payload_bytes":{}"#,
-                state.index,
-                state.metadata.get(),
-                state
-                    .payload_length
-                    .map_or("null".to_string(), |length| length.to_string())
-            );
+            let mut line = format!(r#"{{"index":{},"metadata":"#, state.index);
+            if args.drop_excluded {
+                push_without_excluded_snapshots(
+                    &mut line,
+                    state.metadata.get(),
+                );
+            } else {
+                line.push_str(state.metadata.get());
+            }
+            line.push_str(r#","payload_bytes":"#);
+            match state.payload_length {
+                Some(length) => line.push_str(&length.to_string()),
+                None => line.push_str("null"),
+            }
             if show_screen {
                 // A string of the screen's lines, or null without one.
                 let screen = screen.as_ref().map(|lines| lines.join("\n"));
@@ -285,6 +298,30 @@ fn show_into(
         );
     }
     Ok(())
+}
+
+/// Appends `metadata` to `line` without the entries of its `snapshots`
+/// array that have `excluded` set to true. Metadata that doesn't parse is
+/// copied as written.
+fn push_without_excluded_snapshots(line: &mut String, metadata: &str) {
+    use std::fmt::Write as _;
+    let Ok(mut metadata) = serde_json::from_str::<serde_json::Value>(metadata)
+    else {
+        line.push_str(metadata);
+        return;
+    };
+    if let Some(snapshots) = metadata
+        .get_mut("snapshots")
+        .and_then(serde_json::Value::as_array_mut)
+    {
+        snapshots.retain(|snapshot| {
+            snapshot
+                .get("excluded")
+                .and_then(serde_json::Value::as_bool)
+                != Some(true)
+        });
+    }
+    write!(line, "{metadata}").expect("writing to a string");
 }
 
 /// [`show_into`], returning what `--screenshots` wrote.
@@ -965,6 +1002,7 @@ impl TraceArgs {
             screen: false,
             color: false,
             screenshots: None,
+            drop_excluded: false,
         }
     }
 }
@@ -975,6 +1013,7 @@ mod tests {
     use bombadil_trace::{
         TRACE_FILE_NAME, TraceDriver, tag, write_envelope, write_record,
     };
+    use insta::assert_snapshot;
     use serde_json::Value;
 
     /// Writes a trace of 4 states, ended with an end record if `finished`.
@@ -1204,6 +1243,49 @@ mod tests {
         for line in json.lines() {
             serde_json::from_str::<Value>(line).unwrap();
         }
+    }
+
+    #[test]
+    fn drops_excluded_snapshots() {
+        let directory = tempfile::tempdir().unwrap();
+        write_states(
+            directory.path(),
+            &[
+                br#"{"a":1.50,"snapshots":[{"name":"x","excluded":true},{"name":"y"}],"b":2}"#,
+                br#"{"snapshots":[{"name":"x","excluded":true}],"b":1e400}"#,
+                br#"{"snapshots": [ {"name":"x", "excluded" : true} , {"name":"y","excluded":false} ]}"#,
+                br#"{"snapshots":[{"excluded":"true"},{"excluded":null},{"value":{"excluded":true}},[{"excluded":true}],null]}"#,
+                br#"{"snapshots":[{"excluded":true},{"excluded":true}],"excluded":true}"#,
+                br#"{"action":null}"#,
+                br#"{"snapshots":{"excluded":true}}"#,
+                br#"[{"snapshots":[{"excluded":true}]}]"#,
+            ],
+        );
+        let args = TraceArgs {
+            json: true,
+            drop_excluded: true,
+            ..TraceArgs::new(directory.path().join(TRACE_FILE_NAME))
+        };
+        assert_snapshot!(output(&args), @r#"
+        {"index":0,"metadata":{"a":1.5,"snapshots":[{"name":"y"}],"b":2},"payload_bytes":null}
+        {"index":1,"metadata":{"snapshots":[{"name":"x","excluded":true}],"b":1e400},"payload_bytes":null}
+        {"index":2,"metadata":{"snapshots":[{"name":"y","excluded":false}]},"payload_bytes":null}
+        {"index":3,"metadata":{"snapshots":[{"excluded":"true"},{"excluded":null},{"value":{"excluded":true}},[{"excluded":true}],null]},"payload_bytes":null}
+        {"index":4,"metadata":{"snapshots":[],"excluded":true},"payload_bytes":null}
+        {"index":5,"metadata":{"action":null},"payload_bytes":null}
+        {"index":6,"metadata":{"snapshots":{"excluded":true}},"payload_bytes":null}
+        {"index":7,"metadata":[{"snapshots":[{"excluded":true}]}],"payload_bytes":null}
+        "#);
+        let error = show(
+            &TraceArgs {
+                json: false,
+                ..args
+            },
+            &mut Vec::new(),
+        )
+        .map(drop)
+        .unwrap_err();
+        assert_snapshot!(error, @"--drop-excluded only applies with --json");
     }
 
     #[test]
