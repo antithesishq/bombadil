@@ -6,7 +6,6 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::{Context, Result, anyhow, bail};
-use base64::{Engine as _, engine::general_purpose::STANDARD};
 use boa_engine::JsValue;
 use bombadil::driver::{
     DriverEvent, InterfaceDriver, InterfaceSession, RunId, RunState,
@@ -58,19 +57,15 @@ impl InterfaceDriver for ExternalDriver {
         thread::Builder::new()
             .name("bombadil-rpc-reader".to_string())
             .spawn(move || {
-                for line in BufReader::new(stdout).lines() {
-                    let message =
-                        line.map_err(anyhow::Error::from).and_then(|line| {
-                            json::from_str::<DriverMessage>(&line).with_context(
-                                || {
-                                    format!(
-                                        "invalid message from driver: {line}"
-                                    )
-                                },
-                            )
-                        });
-                    let failed = message.is_err();
-                    if sender.send(message).is_err() || failed {
+                let mut stdout = BufReader::new(stdout);
+                loop {
+                    let received = match receive(&mut stdout) {
+                        Ok(Some(received)) => Ok(received),
+                        Ok(None) => break,
+                        Err(error) => Err(error),
+                    };
+                    let failed = received.is_err();
+                    if sender.send(received).is_err() || failed {
                         break;
                     }
                 }
@@ -92,7 +87,7 @@ impl InterfaceDriver for ExternalDriver {
 pub struct ExternalSession {
     child: Child,
     stdin: Option<ChildStdin>,
-    messages: mpsc::Receiver<Result<DriverMessage>>,
+    messages: mpsc::Receiver<Result<Received>>,
     extractor: SnapshotExtractor,
     stall_timeout: Duration,
     last_timestamp: Option<SystemTime>,
@@ -109,6 +104,54 @@ pub struct ExternalState {
     pub not_applied: Option<String>,
 }
 
+/// A message from the driver, with the screenshot that followed it.
+struct Received {
+    message: DriverMessage,
+    screenshot_png: Option<Arc<Vec<u8>>>,
+}
+
+/// Reads the driver's next message: one line of JSON and, after a `state`
+/// with `screenshot_png_bytes`, that many bytes of PNG. Returns `None` once
+/// the driver has closed its stdout.
+fn receive(stdout: &mut impl BufRead) -> Result<Option<Received>> {
+    let mut line = String::new();
+    if stdout.read_line(&mut line)? == 0 {
+        return Ok(None);
+    }
+    let line = line.trim_end_matches(['\n', '\r']);
+    let message = json::from_str::<DriverMessage>(line)
+        .with_context(|| format!("invalid message from driver: {line}"))?;
+    let screenshot_png = match &message {
+        DriverMessage::State {
+            screenshot_png_bytes: Some(length),
+            ..
+        } => Some(Arc::new(read_screenshot(stdout, *length)?)),
+        _ => None,
+    };
+    Ok(Some(Received {
+        message,
+        screenshot_png,
+    }))
+}
+
+fn read_screenshot(stdout: &mut impl BufRead, length: u64) -> Result<Vec<u8>> {
+    // Checked before allocating, since the length is the driver's claim.
+    let length = usize::try_from(length)
+        .ok()
+        .filter(|length| *length <= bombadil_trace::RECORD_PAYLOAD_BYTES_MAX)
+        .ok_or_else(|| {
+            anyhow!("screenshot_png_bytes exceeds the trace payload limit")
+        })?;
+    let mut bytes = vec![0; length];
+    stdout.read_exact(&mut bytes).with_context(|| {
+        format!("driver closed its stdout within a {length} byte screenshot")
+    })?;
+    if !bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        bail!("screenshot is not a PNG image");
+    }
+    Ok(bytes)
+}
+
 impl RunState for ExternalState {
     fn timestamp(&self) -> Time {
         Time::from_system_time(self.timestamp)
@@ -117,7 +160,11 @@ impl RunState for ExternalState {
 
 impl ExternalSession {
     fn handshake(&mut self) -> Result<()> {
-        match self.messages.recv_timeout(HANDSHAKE_TIMEOUT) {
+        let received = self
+            .messages
+            .recv_timeout(HANDSHAKE_TIMEOUT)
+            .map(|received| received.map(|received| received.message));
+        match received {
             Ok(Ok(DriverMessage::Hello {
                 protocol,
                 name,
@@ -241,36 +288,22 @@ impl InterfaceSession for ExternalSession {
         timeout: Duration,
     ) -> Option<DriverEvent<ExternalState>> {
         let error = |error: anyhow::Error| DriverEvent::Error(Arc::new(error));
-        Some(match self.messages.recv_timeout(timeout) {
+        let (message, screenshot_png) =
+            match self.messages.recv_timeout(timeout) {
+                Ok(Ok(received)) => {
+                    (Ok(Ok(received.message)), received.screenshot_png)
+                }
+                Ok(Err(cause)) => (Ok(Err(cause)), None),
+                Err(cause) => (Err(cause), None),
+            };
+        Some(match message {
             Ok(Ok(DriverMessage::State {
                 state,
-                screenshot_png,
+                screenshot_png_bytes: _,
                 settled,
                 not_applied,
                 timestamp_us,
             })) => {
-                let screenshot_png = match screenshot_png
-                    .map(|encoded| {
-                        let bytes = STANDARD
-                            .decode(encoded)
-                            .context("invalid base64 in screenshot_png")?;
-                        if !bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
-                            bail!("screenshot_png is not a PNG image");
-                        }
-                        if bytes.len()
-                            > bombadil_trace::RECORD_PAYLOAD_BYTES_MAX
-                        {
-                            bail!(
-                                "screenshot_png exceeds the trace payload limit"
-                            );
-                        }
-                        Ok(Arc::new(bytes))
-                    })
-                    .transpose()
-                {
-                    Ok(image) => image,
-                    Err(cause) => return Some(error(cause)),
-                };
                 let timestamp =
                     timestamp_us.map_or_else(SystemTime::now, |micros| {
                         SystemTime::UNIX_EPOCH + Duration::from_micros(micros)

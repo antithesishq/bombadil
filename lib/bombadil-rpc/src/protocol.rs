@@ -1,6 +1,7 @@
 //! Messages of the external driver protocol, version
 //! [`PROTOCOL_VERSION`]. Each message is one line of JSON on the driver's
-//! stdin (from Bombadil) or stdout (from the driver). See `PROTOCOL.md`.
+//! stdin (from Bombadil) or stdout (from the driver), where a `state` may
+//! be followed by the bytes of its screenshot. See `PROTOCOL.md`.
 
 use serde::{Deserialize, Serialize};
 use serde_json as json;
@@ -25,8 +26,11 @@ pub enum DriverMessage {
     /// The app's state: once after `hello`, and once after each `apply`.
     State {
         state: json::Value,
+        /// The length of a PNG screenshot of this state. That many bytes
+        /// follow the message's newline, as they are, before the next
+        /// message.
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        screenshot_png: Option<String>,
+        screenshot_png_bytes: Option<u64>,
         /// `false` if the driver gave up waiting for the app to settle and
         /// reports the state as it was.
         #[serde(default = "settled_default", skip_serializing_if = "is_true")]

@@ -7,7 +7,8 @@ a child process (`bombadil external test --specification app.spec.ts --
 messages as **newline-delimited JSON**:
 
 - Bombadil writes to the driver's **stdin**.
-- The driver writes to its **stdout**, and only protocol messages. Logs go
+- The driver writes to its **stdout**, and only protocol messages (and the
+  bytes of screenshots, see below). Logs go
   to **stderr**, which Bombadil passes through.
 
 Every message is an object with a `"type"` field. Bombadil sets the
@@ -53,7 +54,7 @@ error, or writing a line that isn't a valid message, also ends the run.
 | Message | Fields |
 | --- | --- |
 | `hello` | `protocol`: integer, `name`: string, `stall_timeout_ms`: optional integer |
-| `state` | `state`: any JSON value, `settled`: optional boolean, `not_applied`: optional string, `timestamp_us`: optional integer |
+| `state` | `state`: any JSON value, `settled`: optional boolean, `not_applied`: optional string, `timestamp_us`: optional integer, `screenshot_png_bytes`: optional integer |
 | `error` | `message`: string |
 
 ### From Bombadil
@@ -87,6 +88,28 @@ these fields in the trace, but specifications don't see them:
   that reads a device's clock must convert to the host's. It must not go
   backwards within a session. Defaults to when Bombadil receives the
   state.
+- `screenshot_png_bytes`: the length in bytes of a PNG screenshot of the
+  state. See below.
+
+## Screenshots
+
+A `state` can carry a screenshot, which Bombadil stores in the trace. The
+image isn't part of the JSON. The driver sets `screenshot_png_bytes` to
+the image's length, and writes exactly that many bytes of PNG right after
+the newline that ends the message. The next message starts right after
+the last byte, with no separator:
+
+```
+{"type":"state","state":{...},"screenshot_png_bytes":48213}\n
+<48213 bytes of PNG>{"type":"state","state":{...}}\n
+```
+
+The bytes are the file as it is: not base64, not escaped. A driver must
+write them to stdout as binary, and flush after them, not after the
+newline. Bombadil ends the run if the bytes don't start with the PNG
+signature or the length is above 256 MiB. A driver that writes fewer
+bytes than it declared stalls, since Bombadil reads the following
+messages as image data.
 
 ## Actions
 

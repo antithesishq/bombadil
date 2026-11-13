@@ -63,6 +63,13 @@ fn driver(env: &[&str]) -> (ExternalDriver, Arc<str>, NamedTempFile) {
     (driver, specification_bundle, specification)
 }
 
+/// A file holding a screenshot for the counter driver to send.
+fn screenshot_file(content: &[u8]) -> NamedTempFile {
+    let mut file = NamedTempFile::new().unwrap();
+    file.write_all(content).unwrap();
+    file
+}
+
 #[test]
 fn rejects_driver_with_other_protocol_version() {
     let (driver, _, _specification) = driver(&["PROTOCOL=7"]);
@@ -123,9 +130,11 @@ fn terminating_a_session_stops_what_its_driver_started() {
 
 #[hegel::test(test_cases = 50)]
 fn counter_runs_match_the_model(tc: TestCase) {
-    use base64::{Engine as _, engine::general_purpose::STANDARD};
-    let png = b"\x89PNG\r\n\x1a\nexternal screenshot fixture";
-    let screenshot = format!("SCREENSHOT_PNG={}", STANDARD.encode(png));
+    // Bytes that are neither UTF-8 nor free of newlines, as in a real PNG.
+    let png = b"\x89PNG\r\n\x1a\nexternal\n\xff\x00 screenshot fixture\n";
+    let screenshot_file = screenshot_file(png);
+    let screenshot =
+        format!("SCREENSHOT_FILE={}", screenshot_file.path().display());
     let epoch = tc.draw(
         integers::<u64>()
             .min_value(1_000_000)
@@ -214,7 +223,7 @@ fn counter_runs_match_the_model(tc: TestCase) {
         assert_eq!(state.metadata["timestamp"], json!(timestamp));
         assert_eq!(state.metadata["settled"], json!(settled));
         assert_eq!(state.metadata["not_applied"], json!(not_applied));
-        assert!(state.metadata.get("screenshot_png").is_none());
+        assert!(state.metadata.get("screenshot_png_bytes").is_none());
         assert_eq!(
             state.payload.as_deref(),
             (value["count"] == 0).then_some(png.as_slice())
@@ -231,11 +240,21 @@ fn counter_runs_match_the_model(tc: TestCase) {
 
 #[test]
 fn rejects_invalid_screenshots() {
-    for (value, expected) in
-        [("!", "invalid base64"), ("bm90IHBuZw==", "not a PNG")]
-    {
-        let (driver, _, _specification) =
-            driver(&[&format!("SCREENSHOT_PNG={value}")]);
+    let png = b"\x89PNG\r\n\x1a\nexternal screenshot fixture";
+    let too_large = format!("SCREENSHOT_BYTES={}", u64::MAX);
+    for (content, declared, expected) in [
+        (b"not png".as_slice(), "X=", "not a PNG"),
+        (
+            png.as_slice(),
+            too_large.as_str(),
+            "exceeds the trace payload limit",
+        ),
+        (png.as_slice(), "SCREENSHOT_BYTES=-1", "invalid message"),
+    ] {
+        let screenshot_file = screenshot_file(content);
+        let file =
+            format!("SCREENSHOT_FILE={}", screenshot_file.path().display());
+        let (driver, _, _specification) = driver(&[&file, declared]);
         let mut session = driver.new_session(RunId::default()).unwrap();
         let Some(DriverEvent::Error(error)) =
             session.next_event(Duration::from_secs(10))

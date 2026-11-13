@@ -4,6 +4,8 @@
 # With $STALL_MS set, it declares that stall timeout and then hangs.
 # With $CHILD_PIDFILE set, it starts a long-running child and writes its pid
 # there, without ever stopping it.
+# With $SCREENSHOT_FILE set, it sends that file as the screenshot of every
+# state with a count of zero, declaring its length, or $SCREENSHOT_BYTES.
 # With $EXTRAS set, it timestamps each state itself (one millisecond apart,
 # from $EXTRAS microseconds), reports states after an increment as not
 # settled, and doesn't apply a reset of a count that is already zero.
@@ -15,8 +17,9 @@ if [ -n "$CHILD_PIDFILE" ]; then
 fi
 state() {
   screenshot=
-  if [ -n "$SCREENSHOT_PNG" ] && [ "$count" -eq 0 ]; then
-    screenshot=",\"screenshot_png\":\"$SCREENSHOT_PNG\""
+  if [ -n "$SCREENSHOT_FILE" ] && [ "$count" -eq 0 ]; then
+    bytes=${SCREENSHOT_BYTES:-$(($(wc -c <"$SCREENSHOT_FILE")))}
+    screenshot=",\"screenshot_png_bytes\":$bytes"
   fi
   if [ -n "$EXTRAS" ]; then
     printf '{"type":"state","state":{"count":%d},"timestamp_us":%d%s%s}\n' \
@@ -25,6 +28,7 @@ state() {
   else
     printf '{"type":"state","state":{"count":%d}%s}\n' "$count" "$screenshot"
   fi
+  if [ -n "$screenshot" ]; then cat "$SCREENSHOT_FILE"; fi
 }
 if [ -n "$STALL_MS" ]; then
   printf '{"type":"hello","protocol":0,"name":"counter","stall_timeout_ms":%d}\n' "$STALL_MS"
