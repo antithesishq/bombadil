@@ -8,7 +8,7 @@ messages as **newline-delimited JSON**:
 
 - Bombadil writes to the driver's **stdin**.
 - The driver writes to its **stdout**, and only protocol messages (and the
-  bytes of screenshots, see below). Logs go
+  bytes of blobs, see below). Logs go
   to **stderr**, which Bombadil passes through.
 
 Every message is an object with a `"type"` field. Bombadil sets the
@@ -17,23 +17,24 @@ environment variable `BOMBADIL_RUN_ID` to the run's ID.
 ## Session
 
 ```
-driver → {"type":"hello","protocol":0,"name":"my-swiftui-driver"}
+driver → {"type":"initialized","protocol":0,"name":"my-swiftui-driver"}
 driver → {"type":"state","state":{...}}            initial state
-Bombadil → {"type":"apply","action":{...}}
+Bombadil → {"type":"apply_action","action":{...}}
 driver → {"type":"state","state":{...}}            state after the action
-  ... apply / state, repeated ...
+  ... apply_action / state, repeated ...
 Bombadil → {"type":"terminate"}
 driver exits
 ```
 
-1. The driver launches the app and sends `hello` within 60 seconds.
+1. The driver launches the app and sends `initialized` within 60 seconds.
    `protocol` must be `0`; Bombadil refuses other versions.
 2. Once the app has settled, the driver sends its first `state`.
-3. For every `apply`, the driver performs the action, waits for the app to
-   settle, and sends exactly one `state`. Bombadil considers the driver
-   stalled if no `state` arrives within the stall timeout: 30 seconds, or
-   `stall_timeout_ms` from `hello`. This also bounds the wait for the first
-   `state`, so drivers of slow-starting apps should raise it.
+3. For every `apply_action`, the driver performs the action, waits for the
+   app to settle, and sends exactly one `state`. Bombadil considers the
+   driver stalled if no `state` arrives within the stall timeout: 30
+   seconds, or `stall_timeout_ms` from `initialized`. This also bounds the
+   wait for the first `state`, so drivers of slow-starting apps should
+   raise it.
 4. On `terminate`, the driver shuts the app down and exits. The driver
    runs in its own process group. Once the driver has exited, or after 5
    seconds if it hasn't, Bombadil sends SIGTERM to that group, then SIGKILL
@@ -53,15 +54,15 @@ error, or writing a line that isn't a valid message, also ends the run.
 
 | Message | Fields |
 | --- | --- |
-| `hello` | `protocol`: integer, `name`: string, `stall_timeout_ms`: optional integer |
-| `state` | `state`: any JSON value, `settled`: optional boolean, `not_applied`: optional string, `timestamp_us`: optional integer, `screenshot_png_bytes`: optional integer |
+| `initialized` | `protocol`: integer, `name`: string, `stall_timeout_ms`: optional integer |
+| `state` | `state`: any JSON value, `settled`: optional boolean, `not_applied`: optional string, `timestamp_us`: optional integer, `blobs`: optional array |
 | `error` | `message`: string |
 
 ### From Bombadil
 
 | Message | Fields |
 | --- | --- |
-| `apply` | `action`: any JSON value |
+| `apply_action` | `action`: any JSON value |
 | `terminate` | |
 
 ## State
@@ -88,28 +89,33 @@ these fields in the trace, but specifications don't see them:
   that reads a device's clock must convert to the host's. It must not go
   backwards within a session. Defaults to when Bombadil receives the
   state.
-- `screenshot_png_bytes`: the length in bytes of a PNG screenshot of the
-  state. See below.
+- `blobs`: the binary data sent with the state. See below.
 
-## Screenshots
+## Binary data
 
-A `state` can carry a screenshot, which Bombadil stores in the trace. The
-image isn't part of the JSON. The driver sets `screenshot_png_bytes` to
-the image's length, and writes exactly that many bytes of PNG right after
-the newline that ends the message. The next message starts right after
-the last byte, with no separator:
+`state` is JSON and never contains binary data. Binary data, such as a
+screenshot, is sent as a blob. The `state` message declares each blob in
+`blobs`, with its `name` (a string), `media_type` (a string) and `bytes`
+(its length, an integer). The driver writes exactly that many bytes right
+after the newline that ends the message. The next message starts right
+after the last byte, with no separator:
 
 ```
-{"type":"state","state":{...},"screenshot_png_bytes":48213}\n
+{"type":"state","state":{...},"blobs":[{"name":"screenshot","media_type":"image/png","bytes":48213}]}\n
 <48213 bytes of PNG>{"type":"state","state":{...}}\n
 ```
 
-The bytes are the file as it is: not base64, not escaped. A driver must
+Bombadil stores blobs in the trace. Specifications don't see them.
+
+In this version a `state` can carry at most one blob, and its
+`media_type` must be `image/png`.
+
+The bytes are the data as it is: not base64, not escaped. A driver must
 write them to stdout as binary, and flush after them, not after the
-newline. Bombadil ends the run if the bytes don't start with the PNG
-signature or the length is above 256 MiB. A driver that writes fewer
-bytes than it declared stalls, since Bombadil reads the following
-messages as image data.
+newline. Bombadil ends the run if a blob has another media type, doesn't
+start with the PNG signature, or is longer than 256 MiB. A driver that
+writes fewer bytes than it declared stalls, since Bombadil reads the
+following messages as blob data.
 
 ## Actions
 
@@ -132,6 +138,6 @@ export const tapAndType = actions(() => [
 ]);
 ```
 
-Bombadil replaces generators with values before sending `apply`, so the
+Bombadil replaces generators with values before sending `apply_action`, so the
 driver only ever receives concrete JSON. Generation happens in Bombadil
 with its own random seed, which keeps runs reproducible and shrinkable.

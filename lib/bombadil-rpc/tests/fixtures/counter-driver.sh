@@ -5,7 +5,9 @@
 # With $CHILD_PIDFILE set, it starts a long-running child and writes its pid
 # there, without ever stopping it.
 # With $SCREENSHOT_FILE set, it sends that file as the screenshot of every
-# state with a count of zero, declaring its length, or $SCREENSHOT_BYTES.
+# state with a count of zero, declaring a PNG blob of its length. It
+# declares $SCREENSHOT_BYTES or $SCREENSHOT_TYPE instead if they are set,
+# and declares the blob twice with $SCREENSHOT_TWICE.
 # With $EXTRAS set, it timestamps each state itself (one millisecond apart,
 # from $EXTRAS microseconds), reports states after an increment as not
 # settled, and doesn't apply a reset of a count that is already zero.
@@ -19,7 +21,8 @@ state() {
   screenshot=
   if [ -n "$SCREENSHOT_FILE" ] && [ "$count" -eq 0 ]; then
     bytes=${SCREENSHOT_BYTES:-$(($(wc -c <"$SCREENSHOT_FILE")))}
-    screenshot=",\"screenshot_png_bytes\":$bytes"
+    blob="{\"name\":\"screenshot\",\"media_type\":\"${SCREENSHOT_TYPE:-image/png}\",\"bytes\":$bytes}"
+    screenshot=",\"blobs\":[$blob${SCREENSHOT_TWICE:+,$blob}]"
   fi
   if [ -n "$EXTRAS" ]; then
     printf '{"type":"state","state":{"count":%d},"timestamp_us":%d%s%s}\n' \
@@ -31,11 +34,11 @@ state() {
   if [ -n "$screenshot" ]; then cat "$SCREENSHOT_FILE"; fi
 }
 if [ -n "$STALL_MS" ]; then
-  printf '{"type":"hello","protocol":0,"name":"counter","stall_timeout_ms":%d}\n' "$STALL_MS"
+  printf '{"type":"initialized","protocol":0,"name":"counter","stall_timeout_ms":%d}\n' "$STALL_MS"
   read -r _
   exit 0
 fi
-printf '{"type":"hello","protocol":%d,"name":"counter"}\n' "${PROTOCOL:-0}"
+printf '{"type":"initialized","protocol":%d,"name":"counter"}\n' "${PROTOCOL:-0}"
 state
 while read -r line; do
   extra=

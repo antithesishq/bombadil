@@ -17,10 +17,11 @@ use serde_json as json;
 
 use crate::action::{ExternalAction, ExternalActionTemplate};
 use crate::protocol::{
-    BombadilMessage, DriverMessage, PROTOCOL_VERSION, STALL_TIMEOUT_DEFAULT_MS,
+    BLOB_MEDIA_TYPE, BLOBS_MAX, Blob, BombadilMessage, DriverMessage,
+    PROTOCOL_VERSION, STALL_TIMEOUT_DEFAULT_MS,
 };
 
-/// How long a driver may take to start and send `hello`.
+/// How long a driver may take to start and send `initialized`.
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// How long a driver may take to exit after `terminate` before it's killed.
@@ -111,8 +112,8 @@ struct Received {
 }
 
 /// Reads the driver's next message: one line of JSON and, after a `state`
-/// with `screenshot_png_bytes`, that many bytes of PNG. Returns `None` once
-/// the driver has closed its stdout.
+/// with a blob, that blob's bytes. Returns `None` once the driver has
+/// closed its stdout.
 fn receive(stdout: &mut impl BufRead) -> Result<Option<Received>> {
     let mut line = String::new();
     if stdout.read_line(&mut line)? == 0 {
@@ -122,10 +123,19 @@ fn receive(stdout: &mut impl BufRead) -> Result<Option<Received>> {
     let message = json::from_str::<DriverMessage>(line)
         .with_context(|| format!("invalid message from driver: {line}"))?;
     let screenshot_png = match &message {
-        DriverMessage::State {
-            screenshot_png_bytes: Some(length),
-            ..
-        } => Some(Arc::new(read_screenshot(stdout, *length)?)),
+        DriverMessage::State { blobs, .. } => {
+            if blobs.len() > BLOBS_MAX {
+                bail!(
+                    "driver sent {} blobs with a state, but protocol \
+                     version {PROTOCOL_VERSION} allows at most {BLOBS_MAX}",
+                    blobs.len()
+                );
+            }
+            blobs
+                .first()
+                .map(|blob| read_screenshot(stdout, blob).map(Arc::new))
+                .transpose()?
+        }
         _ => None,
     };
     Ok(Some(Received {
@@ -134,20 +144,28 @@ fn receive(stdout: &mut impl BufRead) -> Result<Option<Received>> {
     }))
 }
 
-fn read_screenshot(stdout: &mut impl BufRead, length: u64) -> Result<Vec<u8>> {
+fn read_screenshot(stdout: &mut impl BufRead, blob: &Blob) -> Result<Vec<u8>> {
+    let name = &blob.name;
+    if blob.media_type != BLOB_MEDIA_TYPE {
+        bail!(
+            "blob `{name}` is {}, but protocol version {PROTOCOL_VERSION} \
+             only allows {BLOB_MEDIA_TYPE}",
+            blob.media_type
+        );
+    }
     // Checked before allocating, since the length is the driver's claim.
-    let length = usize::try_from(length)
+    let length = usize::try_from(blob.bytes)
         .ok()
         .filter(|length| *length <= bombadil_trace::RECORD_PAYLOAD_BYTES_MAX)
         .ok_or_else(|| {
-            anyhow!("screenshot_png_bytes exceeds the trace payload limit")
+            anyhow!("blob `{name}` exceeds the trace payload limit")
         })?;
     let mut bytes = vec![0; length];
     stdout.read_exact(&mut bytes).with_context(|| {
-        format!("driver closed its stdout within a {length} byte screenshot")
+        format!("driver closed its stdout within the {length} bytes of blob `{name}`")
     })?;
     if !bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
-        bail!("screenshot is not a PNG image");
+        bail!("blob `{name}` is not a PNG image");
     }
     Ok(bytes)
 }
@@ -165,7 +183,7 @@ impl ExternalSession {
             .recv_timeout(HANDSHAKE_TIMEOUT)
             .map(|received| received.map(|received| received.message));
         match received {
-            Ok(Ok(DriverMessage::Hello {
+            Ok(Ok(DriverMessage::Initialized {
                 protocol,
                 name,
                 stall_timeout_ms,
@@ -183,14 +201,19 @@ impl ExternalSession {
                 Ok(())
             }
             Ok(Ok(message)) => {
-                bail!("expected `hello` from driver, got {message:?}")
+                bail!("expected `initialized` from driver, got {message:?}")
             }
             Ok(Err(error)) => Err(error),
             Err(mpsc::RecvTimeoutError::Timeout) => {
-                bail!("driver sent no `hello` within {HANDSHAKE_TIMEOUT:?}")
+                bail!(
+                    "driver sent no `initialized` within {HANDSHAKE_TIMEOUT:?}"
+                )
             }
             Err(mpsc::RecvTimeoutError::Disconnected) => {
-                bail!("driver exited before `hello` ({})", self.exit_status())
+                bail!(
+                    "driver exited before `initialized` ({})",
+                    self.exit_status()
+                )
             }
         }
     }
@@ -299,7 +322,7 @@ impl InterfaceSession for ExternalSession {
         Some(match message {
             Ok(Ok(DriverMessage::State {
                 state,
-                screenshot_png_bytes: _,
+                blobs: _,
                 settled,
                 not_applied,
                 timestamp_us,
@@ -355,7 +378,7 @@ impl InterfaceSession for ExternalSession {
         action: ExternalAction,
         _state: Arc<ExternalState>,
     ) -> Result<()> {
-        self.send(&BombadilMessage::Apply { action: action.0 })
+        self.send(&BombadilMessage::ApplyAction { action: action.0 })
     }
 
     fn extract_snapshots(

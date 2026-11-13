@@ -223,7 +223,7 @@ fn counter_runs_match_the_model(tc: TestCase) {
         assert_eq!(state.metadata["timestamp"], json!(timestamp));
         assert_eq!(state.metadata["settled"], json!(settled));
         assert_eq!(state.metadata["not_applied"], json!(not_applied));
-        assert!(state.metadata.get("screenshot_png_bytes").is_none());
+        assert!(state.metadata.get("blobs").is_none());
         assert_eq!(
             state.payload.as_deref(),
             (value["count"] == 0).then_some(png.as_slice())
@@ -250,6 +250,12 @@ fn rejects_invalid_screenshots() {
             "exceeds the trace payload limit",
         ),
         (png.as_slice(), "SCREENSHOT_BYTES=-1", "invalid message"),
+        (
+            png.as_slice(),
+            "SCREENSHOT_TYPE=image/jpeg",
+            "only allows image/png",
+        ),
+        (png.as_slice(), "SCREENSHOT_TWICE=1", "allows at most 1"),
     ] {
         let screenshot_file = screenshot_file(content);
         let file =
