@@ -11,7 +11,7 @@ use serde_json::json;
 
 use crate::antithesis;
 use crate::driver::{DriverEvent, InterfaceSession, TraceWriter};
-use crate::model::{Picked, StepError, TemplateRegistry, WeightsRun};
+use crate::model::{Picked, SeededWeightsRun, StepError, TemplateRegistry};
 use crate::specification::convert::{
     ToSchema, violation_with_pretty_functions,
 };
@@ -97,7 +97,7 @@ pub fn run<
     verifier: Verifier,
     writer: &mut Writer,
     templates: Option<&TemplateRegistry>,
-    weights: Option<&mut WeightsRun<Session::ActionTemplate>>,
+    weights: Option<&mut SeededWeightsRun<Session::ActionTemplate>>,
     interrupted: Arc<AtomicBool>,
 ) -> Result<Strategy::StopValue> {
     log::info!("starting test");
@@ -191,7 +191,7 @@ fn run_test<
     mut verifier: Verifier,
     writer: &mut Writer,
     templates: Option<&TemplateRegistry>,
-    mut weights: Option<&mut WeightsRun<Session::ActionTemplate>>,
+    mut weights: Option<&mut SeededWeightsRun<Session::ActionTemplate>>,
     interrupted: Arc<AtomicBool>,
     strategy: &mut Strategy,
     last: &mut LastStep<Session::Action>,

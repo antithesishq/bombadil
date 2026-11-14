@@ -24,7 +24,7 @@ use crate::{
         ActionTemplate, InterfaceDriver, InterfaceSession, OutputWriter, RunId,
         RunState,
     },
-    model::{Picked, TemplateRegistry, Weights, WeightsRun},
+    model::{Picked, SeededWeightsRun, TemplateRegistry, Weights},
     render::Formatted,
     runner::{
         self, ControlFlow, PropertiesState, PropertyViolation, RunStrategy,
@@ -549,7 +549,10 @@ impl<
                 log::error!("failed to send worker message: {:#}", error);
             }
 
-            let mut weights = self.weights.clone().map(WeightsRun::new);
+            let mut weights = self
+                .weights
+                .clone()
+                .map(|weights| SeededWeightsRun::new(weights, run_seed));
             let result = runner::run(
                 &mut session,
                 &mut strategy,
