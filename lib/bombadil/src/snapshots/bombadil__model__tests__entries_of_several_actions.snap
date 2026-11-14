@@ -1,0 +1,38 @@
+---
+source: lib/bombadil/src/model.rs
+expression: report
+---
+an entry starts by its share, runs in order also where nothing is learned, and ends at an action not offered
+  [("a b c", 3.0), ("a", 1.0), ("b", 4.0)], epsilon 0%, replace
+  at 0, offered a b, drawn Some(0.376): a 0.200, b 0.800; 0 queued
+  at 0, offered a b, drawn Some(0.374): a 1.000; 2 queued
+  at 7, offered a b c, drawn None: b 1.000; 1 queued
+  at 7, offered a b c:0, drawn None: the spec's; 0 queued
+  at 0, offered a b, drawn Some(0.0): a 1.000; 2 queued
+  at 0, offered a:0 b:0 c, drawn None: a 0.000, b 0.000, c 1.000; 0 queued
+epsilon stays with the single actions, and the prior scales an entry by its first action
+  [("a b", 1.0), ("b", 1.0)], epsilon 20%, prior
+  at 0, offered a:3 b, drawn Some(0.59): a 1.000; 1 queued
+  at 0, offered a:3 b, drawn None: b 1.000; 0 queued
+  at 0, offered a:3 b, drawn Some(0.61): a 0.375, b 0.625; 0 queued
+an entry weighs less once the run has visited the next state of its first action
+  [("a b", 3.0), ("b", 1.0)], epsilon 0%, replace
+  at 0, offered a b, drawn Some(0.74): a 1.000; 1 queued
+  at 1, offered a b, drawn None: b 1.000; 0 queued
+  at 0, offered a b, drawn Some(0.68): a 0.000, b 1.000; 0 queued
+  at 0, offered a b, drawn Some(0.67): a 1.000; 1 queued
+a coarser template serves an entry's actions, unless their own template is offered and disabled
+  [("xy xy", 1.0)], epsilon 0%, replace
+  at 0, offered x, drawn Some(0.0): xy 1.000; 1 queued
+  at 7, offered x, drawn None: xy 1.000; 0 queued
+  at 0, offered x xy:0, drawn None: x 1.000, xy 0.000; 0 queued
+  at 0, offered x, drawn Some(0.0): xy 1.000; 1 queued
+  at 7, offered x xy:0, drawn None: the spec's; 0 queued
+  at 0, offered x, drawn Some(0.0): xy 1.000; 1 queued
+  at 7, offered x:0 a, drawn None: the spec's; 0 queued
+nothing is drawn for entries without a share
+  [("a b", 1.0), ("b a", 0.0)], epsilon 100%, replace
+  at 0, offered a b, drawn None: a 0.500, b 0.500; 0 queued
+ten tenths sum to less than one, and a draw past them still starts an entry
+  [("a a", 1.0), ("a b", 1.0), ("a c", 1.0), ("a d", 1.0), ("a e", 1.0), ("a f", 1.0), ("a g", 1.0), ("a h", 1.0), ("a i", 1.0), ("a b c", 1.0)], epsilon 0%, replace
+  at 0, offered a, drawn Some(0.9999999999999999): a 1.000; 1 queued

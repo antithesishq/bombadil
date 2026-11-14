@@ -2,18 +2,20 @@
 //! learned from traces. Training recomputes the action and state keys from
 //! traces, so a change to how either is hashed invalidates weights files.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::fmt::Write as _;
 use std::hash::Hasher;
 use std::io::{self, Write};
 use std::iter;
+use std::ops::Range;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 
 use anyhow::{Context, Result, bail};
 use bombadil_schema::ActionKey;
-use rand::{RngExt, TryRng};
+use rand::rngs::StdRng;
+use rand::{RngExt, SeedableRng, TryRng};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
@@ -554,27 +556,54 @@ struct WeightsFile<T> {
     #[serde(default)]
     policy: Policy,
     key: KeyLookup,
-    states: HashMap<String, HashMap<ActionKey, f64>>,
+    states: HashMap<String, Vec<Entry>>,
     #[serde(default)]
     next: Option<HashMap<String, HashMap<ActionKey, String>>>,
     #[serde(default)]
     templates: HashMap<ActionKey, T>,
 }
 
+#[derive(Deserialize)]
+struct Entry {
+    actions: Vec<ActionKey>,
+    weight: f64,
+}
+
 fn epsilon_default() -> f64 {
     0.1
 }
 
-struct LearnedAction {
-    key: ActionKey,
+/// An entry of more than one action, without the first.
+struct LearnedSequence {
     weight: f64,
-    state_next: Option<u32>,
+    steps: Range<u32>,
+}
+
+#[derive(Clone, Copy)]
+struct Step {
+    key: ActionKey,
     template: Option<u32>,
 }
 
-/// In a learned state, each available action is picked by its learned weight.
-/// An action without one gets the mean learned weight of the state. An action
-/// the spec gives zero probability stays disabled.
+/// The entries of a state that start with the same action.
+struct LearnedAction {
+    key: ActionKey,
+    /// The total weight of the entries.
+    weight: f64,
+    /// The weight of the entry that is this action alone.
+    weight_alone: f64,
+    state_next: Option<u32>,
+    template: Option<u32>,
+    sequences: Range<u32>,
+}
+
+/// A learned state holds weighted entries, each a sequence of one or more
+/// actions. An entry is picked by its weight through its first action, and
+/// the actions after it are then picked in order while they are offered.
+///
+/// Each available action is picked by the total weight of the entries that
+/// start with it. An action that starts none gets the mean of those totals in
+/// the state. An action the spec gives zero probability stays disabled.
 ///
 /// If the spec doesn't offer a learned action's template itself, the action is
 /// served through an offered template that contains it
@@ -583,12 +612,15 @@ struct LearnedAction {
 pub struct Weights<T> {
     /// Share of probability kept by the fallback distribution: the spec's for
     /// [`Policy::Prior`], and for [`Policy::Replace`] uniform over the offered
-    /// actions and the finer ones served through them.
+    /// actions and the finer ones served through them. This share goes to
+    /// single actions only.
     epsilon: f64,
     policy: Policy,
     lookup: KeyLookup,
     states_index: HashMap<u64, u32>,
     states: Vec<Vec<LearnedAction>>,
+    sequences: Vec<LearnedSequence>,
+    steps: Vec<Step>,
     templates: Vec<T>,
     unservable_checked: AtomicBool,
 }
@@ -603,7 +635,7 @@ impl<T> std::fmt::Debug for Weights<T> {
 }
 
 impl<T> Weights<T> {
-    const FORMAT: u32 = 4;
+    const FORMAT: u32 = 5;
     const FILE_BYTES_MAX: u64 = 256 << 20;
 
     pub fn load<A>(path: &Path) -> Result<Arc<Self>>
@@ -632,7 +664,7 @@ impl<T> Weights<T> {
                 Self::FORMAT
             );
         }
-        let file: WeightsFile<T> = serde_json::from_str(text)?;
+        let mut file: WeightsFile<T> = serde_json::from_str(text)?;
         if !(0.0..=1.0).contains(&file.epsilon) {
             bail!("epsilon must be within [0, 1], got {}", file.epsilon);
         }
@@ -654,25 +686,73 @@ impl<T> Weights<T> {
             templates.push(template);
         }
 
+        let listed = |keys: &[ActionKey]| {
+            let keys: Vec<String> =
+                keys.iter().map(ToString::to_string).collect();
+            keys.join(", ")
+        };
         let mut states_index = HashMap::with_capacity(file.states.len());
         let mut states = Vec::with_capacity(file.states.len());
-        for (state, weights) in &file.states {
-            let mut actions = Vec::with_capacity(weights.len());
-            for (key, weight) in weights {
-                if !(weight.is_finite() && *weight >= 0.0) {
+        let mut sequences = Vec::new();
+        let mut steps = Vec::new();
+        for (state, entries) in &mut file.states {
+            // Entries that start with the same action end up next to each
+            // other, and in an order that doesn't depend on the file.
+            entries.sort_unstable_by(|a, b| a.actions.cmp(&b.actions));
+            let mut actions: Vec<LearnedAction> =
+                Vec::with_capacity(entries.len());
+            for (index, entry) in entries.iter().enumerate() {
+                let Some((first, rest)) = entry.actions.split_first() else {
+                    bail!("state {state}: an entry has no actions");
+                };
+                if !(entry.weight.is_finite() && entry.weight >= 0.0) {
                     bail!(
-                        "state {state}: the weight of action {key} is \
-                         {weight}, which is not a non-negative number"
+                        "state {state}: the weight of [{}] is {}, which is \
+                         not a non-negative number",
+                        listed(&entry.actions),
+                        entry.weight
                     );
                 }
-                actions.push(LearnedAction {
+                if index > 0 && entries[index - 1].actions == entry.actions {
+                    bail!(
+                        "state {state}: two entries are [{}]",
+                        listed(&entry.actions)
+                    );
+                }
+                if actions.last().is_none_or(|action| action.key != *first) {
+                    let start = sequences.len() as u32;
+                    actions.push(LearnedAction {
+                        key: *first,
+                        weight: 0.0,
+                        weight_alone: 0.0,
+                        state_next: None,
+                        template: templates_index.get(first).copied(),
+                        sequences: start..start,
+                    });
+                }
+                let action = actions.last_mut().expect("pushed above");
+                action.weight += entry.weight;
+                if !action.weight.is_finite() {
+                    bail!(
+                        "state {state}: the weights of the entries that \
+                         start with {first} don't have a finite sum"
+                    );
+                }
+                if rest.is_empty() {
+                    action.weight_alone = entry.weight;
+                    continue;
+                }
+                let start = steps.len() as u32;
+                steps.extend(rest.iter().map(|key| Step {
                     key: *key,
-                    weight: *weight,
-                    state_next: None,
                     template: templates_index.get(key).copied(),
+                }));
+                sequences.push(LearnedSequence {
+                    weight: entry.weight,
+                    steps: start..steps.len() as u32,
                 });
+                action.sequences.end = sequences.len() as u32;
             }
-            actions.sort_unstable_by_key(|action| action.key);
             states_index.insert(parse_state_key(state)?, states.len() as u32);
             states.push(actions);
         }
@@ -697,9 +777,28 @@ impl<T> Weights<T> {
             lookup,
             states_index,
             states,
+            sequences,
+            steps,
             templates,
             unservable_checked: AtomicBool::new(false),
         })
+    }
+
+    fn start<'a>(
+        &self,
+        pending: &mut VecDeque<Step>,
+        template: &'a T,
+        sequence: &LearnedSequence,
+    ) -> Option<Leaves<'a, T>> {
+        let steps = &self.steps
+            [sequence.steps.start as usize..sequence.steps.end as usize];
+        log::debug!(
+            "sequence started (weight {}), {} left",
+            sequence.weight,
+            steps.len()
+        );
+        pending.extend(steps);
+        Leaves::from_weights([(template, 1.0)])
     }
 
     fn warn_unservable_once(&self, snapshots: &[Snapshot]) {
@@ -730,25 +829,58 @@ impl<T> Weights<T> {
 #[derive(Default)]
 struct Scratch {
     path: String,
+    keys: Vec<ActionKey>,
     own: Vec<Option<u32>>,
     served: Vec<bool>,
     weights: Vec<Option<f64>>,
+    learned: Vec<Option<u32>>,
 }
 
 /// The weights as one run applies them.
-pub struct WeightsRun<T> {
+struct WeightsRun<T> {
     weights: Arc<Weights<T>>,
     visits: Vec<u32>,
     scratch: Scratch,
+    pending: VecDeque<Step>,
 }
 
 impl<T> WeightsRun<T> {
-    pub fn new(weights: Arc<Weights<T>>) -> Self {
+    fn new(weights: Arc<Weights<T>>) -> Self {
         WeightsRun {
             visits: vec![0; weights.states.len()],
             weights,
             scratch: Scratch::default(),
+            pending: VecDeque::new(),
         }
+    }
+
+    fn offered_leaf<'a, A>(
+        offered: &[(&'a T, f64)],
+        keys: &[ActionKey],
+        templates: &'a [T],
+        step: Step,
+    ) -> Option<&'a T>
+    where
+        T: ActionTemplate<A>,
+    {
+        // As for an entry's first action: a template that is offered serves
+        // its own action, also when it's disabled.
+        let mut own = offered
+            .iter()
+            .zip(keys)
+            .filter(|(_, key)| **key == step.key);
+        if own.clone().next().is_some() {
+            return own
+                .find(|((_, probability), _)| *probability > 0.0)
+                .map(|((template, _), _)| *template);
+        }
+        let fine = &templates[step.template? as usize];
+        offered
+            .iter()
+            .find(|(template, probability)| {
+                *probability > 0.0 && template.contains(fine)
+            })
+            .map(|_| fine)
     }
 
     /// The probabilities to pick the actions of `state` by, or `None` to keep
@@ -757,12 +889,19 @@ impl<T> WeightsRun<T> {
     /// Each learned weight is divided by sqrt(1 + n), where n is how often this
     /// run has visited the state the action most likely leads to. This spreads
     /// a run across states.
+    ///
+    /// The leaves can't tell which of an action's entries is picked, so an
+    /// entry of several actions is drawn here, with `rng`. Its first action is
+    /// then the only leaf, and so is each action after it in the states that
+    /// follow, while they are offered. The leaves are otherwise the single
+    /// actions, by their probabilities given that no such entry was drawn.
     #[hotpath::measure]
-    pub fn reweight<'a, A>(
+    fn reweight<'a, A>(
         &'a mut self,
         state: &(impl RunState + ?Sized),
         snapshots: &[Snapshot],
         leaves: &Leaves<'a, T>,
+        rng: &mut dyn rand::Rng,
     ) -> Option<Leaves<'a, T>>
     where
         T: ActionTemplate<A>,
@@ -771,9 +910,11 @@ impl<T> WeightsRun<T> {
             weights,
             visits,
             scratch,
+            pending,
         } = self;
         let weights: &'a Weights<T> = weights;
         weights.warn_unservable_once(snapshots);
+        let offered = leaves.as_slice();
 
         let key = state_key(&weights.lookup, |name| {
             component_hash(name, state, snapshots, &mut scratch.path)
@@ -781,13 +922,47 @@ impl<T> WeightsRun<T> {
         let state_index =
             key.and_then(|key| weights.states_index.get(&key)).copied();
         log::debug!("state key {key:016x?}, learned: {state_index:?}");
-        let state_index = state_index? as usize;
-        visits[state_index] += 1;
+        if let Some(state_index) = state_index {
+            visits[state_index as usize] += 1;
+        }
+        if pending.is_empty() && state_index.is_none() {
+            return None;
+        }
+        scratch.keys.clear();
+        scratch
+            .keys
+            .extend(offered.iter().map(|(template, _)| action_key(*template)));
 
-        let offered = leaves.as_slice();
+        // A sequence is under way. Pick its next action if it's offered,
+        // otherwise drop the rest of the sequence.
+        if let Some(step) = pending.front().copied() {
+            match Self::offered_leaf(
+                offered,
+                &scratch.keys,
+                &weights.templates,
+                step,
+            ) {
+                Some(template) => {
+                    pending.pop_front();
+                    log::debug!(
+                        "sequence step {}, {} left",
+                        step.key,
+                        pending.len()
+                    );
+                    return Leaves::from_weights([(template, 1.0)]);
+                }
+                None => {
+                    log::debug!("sequence abandoned: {} not offered", step.key);
+                    pending.clear();
+                }
+            }
+        }
+
+        let state_index = state_index? as usize;
         if !offered.iter().any(|(_, probability)| *probability > 0.0) {
             return None;
         }
+
         let learned = &weights.states[state_index];
         let weight_now = |action: &LearnedAction| match action.state_next {
             Some(state_next) => {
@@ -802,12 +977,9 @@ impl<T> WeightsRun<T> {
         scratch.own.clear();
         scratch.served.clear();
         scratch.served.resize(learned.len(), false);
-        for (template, _) in offered {
-            let own = learned
-                .binary_search_by_key(&action_key(*template), |action| {
-                    action.key
-                })
-                .ok();
+        for key in &scratch.keys {
+            let own =
+                learned.binary_search_by_key(key, |action| action.key).ok();
             if let Some(own) = own {
                 scratch.served[own] = true;
             }
@@ -819,13 +991,15 @@ impl<T> WeightsRun<T> {
         let mut reweighted: Vec<(&'a T, f64)> =
             Vec::with_capacity(offered.len());
         scratch.weights.clear();
+        scratch.learned.clear();
         let mut known_total = 0.0;
         let mut known_count = 0usize;
         for (&(template, probability), own) in offered.iter().zip(&scratch.own)
         {
             let start = reweighted.len();
             if probability > 0.0 && !weights.templates.is_empty() {
-                for (action, served) in learned.iter().zip(&mut scratch.served)
+                for (index, (action, served)) in
+                    learned.iter().zip(&mut scratch.served).enumerate()
                 {
                     let Some(fine) = action.template else {
                         continue;
@@ -838,11 +1012,13 @@ impl<T> WeightsRun<T> {
                         known_count += 1;
                         reweighted.push((fine, 0.0));
                         scratch.weights.push(Some(weight));
+                        scratch.learned.push(Some(index as u32));
                     }
                 }
             }
             let served_finer = reweighted.len() > start;
             reweighted.push((template, 0.0));
+            scratch.learned.push(*own);
             scratch.weights.push(match own {
                 Some(own) if probability > 0.0 => {
                     let weight = weight_now(&learned[*own as usize]);
@@ -880,8 +1056,14 @@ impl<T> WeightsRun<T> {
                 total += *weight;
             }
         }
-        for ((_, probability), weight) in
-            reweighted.iter_mut().zip(&scratch.weights)
+
+        let mut draw = None;
+        let mut drawn_below = 0.0;
+        let mut sequence_last = None;
+        for (((template, probability), weight), action) in reweighted
+            .iter_mut()
+            .zip(&scratch.weights)
+            .zip(&scratch.learned)
         {
             let Some(weight) = weight.filter(|_| *probability > 0.0) else {
                 continue;
@@ -892,10 +1074,78 @@ impl<T> WeightsRun<T> {
                 1.0 / enabled_count as f64
             };
             let share = if total > 0.0 { weight / total } else { floor };
+            let share_learned = (1.0 - weights.epsilon) * share;
+            *probability = share_learned + weights.epsilon * floor;
+
+            let Some(action) = action.map(|index| &learned[index as usize])
+            else {
+                continue;
+            };
+            if total <= 0.0
+                || action.weight <= 0.0
+                || action.sequences.is_empty()
+            {
+                continue;
+            }
+            // The action's learned share is split between its entries by
+            // their weights. The entry of the action alone keeps its part.
+            let share_of = |entry: f64| share_learned * (entry / action.weight);
+            for sequence in &weights.sequences
+                [action.sequences.start as usize..action.sequences.end as usize]
+            {
+                let share = share_of(sequence.weight);
+                if share <= 0.0 {
+                    continue;
+                }
+                drawn_below += share;
+                sequence_last = Some((*template, sequence));
+                if *draw.get_or_insert_with(|| rng.random::<f64>())
+                    < drawn_below
+                {
+                    return weights.start(pending, *template, sequence);
+                }
+            }
             *probability =
-                (1.0 - weights.epsilon) * share + weights.epsilon * floor;
+                share_of(action.weight_alone) + weights.epsilon * floor;
         }
-        Leaves::from_weights(reweighted)
+        // The entries of several actions may hold all the probability, and
+        // rounding can still put the draw past them.
+        Leaves::from_weights(reweighted).or_else(|| {
+            let (template, sequence) = sequence_last?;
+            weights.start(pending, template, sequence)
+        })
+    }
+}
+
+/// A run's weights with the source of its random draws.
+pub struct SeededWeightsRun<T> {
+    run: WeightsRun<T>,
+    rng: StdRng,
+}
+
+impl<T> SeededWeightsRun<T> {
+    pub fn new(weights: Arc<Weights<T>>, seed: u64) -> Self {
+        SeededWeightsRun {
+            run: WeightsRun::new(weights),
+            // Mixed, so that the draws differ from those of another rng
+            // with the same seed.
+            rng: StdRng::seed_from_u64(mix64(seed)),
+        }
+    }
+
+    /// The probabilities to pick the actions of `state` by, or `None` to keep
+    /// the spec's in `leaves`.
+    pub fn reweight<'a, A>(
+        &'a mut self,
+        state: &(impl RunState + ?Sized),
+        snapshots: &[Snapshot],
+        leaves: &Leaves<'a, T>,
+    ) -> Option<Leaves<'a, T>>
+    where
+        T: ActionTemplate<A>,
+    {
+        let SeededWeightsRun { run, rng } = self;
+        run.reweight(state, snapshots, leaves, rng)
     }
 }
 
@@ -1181,6 +1431,8 @@ mod tests {
     #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
     struct Prefix(String);
 
+    hegel::pretty_print_as_debug!(Prefix);
+
     impl ActionTemplate<Prefix> for Prefix {
         fn generate<R: rand::TryRng + rand::RngExt>(
             &self,
@@ -1196,6 +1448,25 @@ mod tests {
         }
         fn contains(&self, other: &Self) -> bool {
             other.0.starts_with(&self.0)
+        }
+    }
+
+    /// Gives the one `f64` of [0, 1) that may be drawn from it, if any.
+    struct Drawn(Option<f64>);
+
+    const DRAWN_MAX: f64 = 1.0 - f64::EPSILON / 2.0;
+
+    impl TryRng for Drawn {
+        type Error = Infallible;
+        fn try_next_u32(&mut self) -> Result<u32, Infallible> {
+            unreachable!("only an f64 is drawn")
+        }
+        fn try_next_u64(&mut self) -> Result<u64, Infallible> {
+            let value = self.0.take().expect("nothing more is drawn");
+            Ok(((value * (1u64 << 53) as f64) as u64) << 11)
+        }
+        fn try_fill_bytes(&mut self, _: &mut [u8]) -> Result<(), Infallible> {
+            unreachable!("only an f64 is drawn")
         }
     }
 
@@ -1252,11 +1523,33 @@ mod tests {
             .into()
     }
 
-    fn weights_at(
+    type Entries = Vec<(Vec<Prefix>, f64)>;
+
+    fn entries_json(entries: &[(Vec<Prefix>, f64)]) -> Value {
+        entries
+            .iter()
+            .map(|(actions, weight)| {
+                let actions: Vec<String> = actions
+                    .iter()
+                    .map(|action| action_key(action).to_string())
+                    .collect();
+                json!({"actions": actions, "weight": weight})
+            })
+            .collect()
+    }
+
+    fn alone(learned: &[(Prefix, f64)]) -> Entries {
+        learned
+            .iter()
+            .map(|(template, weight)| (vec![template.clone()], *weight))
+            .collect()
+    }
+
+    fn weights_of(
         place: u64,
         epsilon_percent: u8,
         policy: Policy,
-        learned: &[(Prefix, f64)],
+        entries: &[(Vec<Prefix>, f64)],
         templates: &[Prefix],
     ) -> WeightsRun<Prefix> {
         let templates: Vec<(Prefix, &Prefix)> = templates
@@ -1264,19 +1557,39 @@ mod tests {
             .map(|template| (template.clone(), template))
             .collect();
         let document = json!({
-            "format": 4,
+            "format": 5,
             "epsilon": f64::from(epsilon_percent) / 100.0,
             "policy": match policy {
                 Policy::Replace => "replace",
                 Policy::Prior => "prior",
             },
             "key": {"components": ["place"]},
-            "states": {place_key(place): actions_json(learned)},
+            "states": {place_key(place): entries_json(entries)},
             "templates": actions_json(&templates),
         });
         WeightsRun::new(Arc::new(
             Weights::parse(&document.to_string()).unwrap(),
         ))
+    }
+
+    fn weights_at(
+        place: u64,
+        epsilon_percent: u8,
+        policy: Policy,
+        learned: &[(Prefix, f64)],
+        templates: &[Prefix],
+    ) -> WeightsRun<Prefix> {
+        weights_of(place, epsilon_percent, policy, &alone(learned), templates)
+    }
+
+    fn owned(leaves: Option<Leaves<'_, Prefix>>) -> Option<Vec<(Prefix, f64)>> {
+        let leaves = leaves?;
+        let leaves = leaves.as_slice().iter();
+        Some(
+            leaves
+                .map(|(template, p)| ((*template).clone(), *p))
+                .collect(),
+        )
     }
 
     fn policies(tc: &TestCase) -> Policy {
@@ -1342,7 +1655,8 @@ mod tests {
 
         let leaves = tree.leaves();
         let pickable = enabled_count(&leaves) > 0;
-        let reweighted = weights.reweight(&At::place(live), &[], &leaves);
+        let reweighted =
+            weights.reweight(&At::place(live), &[], &leaves, &mut Drawn(None));
         assert_eq!(reweighted.is_some(), stored == live && pickable);
     }
 
@@ -1361,8 +1675,9 @@ mod tests {
 
         let leaves = tree.leaves();
         tc.assume(enabled_count(&leaves) > 0);
-        let reweighted =
-            weights.reweight(&At::place(42), &[], &leaves).unwrap();
+        let reweighted = weights
+            .reweight(&At::place(42), &[], &leaves, &mut Drawn(None))
+            .unwrap();
         assert_eq!(reweighted.as_slice().len(), leaves.as_slice().len());
         for ((template, probability), (offered, spec)) in
             reweighted.as_slice().iter().zip(leaves.as_slice())
@@ -1392,8 +1707,9 @@ mod tests {
         let leaves = tree.leaves();
         let enabled_count = enabled_count(&leaves);
         tc.assume(enabled_count > 0);
-        let reweighted =
-            weights.reweight(&At::place(42), &[], &leaves).unwrap();
+        let reweighted = weights
+            .reweight(&At::place(42), &[], &leaves, &mut Drawn(None))
+            .unwrap();
         for ((template, probability), (_, spec)) in
             reweighted.as_slice().iter().zip(leaves.as_slice())
         {
@@ -1431,8 +1747,9 @@ mod tests {
 
         let leaves = tree.leaves();
         tc.assume(enabled_count(&leaves) > 0);
-        let reweighted =
-            weights.reweight(&At::place(42), &[], &leaves).unwrap();
+        let reweighted = weights
+            .reweight(&At::place(42), &[], &leaves, &mut Drawn(None))
+            .unwrap();
         for ((template, probability), (_, spec)) in
             reweighted.as_slice().iter().zip(leaves.as_slice())
         {
@@ -1480,8 +1797,9 @@ mod tests {
         let expected_total: f64 = expected.iter().sum();
         tc.assume(expected_total > 0.0);
 
-        let reweighted =
-            weights.reweight(&At::place(42), &[], &leaves).unwrap();
+        let reweighted = weights
+            .reweight(&At::place(42), &[], &leaves, &mut Drawn(None))
+            .unwrap();
         for ((template, probability), expected) in
             reweighted.as_slice().iter().zip(expected)
         {
@@ -1506,8 +1824,9 @@ mod tests {
         let learned = [(a.clone(), 0.0), (b.clone(), 0.0)];
         let mut weights = weights_at(42, 0, Policy::Replace, &learned, &[]);
         let leaves = tree.leaves();
-        let reweighted =
-            weights.reweight(&At::place(42), &[], &leaves).unwrap();
+        let reweighted = weights
+            .reweight(&At::place(42), &[], &leaves, &mut Drawn(None))
+            .unwrap();
         assert_eq!(reweighted.as_slice(), [(&a, 0.5), (&b, 0.5)]);
     }
 
@@ -1544,11 +1863,14 @@ mod tests {
                     (template.clone(), place_key(*next as u64))
                 })
                 .collect();
-            states.insert(place_key(place as u64), actions_json(&weights));
+            states.insert(
+                place_key(place as u64),
+                entries_json(&alone(&weights)),
+            );
             states_next.insert(place_key(place as u64), actions_json(&targets));
         }
         let document = json!({
-            "format": 4,
+            "format": 5,
             "epsilon": 0.0,
             "key": {"components": ["place"]},
             "states": states,
@@ -1564,8 +1886,12 @@ mod tests {
             tc.draw(vecs(integers::<usize>().max_value(2)).max_size(20));
         for place in walk {
             visits[place] += 1;
-            let reweighted =
-                weights.reweight(&At::place(place as u64), &[], &leaves);
+            let reweighted = weights.reweight(
+                &At::place(place as u64),
+                &[],
+                &leaves,
+                &mut Drawn(None),
+            );
             let Some(actions) = learned.get(place) else {
                 assert_eq!(reweighted, None);
                 continue;
@@ -1635,8 +1961,9 @@ mod tests {
 
         let leaves = tree.leaves();
         tc.assume(enabled_count(&leaves) > 0);
-        let reweighted =
-            weights.reweight(&At::place(42), &[], &leaves).unwrap();
+        let reweighted = weights
+            .reweight(&At::place(42), &[], &leaves, &mut Drawn(None))
+            .unwrap();
 
         let mut served: Vec<&Prefix> = vec![];
         let mut offered_leaves = leaves.as_slice().iter();
@@ -1721,8 +2048,9 @@ mod tests {
 
         let leaves = tree.leaves();
         tc.assume(enabled_count(&leaves) > 0);
-        let reweighted =
-            weights.reweight(&At::place(42), &[], &leaves).unwrap();
+        let reweighted = weights
+            .reweight(&At::place(42), &[], &leaves, &mut Drawn(None))
+            .unwrap();
         let reweighted = reweighted.as_slice();
         let total: f64 = reweighted.iter().map(|(_, p)| *p).sum();
         assert!((total - 1.0).abs() < 1e-9, "total is {total}");
@@ -1779,8 +2107,9 @@ mod tests {
             std::slice::from_ref(&fine),
         );
         let leaves = tree.leaves();
-        let reweighted =
-            weights.reweight(&At::place(42), &[], &leaves).unwrap();
+        let reweighted = weights
+            .reweight(&At::place(42), &[], &leaves, &mut Drawn(None))
+            .unwrap();
         let rounded: Vec<(&Prefix, f64)> = reweighted
             .as_slice()
             .iter()
@@ -2088,7 +2417,7 @@ mod tests {
             })
             .collect();
         let document = json!({
-            "format": 4,
+            "format": 5,
             "key": {"goals": goals},
             "states": {},
         });
@@ -2099,12 +2428,245 @@ mod tests {
     #[test]
     fn weights_file_defaults() {
         let weights = Weights::<Prefix>::parse(
-            r#"{"format": 4, "key": {"components": ["b", "a"]}, "states": {}}"#,
+            r#"{"format": 5, "key": {"components": ["b", "a"]}, "states": {}}"#,
         )
         .unwrap();
         assert_eq!(weights.epsilon, 0.1);
         assert_eq!(weights.policy, Policy::Replace);
         assert_eq!(weights.lookup.components, ["a", "b"]);
+    }
+
+    #[hegel::test]
+    fn an_entry_of_several_actions_starts_by_their_share_of_the_weights(
+        tc: TestCase,
+    ) {
+        let [a, b] = ["a", "b"].map(|name| Prefix(name.to_string()));
+        let tree = Tree::Branch {
+            branches: vec![
+                (1, Tree::Leaf { value: a.clone() }),
+                (1, Tree::Leaf { value: b.clone() }),
+            ],
+        };
+        let weight = || f64::from(tc.draw(integers::<u16>().min_value(1)));
+        let single =
+            vec![(vec![a.clone()], weight()), (vec![b.clone()], weight())];
+        let several = vec![
+            (vec![a.clone(), b.clone()], weight() - 1.0),
+            (vec![b.clone(), b, a], weight() - 1.0),
+        ];
+        let epsilon_percent = tc.draw(integers::<u8>().max_value(100));
+        let total = |entries: &Entries| -> f64 {
+            entries.iter().map(|(_, weight)| *weight).sum()
+        };
+        let share = (1.0 - f64::from(epsilon_percent) / 100.0)
+            * total(&several)
+            / (total(&single) + total(&several));
+        let drawn = f64::from(tc.draw(integers::<u32>())) / 2f64.powi(32);
+        tc.assume((drawn - share).abs() > 1e-9);
+
+        let entries: Entries = single.into_iter().chain(several).collect();
+        let mut weights =
+            weights_of(42, epsilon_percent, Policy::Replace, &entries, &[]);
+        let leaves = tree.leaves();
+        let drawn_from = &mut Drawn((share > 0.0).then_some(drawn));
+        let reweighted =
+            owned(weights.reweight(&At::place(42), &[], &leaves, drawn_from))
+                .unwrap();
+        assert_eq!(reweighted.len() == 1, drawn < share);
+        assert_eq!(weights.pending.is_empty(), drawn >= share);
+    }
+
+    /// Entries at place 0, and the steps of one run: the place, the offered
+    /// templates (`name:weight`, the weight is 1 if left out), and what is
+    /// drawn if anything may be. Place 1 is learned without entries, the
+    /// others aren't learned.
+    struct Scenario {
+        title: &'static str,
+        epsilon_percent: u8,
+        policy: &'static str,
+        entries: &'static [(&'static str, f64)],
+        templates: &'static [&'static str],
+        next: &'static [(&'static str, u64)],
+        steps: &'static [(u64, &'static str, Option<f64>)],
+    }
+
+    const SCENARIO: Scenario = Scenario {
+        title: "",
+        epsilon_percent: 0,
+        policy: "replace",
+        entries: &[],
+        templates: &[],
+        next: &[],
+        steps: &[],
+    };
+
+    const SCENARIOS: &[Scenario] = &[
+        Scenario {
+            title: "an entry starts by its share, runs in order also where \
+                    nothing is learned, and ends at an action not offered",
+            entries: &[("a b c", 3.0), ("a", 1.0), ("b", 4.0)],
+            steps: &[
+                (0, "a b", Some(0.376)),
+                (0, "a b", Some(0.374)),
+                (7, "a b c", None),
+                (7, "a b c:0", None),
+                (0, "a b", Some(0.0)),
+                (0, "a:0 b:0 c", None),
+            ],
+            ..SCENARIO
+        },
+        Scenario {
+            title: "epsilon stays with the single actions, and the prior \
+                    scales an entry by its first action",
+            epsilon_percent: 20,
+            policy: "prior",
+            entries: &[("a b", 1.0), ("b", 1.0)],
+            steps: &[
+                (0, "a:3 b", Some(0.59)),
+                (0, "a:3 b", None),
+                (0, "a:3 b", Some(0.61)),
+            ],
+            ..SCENARIO
+        },
+        Scenario {
+            title: "an entry weighs less once the run has visited the next \
+                    state of its first action",
+            entries: &[("a b", 3.0), ("b", 1.0)],
+            next: &[("a", 1)],
+            steps: &[
+                (0, "a b", Some(0.74)),
+                (1, "a b", None),
+                (0, "a b", Some(0.68)),
+                (0, "a b", Some(0.67)),
+            ],
+            ..SCENARIO
+        },
+        Scenario {
+            title: "a coarser template serves an entry's actions, unless \
+                    their own template is offered and disabled",
+            entries: &[("xy xy", 1.0)],
+            templates: &["xy"],
+            steps: &[
+                (0, "x", Some(0.0)),
+                (7, "x", None),
+                (0, "x xy:0", None),
+                (0, "x", Some(0.0)),
+                (7, "x xy:0", None),
+                (0, "x", Some(0.0)),
+                (7, "x:0 a", None),
+            ],
+            ..SCENARIO
+        },
+        Scenario {
+            title: "nothing is drawn for entries without a share",
+            epsilon_percent: 100,
+            entries: &[("a b", 1.0), ("b a", 0.0)],
+            steps: &[(0, "a b", None)],
+            ..SCENARIO
+        },
+        Scenario {
+            title: "ten tenths sum to less than one, and a draw past them \
+                    still starts an entry",
+            entries: &[
+                ("a a", 1.0),
+                ("a b", 1.0),
+                ("a c", 1.0),
+                ("a d", 1.0),
+                ("a e", 1.0),
+                ("a f", 1.0),
+                ("a g", 1.0),
+                ("a h", 1.0),
+                ("a i", 1.0),
+                ("a b c", 1.0),
+            ],
+            steps: &[(0, "a", Some(DRAWN_MAX))],
+            ..SCENARIO
+        },
+    ];
+
+    #[test]
+    fn entries_of_several_actions() {
+        let prefix = |name: &str| Prefix(name.to_string());
+        let mut report = String::new();
+        for scenario in SCENARIOS {
+            let entries: Entries = scenario
+                .entries
+                .iter()
+                .map(|(actions, weight)| {
+                    (actions.split(' ').map(prefix).collect(), *weight)
+                })
+                .collect();
+            let templates: Vec<(Prefix, Prefix)> = scenario
+                .templates
+                .iter()
+                .map(|name| (prefix(name), prefix(name)))
+                .collect();
+            let next: Vec<(Prefix, String)> = scenario
+                .next
+                .iter()
+                .map(|(name, place)| (prefix(name), place_key(*place)))
+                .collect();
+            let document = json!({
+                "format": 5,
+                "epsilon": f64::from(scenario.epsilon_percent) / 100.0,
+                "policy": scenario.policy,
+                "key": {"components": ["place"]},
+                "states": {
+                    place_key(0): entries_json(&entries),
+                    place_key(1): [],
+                },
+                "next": {place_key(0): actions_json(&next)},
+                "templates": actions_json(&templates),
+            });
+            let mut weights = WeightsRun::new(Arc::new(
+                Weights::<Prefix>::parse(&document.to_string()).unwrap(),
+            ));
+            writeln!(report, "{}", scenario.title).unwrap();
+            writeln!(
+                report,
+                "  {:?}, epsilon {}%, {}",
+                scenario.entries, scenario.epsilon_percent, scenario.policy
+            )
+            .unwrap();
+            for (place, offered, drawn) in scenario.steps {
+                let branches = offered.split(' ').map(|leaf| {
+                    let (name, weight) =
+                        leaf.split_once(':').unwrap_or((leaf, "1"));
+                    (
+                        weight.parse().unwrap(),
+                        Tree::Leaf {
+                            value: prefix(name),
+                        },
+                    )
+                });
+                let tree = Tree::Branch {
+                    branches: branches.collect(),
+                };
+                let leaves = tree.leaves();
+                let reweighted = weights.reweight(
+                    &At::place(*place),
+                    &[],
+                    &leaves,
+                    &mut Drawn(*drawn),
+                );
+                let served = match owned(reweighted) {
+                    Some(served) => served
+                        .iter()
+                        .map(|(Prefix(name), p)| format!("{name} {p:.3}"))
+                        .collect::<Vec<_>>()
+                        .join(", "),
+                    None => "the spec's".to_string(),
+                };
+                writeln!(
+                    report,
+                    "  at {place}, offered {offered}, drawn {drawn:?}: \
+                     {served}; {} queued",
+                    weights.pending.len()
+                )
+                .unwrap();
+            }
+        }
+        insta::assert_snapshot!(report);
     }
 
     #[test]
@@ -2113,39 +2675,49 @@ mod tests {
         let action = "00000000000000aa";
         let state = "00000000000000bb";
         let documents = [
-            r#"{"format": 3, "simhash": {"weights": {}}, "states": {}}"#
+            r#"{"format": 4, "key": {"components": ["a"]}, "states": {}}"#
                 .to_string(),
             r#"{"states": {}}"#.to_string(),
-            format!(r#"{{"format": 4, {key}}}"#),
-            format!(r#"{{"format": 4, "epsilon": 1.5, {key}, "states": {{}}}}"#),
-            format!(r#"{{"format": 4, "policy": "other", {key}, "states": {{}}}}"#),
-            r#"{"format": 4, "key": {}, "states": {}}"#.to_string(),
-            r#"{"format": 4, "key": {"weights": {"a": 1}}, "states": {}}"#
+            format!(r#"{{"format": 5, {key}}}"#),
+            format!(r#"{{"format": 5, "epsilon": 1.5, {key}, "states": {{}}}}"#),
+            format!(r#"{{"format": 5, "policy": "other", {key}, "states": {{}}}}"#),
+            r#"{"format": 5, "key": {}, "states": {}}"#.to_string(),
+            r#"{"format": 5, "key": {"weights": {"a": 1}}, "states": {}}"#
                 .to_string(),
-            r#"{"format": 4, "key": {"components": ["a", "a"]}, "states": {}}"#
+            r#"{"format": 5, "key": {"components": ["a", "a"]}, "states": {}}"#
                 .to_string(),
-            r#"{"format": 4, "key": {"goals": {"a": -1}}, "states": {}}"#
+            r#"{"format": 5, "key": {"goals": {"a": -1}}, "states": {}}"#
                 .to_string(),
-            r#"{"format": 4, "key": {"goals": {"a": "00000000000000aa"}}, "states": {}}"#
+            r#"{"format": 5, "key": {"goals": {"a": "00000000000000aa"}}, "states": {}}"#
                 .to_string(),
-            format!(r#"{{"format": 4, {key}, "states": {{"2a": {{}}}}}}"#),
+            format!(r#"{{"format": 5, {key}, "states": {{"2a": []}}}}"#),
             format!(
-                r#"{{"format": 4, {key}, "states": {{"00000000000000BB": {{}}}}}}"#
+                r#"{{"format": 5, {key}, "states": {{"00000000000000BB": []}}}}"#
+            ),
+            format!(r#"{{"format": 5, {key}, "states": {{"{state}": {{"{action}": 1}}}}}}"#),
+            format!(
+                r#"{{"format": 5, {key}, "states": {{"{state}": [{{"actions": ["aa"], "weight": 1}}]}}}}"#
             ),
             format!(
-                r#"{{"format": 4, {key}, "states": {{"{state}": {{"aa": 1}}}}}}"#
+                r#"{{"format": 5, {key}, "states": {{"{state}": [{{"actions": [], "weight": 1}}]}}}}"#
             ),
             format!(
-                r#"{{"format": 4, {key}, "states": {{"{state}": {{"{action}": -1}}}}}}"#
+                r#"{{"format": 5, {key}, "states": {{"{state}": [{{"actions": ["{action}", "{action}"], "weight": -1}}]}}}}"#
             ),
             format!(
-                r#"{{"format": 4, {key}, "states": {{}}, "next": {{"{state}": {{"{action}": "2a"}}}}}}"#
+                r#"{{"format": 5, {key}, "states": {{"{state}": [{{"actions": ["{action}"], "weight": 1}}, {{"actions": ["{action}"], "weight": 2}}]}}}}"#
             ),
             format!(
-                r#"{{"format": 4, {key}, "states": {{}}, "templates": {{"{action}": 1}}}}"#
+                r#"{{"format": 5, {key}, "states": {{"{state}": [{{"actions": ["{action}", "{action}"], "weight": 1e308}}, {{"actions": ["{action}"], "weight": 1e308}}]}}}}"#
             ),
             format!(
-                r#"{{"format": 4, {key}, "states": {{}}, "templates": {{"{action}": "x"}}}}"#
+                r#"{{"format": 5, {key}, "states": {{}}, "next": {{"{state}": {{"{action}": "2a"}}}}}}"#
+            ),
+            format!(
+                r#"{{"format": 5, {key}, "states": {{}}, "templates": {{"{action}": 1}}}}"#
+            ),
+            format!(
+                r#"{{"format": 5, {key}, "states": {{}}, "templates": {{"{action}": "x"}}}}"#
             ),
         ];
         let errors: Vec<String> = documents
