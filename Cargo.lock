@@ -589,6 +589,7 @@ dependencies = [
  "serde",
  "serde_json",
  "stdx",
+ "stdx-derive",
  "tempfile",
  "tokio",
  "url",
