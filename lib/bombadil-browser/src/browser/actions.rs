@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result, anyhow, bail};
 use bombadil::driver::{ActionTemplate, FromGeneratedAction};
 use bombadil::specification::generators::{StringGenerator, range_contains};
-use bombadil_schema::browser::Fingerprint;
+use bombadil_schema::browser::{Fingerprint, KeyModifiers};
 use cdp_protocol::cdp::browser_protocol::target::SessionId;
 use cdp_protocol::cdp::browser_protocol::{dom, emulation, input, page};
 use cdp_protocol::cdp::js_protocol::runtime::{
@@ -18,7 +18,7 @@ use serde_json as json;
 use crate::browser::screenshots::FrameControl;
 use crate::geometry::Point;
 use crate::js_action::JsAction;
-use bombadil_browser_keys::{key_name, key_text};
+use bombadil_browser_keys::{key_code, key_name, key_text};
 
 #[derive(Clone, Debug)]
 pub struct ActionOptions {
@@ -146,6 +146,7 @@ pub enum BrowserAction<U8 = u8, U16 = u16, U64 = u64, F64 = f64, Text = String>
     },
     PressKey {
         code: u8,
+        modifiers: KeyModifiers,
     },
     Scroll {
         origin: Point<F64>,
@@ -268,16 +269,28 @@ impl BrowserAction {
                     Some(session_id),
                 )?;
             }
-            BrowserAction::PressKey { code } => {
-                let Some(name) = key_name(*code) else {
+            BrowserAction::PressKey { code, modifiers } => {
+                let (Some(physical), Some(name)) =
+                    (key_code(*code), key_name(*code, modifiers.shift))
+                else {
                     bail!("unknown key with code: {:?}", code);
                 };
-                let text = key_text(*code);
+                let text = if modifiers.alt || modifiers.ctrl || modifiers.meta
+                {
+                    None
+                } else {
+                    key_text(*code, modifiers.shift)
+                };
+                let modifier_bits = i64::from(modifiers.alt)
+                    | i64::from(modifiers.ctrl) << 1
+                    | i64::from(modifiers.meta) << 2
+                    | i64::from(modifiers.shift) << 3;
                 let build_params = |event_type, text: Option<&str>| {
                     let mut builder = input::DispatchKeyEventParams::builder()
                         .r#type(event_type)
+                        .modifiers(modifier_bits)
                         .windows_virtual_key_code(*code as i64)
-                        .code(name)
+                        .code(physical)
                         .key(name);
                     if let Some(text) = text {
                         builder = builder.unmodified_text(text).text(text);
@@ -476,8 +489,11 @@ impl ActionTemplate<BrowserAction> for BrowserActionTemplate {
             BrowserAction::TypeText { text } => BrowserAction::TypeText {
                 text: text.generate(rng),
             },
-            BrowserAction::PressKey { code } => {
-                BrowserAction::PressKey { code: *code }
+            BrowserAction::PressKey { code, modifiers } => {
+                BrowserAction::PressKey {
+                    code: *code,
+                    modifiers: *modifiers,
+                }
             }
             BrowserAction::Scroll { origin, delta } => BrowserAction::Scroll {
                 origin: origin.generate(rng),
@@ -559,11 +575,16 @@ impl ActionTemplate<BrowserAction> for BrowserActionTemplate {
             (
                 BrowserAction::PressKey {
                     code: code_candidate,
+                    modifiers: modifiers_candidate,
                 },
                 BrowserAction::PressKey {
                     code: code_original,
+                    modifiers: modifiers_original,
                 },
-            ) => code_candidate == code_original,
+            ) => {
+                code_candidate == code_original
+                    && modifiers_candidate == modifiers_original
+            }
             (
                 BrowserAction::Scroll {
                     origin: origin_candidate,
@@ -645,8 +666,11 @@ impl ActionTemplate<BrowserAction> for BrowserActionTemplate {
             BrowserAction::TypeText { text } => {
                 ("TypeText", text).hash(hasher);
             }
-            BrowserAction::PressKey { code } => {
+            BrowserAction::PressKey { code, modifiers } => {
                 ("PressKey", code).hash(hasher);
+                if !modifiers.is_empty() {
+                    modifiers.hash(hasher);
+                }
             }
             BrowserAction::Scroll { delta, .. } => {
                 // Scrolls in different directions are different actions.
@@ -712,7 +736,16 @@ impl ActionTemplate<BrowserAction> for BrowserActionTemplate {
                 },
             ) => a == b && point_a.contains(point_b),
             (TypeText { text: a }, TypeText { text: b }) => a.contains(b),
-            (PressKey { code: a }, PressKey { code: b }) => a == b,
+            (
+                PressKey {
+                    code: a,
+                    modifiers: modifiers_a,
+                },
+                PressKey {
+                    code: b,
+                    modifiers: modifiers_b,
+                },
+            ) => a == b && modifiers_a == modifiers_b,
             (
                 Scroll {
                     origin: origin_a,
@@ -794,7 +827,7 @@ mod tests {
     use bombadil_schema::ActionKey;
     use hegel::{
         Generator, TestCase,
-        generators::{integers, text},
+        generators::{booleans, integers, text},
     };
     use rand::{SeedableRng, rngs::StdRng};
 
@@ -935,6 +968,12 @@ mod tests {
             },
             PressKey {
                 code: tc.draw(integers().min_value(65).max_value(90)),
+                modifiers: KeyModifiers {
+                    alt: tc.draw(booleans()),
+                    ctrl: tc.draw(booleans()),
+                    meta: tc.draw(booleans()),
+                    shift: tc.draw(booleans()),
+                },
             },
             Scroll {
                 origin: point(tc),
@@ -1239,6 +1278,33 @@ mod tests {
         }
     }
 
+    #[test]
+    fn press_key_templates_reject_other_modifiers() {
+        fn press_m<U8, U16, U64, F64, Text>(
+            modifiers: KeyModifiers,
+        ) -> BrowserAction<U8, U16, U64, F64, Text> {
+            BrowserAction::PressKey {
+                code: 77,
+                modifiers,
+            }
+        }
+        let none = KeyModifiers::default();
+        let plain: BrowserActionTemplate = press_m(none);
+        for modifiers in [
+            KeyModifiers { alt: true, ..none },
+            KeyModifiers { ctrl: true, ..none },
+            KeyModifiers { meta: true, ..none },
+            KeyModifiers {
+                shift: true,
+                ..none
+            },
+        ] {
+            let modified: BrowserActionTemplate = press_m(modifiers);
+            assert!(!plain.accepts(&press_m(modifiers)), "{modifiers:?}");
+            assert!(!modified.accepts(&press_m(none)), "{modifiers:?}");
+        }
+    }
+
     /// Keys are recorded in traces, so a change here invalidates them.
     #[test]
     fn action_keys_are_pinned() {
@@ -1274,7 +1340,17 @@ mod tests {
             TypeText {
                 text: StringGenerator::Email,
             },
-            PressKey { code: 13 },
+            PressKey {
+                code: 13,
+                modifiers: KeyModifiers::default(),
+            },
+            PressKey {
+                code: 77,
+                modifiers: KeyModifiers {
+                    shift: true,
+                    ..KeyModifiers::default()
+                },
+            },
             Scroll {
                 origin: point.clone(),
                 delta: Point {
@@ -1341,6 +1417,7 @@ mod tests {
         TypeText 9432d62189972886
         TypeText 70ea82526866c7ea
         PressKey c93bc450d62fd98b
+        PressKey 1e635ec9dcc8b148
         Scroll cdee8087f109c7d2
         Scroll 9425dc150ef7ab26
         Scroll 45059a51f4d853dc
