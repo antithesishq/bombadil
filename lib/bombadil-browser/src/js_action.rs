@@ -44,12 +44,7 @@ pub enum JsAction<Text = JsStringGenerator> {
         #[serde(skip_serializing_if = "Option::is_none")]
         delay_millis: Option<JsRange>,
     },
-    #[serde(rename_all = "camelCase")]
-    PressKey {
-        code: f64,
-        #[serde(flatten)]
-        modifiers: KeyModifiers,
-    },
+    PressKey(JsPressKey),
     #[serde(rename_all = "camelCase")]
     Scroll {
         origin: JsPoint,
@@ -141,7 +136,13 @@ impl TryInto<BrowserActionTemplate> for JsAction {
                     text: text.try_into()?,
                 }
             }
-            JsAction::PressKey { code, modifiers } => {
+            JsAction::PressKey(JsPressKey {
+                code,
+                alt,
+                ctrl,
+                meta,
+                shift,
+            }) => {
                 if !code.is_finite()
                     || !(0.0..=255.0).contains(&code)
                     || code.fract() != 0.0
@@ -153,7 +154,12 @@ impl TryInto<BrowserActionTemplate> for JsAction {
                 }
                 BrowserAction::PressKey {
                     code: code as u8,
-                    modifiers,
+                    modifiers: KeyModifiers {
+                        alt,
+                        ctrl,
+                        meta,
+                        shift,
+                    },
                 }
             }
             JsAction::Scroll { origin, delta } => BrowserAction::Scroll {
@@ -240,6 +246,23 @@ impl TryInto<BrowserActionTemplate> for JsAction {
     }
 }
 
+/// The spec-facing `PressKey` input. Kept separate from the trace schema's
+/// `KeyModifiers` so the JS API and the trace format can change independently,
+/// and strict so a misspelled modifier is an error rather than a plain key.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct JsPressKey {
+    code: f64,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    alt: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    ctrl: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    meta: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    shift: bool,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct JsFingerprint {
@@ -309,10 +332,15 @@ impl From<&BrowserAction> for JsAction<String> {
                     delay_millis: None,
                 }
             }
-            BrowserAction::PressKey { code, modifiers } => JsAction::PressKey {
-                code: f64::from(*code),
-                modifiers: *modifiers,
-            },
+            BrowserAction::PressKey { code, modifiers } => {
+                JsAction::PressKey(JsPressKey {
+                    code: f64::from(*code),
+                    alt: modifiers.alt,
+                    ctrl: modifiers.ctrl,
+                    meta: modifiers.meta,
+                    shift: modifiers.shift,
+                })
+            }
             BrowserAction::Scroll { origin, delta } => JsAction::Scroll {
                 origin: origin.into(),
                 delta: delta.into(),
@@ -701,13 +729,14 @@ mod tests {
 
         let json = r#"{"PressKey": {"code": 13.0}}"#;
         let action: JsAction = serde_json::from_str(json).unwrap();
-        match action {
-            JsAction::PressKey { code, modifiers } => {
-                assert_eq!(code, 13.0);
-                assert!(modifiers.is_empty());
+        let template: BrowserActionTemplate = action.try_into().unwrap();
+        assert_eq!(
+            template,
+            BrowserAction::PressKey {
+                code: 13,
+                modifiers: KeyModifiers::default(),
             }
-            _ => panic!("expected PressKey"),
-        }
+        );
 
         let json = r#"{"PressKey": {"code": 77, "shift": true, "meta": true}}"#;
         let action: JsAction = serde_json::from_str(json).unwrap();
@@ -723,6 +752,30 @@ mod tests {
                 },
             }
         );
+    }
+
+    #[test]
+    fn test_press_key_rejects_unknown_fields() {
+        for json in [
+            r#"{"PressKey": {"code": 75, "cmd": true}}"#,
+            r#"{"PressKey": {"code": 75, "Shift": true}}"#,
+        ] {
+            let result = serde_json::from_str::<JsAction>(json);
+            assert!(
+                result.unwrap_err().to_string().contains("unknown field"),
+                "{json}"
+            );
+        }
+    }
+
+    fn press_key(code: f64) -> JsAction {
+        JsAction::PressKey(JsPressKey {
+            code,
+            alt: false,
+            ctrl: false,
+            meta: false,
+            shift: false,
+        })
     }
 
     fn mouse_drag_with_delay(delay_millis: JsRange) -> JsAction {
@@ -775,10 +828,7 @@ mod tests {
 
     #[test]
     fn test_to_browser_action_validates_code_range() {
-        let js_action = JsAction::PressKey {
-            code: 256.0,
-            modifiers: KeyModifiers::default(),
-        };
+        let js_action = press_key(256.0);
         let result: Result<BrowserActionTemplate> = js_action.try_into();
         assert!(result.is_err());
         assert!(
@@ -788,10 +838,7 @@ mod tests {
                 .contains("between 0 and 255")
         );
 
-        let js_action = JsAction::PressKey {
-            code: 13.5,
-            modifiers: KeyModifiers::default(),
-        };
+        let js_action = press_key(13.5);
         let result: Result<BrowserActionTemplate> = js_action.try_into();
         assert!(result.is_err());
         assert!(result.unwrap_err().to_string().contains("integer"));
