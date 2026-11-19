@@ -4,7 +4,9 @@ mod browser_trace;
 mod duration;
 mod fuzz_report;
 mod inspect_server;
+mod interrupt;
 mod output_path;
+mod quest;
 mod shrink;
 mod skill;
 #[cfg(feature = "terminal")]
