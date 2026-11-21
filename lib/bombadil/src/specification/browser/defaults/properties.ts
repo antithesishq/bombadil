@@ -8,6 +8,7 @@ const responseStatus = extract((state) => {
     : null;
 });
 
+/** The page's response never has an HTTP status of 400 or above. */
 export const noHttpErrorCodes: Formula = always(
   () => (responseStatus.current ?? 0) < 400,
 );
@@ -57,12 +58,14 @@ const uncaughtExceptions = extract((state) =>
   state.errors.uncaughtExceptions.map(formatException),
 );
 
+/** No uncaught exception occurs in the page. */
 export const noUncaughtExceptions: Formula = always(() =>
   uncaughtExceptions.current.every(
     (e) => !e.startsWith("Uncaught") || e.startsWith("Uncaught (in promise)"),
   ),
 );
 
+/** No promise rejection goes unhandled in the page. */
 export const noUnhandledPromiseRejections: Formula = always(() =>
   uncaughtExceptions.current.every(
     (e) => !e.startsWith("Uncaught (in promise)"),
@@ -101,6 +104,7 @@ const consoleErrors = consoleErrorEntries
   )
   .setStateKeyBehavior("excluded");
 
+/** Nothing is logged to the console at error level. */
 export const noConsoleErrors: Formula = always(
   () => consoleErrors.current?.length === 0,
 );

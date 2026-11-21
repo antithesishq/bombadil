@@ -1,3 +1,4 @@
+/** The unit of a duration passed to `.within`. */
 export type TimeUnit = "milliseconds" | "seconds";
 
 /**
@@ -11,6 +12,7 @@ export type TimeUnit = "milliseconds" | "seconds";
  */
 export type StateKeyBehavior = "excluded" | "default" | "included";
 
+/** A value that changes with the state being checked. */
 export interface Cell<T> {
   get current(): T;
   update(snapshot: T): void;
@@ -21,6 +23,7 @@ export interface Cell<T> {
   setStateKeyBehavior(behavior: StateKeyBehavior): this;
 }
 
+/** A JSON-serializable value. */
 export type JSON =
   | string
   | number
@@ -30,6 +33,7 @@ export type JSON =
   | { [key: string | number | symbol]: JSON }
   | { toJSON(): JSON };
 
+/** A cell backed by an extractor. Created by `extract`. */
 export class ExtractorCell<T extends JSON, S> implements Cell<T> {
   public name: string | null = null;
   public stateKeyBehavior: StateKeyBehavior = "included";
@@ -89,6 +93,7 @@ export class ExtractorCell<T extends JSON, S> implements Cell<T> {
   }
 }
 
+/** A custom action's name and handler. Created by `registerCustomAction`. */
 export class RegisteredCustomAction<Args extends JSON[]> {
   constructor(
     public name: string,
@@ -103,6 +108,7 @@ type RunExtractorResult = {
   excluded: boolean;
 };
 
+/** Holds a specification's extractors and custom actions. */
 export class Runtime<S> {
   extractors: ExtractorCell<any, S>[] = [];
   private extractingDepth: number = 0;

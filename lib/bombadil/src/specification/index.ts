@@ -16,6 +16,7 @@ export {
   type Cell,
   type JSON,
   type StateKeyBehavior,
+  type TimeUnit,
 } from "@antithesishq/bombadil/internal";
 export { ActionGenerator, type Tree } from "@antithesishq/bombadil/actions";
 
@@ -27,12 +28,20 @@ export { ActionGenerator, type Tree } from "@antithesishq/bombadil/actions";
  */
 export const runtime = new Runtime<unknown>();
 
+/**
+ * Creates a cell whose value is extracted from each captured state. Prefer the
+ * driver module's export.
+ */
 export function extract<S, T extends JSON>(
   query: (state: S) => T,
 ): ExtractorCell<T, S> {
   return new ExtractorCell<T, unknown>(runtime, query as (state: unknown) => T);
 }
 
+/**
+ * Creates an action generator from the templates possible in the current state.
+ * Prefer the driver module's export.
+ */
 export function actions<A>(generate: () => Tree<A> | A[]): ActionGenerator<A> {
   return bombadilActions.actions(generate);
 }
@@ -58,27 +67,39 @@ export function registerCustomAction<Args extends JSON[]>(
   return (...args) => ({ Custom: { name, args } });
 }
 
+/**
+ * Combines actions and generators, each with a relative weight. Prefer the
+ * driver module's export.
+ */
 export function weighted<A>(
   value: [number, A | ActionGenerator<A>][],
 ): ActionGenerator<A> {
   return bombadilActions.weighted(value);
 }
 
+/**
+ * A temporal logic formula. Bombadil checks exported formulas as properties.
+ */
 export class Formula {
+  /** Negates this formula. */
   not(): Formula {
     return new Not(this);
   }
+  /** Holds when both this formula and `that` hold. */
   and(that: IntoFormula): Formula {
     return new And(this, now(that));
   }
+  /** Holds when this formula or `that` holds. */
   or(that: IntoFormula): Formula {
     return new Or(this, now(that));
   }
+  /** Holds when this formula does not hold, or `that` holds. */
   implies(that: IntoFormula): Formula {
     return new Implies(this, now(that));
   }
 }
 
+/** The result of a condition in one state. Created by `now`. */
 export class Pure extends Formula {
   constructor(
     private pretty: string,
@@ -92,6 +113,7 @@ export class Pure extends Formula {
   }
 }
 
+/** The conjunction of two formulas. Created by `Formula.and`. */
 export class And extends Formula {
   constructor(
     public left: Formula,
@@ -105,6 +127,7 @@ export class And extends Formula {
   }
 }
 
+/** The disjunction of two formulas. Created by `Formula.or`. */
 export class Or extends Formula {
   constructor(
     public left: Formula,
@@ -114,6 +137,7 @@ export class Or extends Formula {
   }
 }
 
+/** An implication between two formulas. Created by `Formula.implies`. */
 export class Implies extends Formula {
   constructor(
     public left: Formula,
@@ -127,6 +151,7 @@ export class Implies extends Formula {
   }
 }
 
+/** The negation of a formula. Created by `not` and `Formula.not`. */
 export class Not extends Formula {
   constructor(public subformula: Formula) {
     super();
@@ -136,6 +161,7 @@ export class Not extends Formula {
   }
 }
 
+/** A formula about the next captured state. Created by `next`. */
 export class Next extends Formula {
   constructor(public subformula: Formula) {
     super();
@@ -146,6 +172,7 @@ export class Next extends Formula {
   }
 }
 
+/** A formula about this state and every future state. Created by `always`. */
 export class Always extends Formula {
   constructor(
     public boundMillis: number | null,
@@ -154,6 +181,7 @@ export class Always extends Formula {
     super();
   }
 
+  /** Limits the formula to the given duration. */
   within(n: number, unit: TimeUnit): Formula {
     if (this.boundMillis !== null) {
       throw new Error("time bound is already set for `always`");
@@ -177,6 +205,7 @@ export class Always extends Formula {
   }
 }
 
+/** A formula about this state or some future state. Created by `eventually`. */
 export class Eventually extends Formula {
   constructor(
     public boundMillis: number | null,
@@ -185,6 +214,7 @@ export class Eventually extends Formula {
     super();
   }
 
+  /** Sets the deadline for the subformula to hold. */
   within(n: number, unit: TimeUnit): Formula {
     if (this.boundMillis !== null) {
       throw new Error("time bound is already set for `eventually`");
@@ -208,6 +238,7 @@ export class Eventually extends Formula {
   }
 }
 
+/** A lazily evaluated formula. Created by `now`. */
 export class Thunk extends Formula {
   constructor(
     private pretty: string,
@@ -221,12 +252,15 @@ export class Thunk extends Formula {
   }
 }
 
-type IntoFormula = (() => Formula | boolean) | Formula;
+/** A formula, or a function that returns a boolean or a formula. */
+export type IntoFormula = (() => Formula | boolean) | Formula;
 
+/** Negates a formula or a condition. */
 export function not(value: IntoFormula) {
   return new Not(now(value));
 }
 
+/** Lifts a condition into a formula about the current state. */
 export function now(x: IntoFormula): Formula {
   if (typeof x === "function") {
     const pretty = x
@@ -244,14 +278,17 @@ export function now(x: IntoFormula): Formula {
   return x;
 }
 
+/** The next captured state must satisfy `x`. */
 export function next(x: IntoFormula): Formula {
   return new Next(now(x));
 }
 
+/** This state and every future state must satisfy `x`. */
 export function always(x: IntoFormula): Always {
   return new Always(null, now(x));
 }
 
+/** This state or a future state must satisfy `x`. */
 export function eventually(x: IntoFormula): Eventually {
   return new Eventually(null, now(x));
 }

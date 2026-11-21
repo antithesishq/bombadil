@@ -2,12 +2,15 @@ import type { Cell } from "@antithesishq/bombadil/internal";
 
 // Tree
 
+/** A weighted tree with values at its leaves. Bombadil picks one leaf. */
 export type Tree<T> = { value: T } | { branches: [number, Tree<T>][] };
 
+/** A tree that holds a single value. */
 export function leaf<T>(value: T): Tree<T> {
   return { value };
 }
 
+/** A tree of weighted subtrees. Weights are integers from 0 to 65535. */
 export function branch<T>(branches: [number, Tree<T>][]): Tree<T> {
   for (const [weight] of branches) {
     if (!Number.isInteger(weight) || weight < 0 || weight > 0xffff) {
@@ -118,6 +121,9 @@ export function isAction<
     : discriminant in (action as object);
 }
 
+/**
+ * Creates an action generator from the templates possible in the current state.
+ */
 export function actions<A>(generate: () => Tree<A> | A[]): ActionGenerator<A> {
   return new ActionGenerator(() => {
     const result = generate();
@@ -128,6 +134,7 @@ export function actions<A>(generate: () => Tree<A> | A[]): ActionGenerator<A> {
   });
 }
 
+/** Combines actions and generators, each with a relative weight. */
 export function weighted<A>(
   value: [number, A | ActionGenerator<A>][],
 ): ActionGenerator<A> {
@@ -143,6 +150,7 @@ export function weighted<A>(
   });
 }
 
+/** A number, or an inclusive `[min, max]` range to pick from. */
 export type Range = number | [number, number];
 
 /**
@@ -161,9 +169,7 @@ export type CharSetStringGenerator = { CharSet: CharSet.Entries };
  */
 export type RegexpStringGenerator = { Regexp: string };
 
-/**
- * Generates a string to be used as a parameter in an action.
- */
+/** Generates a string to be used as a parameter in an action. */
 export type StringGenerator =
   | "Email"
   | TextGenerator
@@ -171,7 +177,7 @@ export type StringGenerator =
   | RegexpStringGenerator;
 
 /**
- * Encodes characther ranges or literal strings for use in action templates,
+ * Encodes character ranges or literal strings for use in action templates,
  * where Bombadil will generate concrete strings based on the charsets.
  */
 export namespace CharSet {
@@ -192,6 +198,7 @@ export namespace CharSet {
     }
   }
 
+  /** The entries of a charset. */
   export type Entries = Entry[];
 
   /** The characters with code points from `from` to `to`, inclusive. */
@@ -222,10 +229,12 @@ export namespace CharSet {
     return [{ Range: [from + 0, to + 0] }];
   }
 
+  /** The given strings, each used whole. */
   export function fromLiterals(...literals: string[]): CharSet.Entries {
     return literals.map((literal) => ({ Literal: literal }));
   }
 
+  /** The entries of all the given sets. */
   export function union(...sets: CharSet.Entries[]): CharSet.Entries {
     // TODO: compute overlaps?
     return sets.flat(1);
