@@ -157,15 +157,19 @@ expression: bundle
     	return bombadilActions.weighted(value);
     }
     class Formula {
+    	/** Negates this formula. */
     	not() {
     		return new Not(this);
     	}
+    	/** Holds when both this formula and `that` hold. */
     	and(that) {
     		return new And(this, now(that));
     	}
+    	/** Holds when this formula or `that` holds. */
     	or(that) {
     		return new Or(this, now(that));
     	}
+    	/** Holds when this formula does not hold, or `that` holds. */
     	implies(that) {
     		return new Implies(this, now(that));
     	}
@@ -231,6 +235,7 @@ expression: bundle
     		this.boundMillis = boundMillis;
     		this.subformula = subformula;
     	}
+    	/** Limits the formula to the given duration. */
     	within(n, unit) {
     		if (this.boundMillis !== null) {
     			throw new Error("time bound is already set for `always`");
@@ -256,6 +261,7 @@ expression: bundle
     		this.boundMillis = boundMillis;
     		this.subformula = subformula;
     	}
+    	/** Sets the deadline for the subformula to hold. */
     	within(n, unit) {
     		if (this.boundMillis !== null) {
     			throw new Error("time bound is already set for `eventually`");

@@ -8,11 +8,13 @@ import {
 import * as bombadil from "@antithesishq/bombadil";
 import { Range, StringGenerator } from "@antithesishq/bombadil/actions";
 
+/** A point in viewport coordinates. */
 export type Point<Number = number> = {
   x: Number;
   y: Number;
 };
 
+/** An action the browser driver performs, with concrete values. */
 export type Action<Number = number, String = string> =
   | CustomAction<JSON[]>
   | "Back"
@@ -53,6 +55,7 @@ export type Action<Number = number, String = string> =
     }
   | { SetViewport: { width: Number; height: Number } };
 
+/** An action with ranges and string generators as parameters. */
 export type ActionTemplate =
   | Action<Range, StringGenerator>
   | {
@@ -64,6 +67,7 @@ export type ActionTemplate =
       ScrollDown: { origin: Point; distance: Range };
     };
 
+/** The page state that extractors read. */
 export interface State {
   document: HTMLDocument;
   window: Window;
@@ -102,6 +106,7 @@ export interface State {
   mediaQueries: MediaQuery[];
 }
 
+/** A media query from the page's stylesheets. */
 export interface MediaQuery {
   /** The query as written, like `screen and (min-width: 600px)`. */
   text: string;
@@ -115,6 +120,7 @@ export interface MediaQuery {
   expressions: MediaExpression[];
 }
 
+/** A media feature comparison in a media query. */
 export interface MediaExpression {
   /** The feature name, like `min-width` or `width`. */
   feature: string;
@@ -124,8 +130,10 @@ export interface MediaExpression {
   pixels: number | null;
 }
 
-// Per-state page metrics from Chrome DevTools `Performance.getMetrics`.
-// Times are floating-point seconds.
+/**
+ * Per-state page metrics from Chrome DevTools `Performance.getMetrics`. Times
+ * are floating-point seconds.
+ */
 export interface Resources {
   js_heap_used: number;
   js_heap_total: number;
@@ -139,6 +147,7 @@ export interface Resources {
   script_duration: number;
 }
 
+/** An entry in the navigation history. */
 export type NavigationEntry = {
   id: number;
   title: string;
@@ -173,6 +182,7 @@ export type ConsoleEntry = {
 // Specifically-typed wrappers over the generic factory functions in
 // `@antithesishq/bombadil`.
 
+/** Creates a cell whose value is extracted from each captured state. */
 export function extract<T extends JSON>(query: (state: State) => T): Cell<T> {
   return bombadil.extract<State, T>(query);
 }
@@ -256,12 +266,16 @@ bombadil
   })
   .named("abstractLocation");
 
+/**
+ * Creates an action generator from the templates possible in the current state.
+ */
 export function actions(
   generate: () => Tree<ActionTemplate> | ActionTemplate[],
 ): ActionGenerator<ActionTemplate> {
   return bombadil.actions<ActionTemplate>(generate);
 }
 
+/** Combines actions and generators, each with a relative weight. */
 export function weighted(
   value: [number, ActionTemplate | ActionGenerator<ActionTemplate>][],
 ): ActionGenerator<ActionTemplate> {
@@ -334,6 +348,7 @@ function idIsGenerated(id: string): boolean {
   );
 }
 
+/** Computes an element's fingerprint. */
 export function getFingerprint(element: Element): Fingerprint {
   const attribute = (name: string) => nonBlank(element.getAttribute(name));
 
