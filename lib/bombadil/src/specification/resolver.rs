@@ -9,6 +9,41 @@ use oxc_resolver::{ResolveError, ResolveOptions};
 
 static JS_DIR: Dir = include_dir!("$CARGO_MANIFEST_DIR/src/specification");
 
+/// The embedded modules a specification can import, as the specifier to
+/// import and the module's source text, in specifier order.
+pub fn embedded_modules() -> Vec<(String, &'static str)> {
+    fn collect(dir: &'static Dir, modules: &mut Vec<(String, &'static str)>) {
+        for file in dir.files() {
+            let path = file.path();
+            let Some(name) = path.to_str().and_then(|p| p.strip_suffix(".ts"))
+            else {
+                continue;
+            };
+            if name.ends_with(".d") {
+                continue;
+            }
+            let name = name.strip_suffix("index").unwrap_or(name);
+            let specifier = format!("@antithesishq/bombadil/{name}");
+            if let Some(source) = file.contents_utf8() {
+                modules.push((
+                    specifier.trim_end_matches('/').to_string(),
+                    source,
+                ));
+            }
+        }
+        for dir in dir.dirs() {
+            // The bundler's test fixtures are not part of the package.
+            if dir.path() != Path::new("bundler") {
+                collect(dir, modules);
+            }
+        }
+    }
+    let mut modules = Vec::new();
+    collect(&JS_DIR, &mut modules);
+    modules.sort();
+    modules
+}
+
 #[derive(Debug)]
 pub enum ResolutionError {
     EmbeddedFileNotFound { path: PathBuf },

@@ -3,6 +3,7 @@ pub mod convert;
 pub mod domain;
 pub mod generators;
 pub mod js;
+pub mod reference;
 pub mod resolver;
 pub mod result;
 pub mod snapshots;

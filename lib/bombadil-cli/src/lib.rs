@@ -1,4 +1,5 @@
 mod action_templates;
+mod api;
 mod browser;
 mod browser_trace;
 mod duration;
@@ -42,6 +43,11 @@ enum Command {
         #[command(subcommand)]
         command: skill::Command,
     },
+    /// Look up the specification API built into this version of Bombadil
+    Api {
+        #[command(subcommand)]
+        command: api::Command,
+    },
 }
 
 pub fn run(cli: Cli) -> Result<()> {
@@ -54,5 +60,6 @@ pub fn run(cli: Cli) -> Result<()> {
         }
         Command::Trace(args) => trace::run(args),
         Command::Skill { command } => skill::run(command),
+        Command::Api { command } => api::run(command),
     }
 }
