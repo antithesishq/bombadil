@@ -15,7 +15,7 @@ pub struct TerminalState {
     pub timestamp: SystemTime,
     pub grid: TerminalGrid,
     pub scrollback: TerminalGrid,
-    pub scroll_offset: u32,
+    pub scroll: TerminalScroll,
     pub cursor: TerminalCursor,
     pub exit_status: Option<ProcessExitStatus>,
     pub last_action: Option<TerminalAction>,
@@ -25,6 +25,13 @@ pub struct TerminalState {
     /// writer does not copy it.
     #[serde(skip)]
     pub terminal_snapshot: Option<Arc<Vec<u8>>>,
+}
+
+/// How many lines the viewport can scroll each way.
+#[derive(Clone, Copy, Debug, Default, Serialize)]
+pub struct TerminalScroll {
+    pub above: u32,
+    pub below: u32,
 }
 
 impl RunState for TerminalState {

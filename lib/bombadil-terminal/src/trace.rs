@@ -93,7 +93,7 @@ impl TraceWriter<TerminalSession> for TerminalTraceWriter {
             timestamp: Time::from_system_time(state.timestamp),
             action: last_action.map(ToSchema::to_schema),
             state: TerminalStateSummary {
-                scroll_offset: state.scroll_offset,
+                scroll_offset: state.scroll.above,
                 cursor: state.cursor.clone(),
                 exit_status: state.exit_status.clone(),
                 actions_available: Some(model.actions_available),
@@ -291,7 +291,7 @@ mod tests {
                 rows: 0,
                 ..size
             }),
-            scroll_offset: 3,
+            scroll: crate::state::TerminalScroll { above: 3, below: 0 },
             cursor: TerminalCursor {
                 position: TerminalCursorPosition { column: 5, row: 0 },
                 visible: true,
