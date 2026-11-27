@@ -45,6 +45,10 @@ impl Time {
         SystemTime::UNIX_EPOCH + Duration::from_micros(self.0)
     }
 
+    pub fn from_micros(micros: u64) -> Self {
+        Time(micros)
+    }
+
     pub fn as_micros(self) -> u64 {
         self.0
     }
