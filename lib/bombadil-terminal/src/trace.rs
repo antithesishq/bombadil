@@ -15,7 +15,7 @@ use anyhow::{Result, anyhow, bail};
 use bombadil::shrink::TraceActions;
 use bombadil::{
     driver::{OutputWriter, RunId, TraceWriter},
-    model::{Picked, Recorded, StepModel},
+    model::{Picked, Recorded, StepError, StepModel, TraceError},
     runner::PropertyViolation,
     specification::{convert::ToSchema, domain::Snapshot},
     tree::Leaves,
@@ -103,6 +103,18 @@ impl TraceWriter<TerminalSession> for TerminalTraceWriter {
         self.0.write_state(entry, state.terminal_snapshot.clone())
     }
 
+    fn write_error(
+        &mut self,
+        error: StepError,
+        action: Option<&Picked<TerminalAction>>,
+    ) -> Result<()> {
+        self.0.write_error(&TraceError {
+            action: action.map(|picked| picked.action.to_schema()),
+            action_template_key: action.map(|picked| picked.template),
+            error,
+        })
+    }
+
     fn finish(&mut self) -> Result<()> {
         self.0.finish()
     }
@@ -125,7 +137,8 @@ pub fn load_trace_actions(
         violations_earliest: BTreeMap::new(),
     };
     let mut states = 0;
-    for state in open_terminal_trace(path)?.without_payloads() {
+    let mut reader = open_terminal_trace(path)?.without_payloads();
+    for state in reader.by_ref() {
         states += 1;
         let entry = state?.metadata;
         if let Some(action) = entry.action {
@@ -144,6 +157,8 @@ pub fn load_trace_actions(
     if states == 0 {
         bail!("{} holds no states", path.display());
     }
+    let error = reader.error::<TraceError<schema::TerminalAction>>()?;
+    trace.actions.extend(error.and_then(TraceError::recorded));
     Ok(trace)
 }
 
@@ -468,13 +483,15 @@ mod tests {
             write_record(&mut file, tag::STATE, &[metadata.as_bytes()])
                 .unwrap();
         }
+        let error = br#"{"action":{"ScrollDown":{}},"action_template_key":null,"error":{"kind":"stalled"}}"#;
+        write_record(&mut file, tag::ERROR, &[error]).unwrap();
         write_record(&mut file, tag::END, &[]).unwrap();
         let directory = tempfile::tempdir().unwrap();
         std::fs::write(directory.path().join(TRACE_FILE_NAME), &file).unwrap();
 
         let trace = load_trace_actions(&directory.path().join(TRACE_FILE_NAME))
             .unwrap();
-        assert_eq!(trace.actions.len(), 3);
+        assert_eq!(trace.actions.len(), 4);
         assert_eq!(trace.select_property(Some("p")).unwrap(), ("p".into(), 1));
         assert_eq!(trace.select_property(Some("q")).unwrap(), ("q".into(), 2));
 
@@ -482,7 +499,7 @@ mod tests {
         let renamed = directory.path().join("run-k2.bin");
         std::fs::rename(directory.path().join(TRACE_FILE_NAME), &renamed)
             .unwrap();
-        assert_eq!(load_trace_actions(&renamed).unwrap().actions.len(), 3);
+        assert_eq!(load_trace_actions(&renamed).unwrap().actions.len(), 4);
     }
 
     #[test]

@@ -7,6 +7,7 @@ use std::hash::Hasher;
 
 use bombadil_schema::ActionKey;
 use rand::{RngExt, TryRng};
+use serde::{Deserialize, Serialize};
 
 use crate::driver::ActionTemplate;
 use crate::tree::Leaves;
@@ -76,6 +77,54 @@ impl<A> Recorded<A> {
             action: f(self.action),
             template: self.template,
         }
+    }
+}
+
+/// How a run ended, if not with a state.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum StepError {
+    Stalled,
+    TimeLimit,
+    Interrupted,
+    Failed {
+        message: String,
+    },
+    /// A kind that this version doesn't know.
+    #[serde(other)]
+    Unknown,
+}
+
+impl std::fmt::Display for StepError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            StepError::Stalled => write!(f, "the driver stalled"),
+            StepError::TimeLimit => write!(f, "the time limit was reached"),
+            StepError::Interrupted => write!(f, "the run was interrupted"),
+            StepError::Failed { message } => {
+                write!(f, "the run errored: {message}")
+            }
+            StepError::Unknown => write!(f, "unknown"),
+        }
+    }
+}
+
+/// The error record of a trace: how the run ended, and the last action if
+/// no state followed it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TraceError<A> {
+    pub action: Option<A>,
+    #[serde(default)]
+    pub action_template_key: Option<ActionKey>,
+    pub error: StepError,
+}
+
+impl<A> TraceError<A> {
+    pub fn recorded(self) -> Option<Recorded<A>> {
+        self.action.map(|action| Recorded {
+            action,
+            template: self.action_template_key,
+        })
     }
 }
 

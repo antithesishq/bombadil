@@ -10,6 +10,7 @@ use std::{
 };
 
 use anyhow::{Context, Result, anyhow, bail};
+use bombadil::model::StepError;
 use bombadil_trace::{State, StateReader, TraceDriver, read_payload_from};
 use serde::{
     Deserialize, Deserializer,
@@ -189,10 +190,12 @@ fn show_into(
     }
     let mut start_time = None;
     let mut states_read = 0;
+    let mut ended = false;
     // Stop at the end of the range, without reading (and failing on) the
     // records after it.
     while states_read < range.end {
         let Some(state) = states.next() else {
+            ended = true;
             break;
         };
         let state = state?;
@@ -265,6 +268,13 @@ fn show_into(
             if let Some(screenshot) = &screenshot {
                 writeln!(out, "       {screenshot}")?;
             }
+        }
+    }
+    if ended && let Some(error) = states.error::<Box<RawValue>>()? {
+        if args.json {
+            writeln!(out, "{}", escape_json_line(error.get()))?;
+        } else {
+            write_error(out, error.get())?;
         }
     }
     if args.state.is_some() && states_read <= range.start {
@@ -683,6 +693,37 @@ fn write_state(
     Ok(())
 }
 
+/// How the run ended, if not with a state.
+fn write_error(out: &mut impl Write, json: &str) -> Result<()> {
+    #[derive(Deserialize)]
+    struct Error<'a> {
+        #[serde(borrow)]
+        action: Option<&'a RawValue>,
+        error: StepError,
+    }
+    match read_object::<Error>(json) {
+        None => writeln!(out, "(unexpected error record) {}", printable(json)),
+        Some(Error {
+            action: Some(action),
+            error,
+        }) => writeln!(
+            out,
+            "end                {}: no state followed, {}",
+            describe_action(action),
+            printable(&error.to_string())
+        ),
+        Some(Error {
+            action: None,
+            error,
+        }) => writeln!(
+            out,
+            "end                {}",
+            printable(&error.to_string())
+        ),
+    }?;
+    Ok(())
+}
+
 /// `text` with control characters escaped, so text recorded from the
 /// system under test can't send escape sequences to the terminal, and
 /// with invisible and bidi format characters escaped, so it can't make
@@ -967,6 +1008,37 @@ mod tests {
         }
         write_record(&mut file, tag::END, &[]).unwrap();
         std::fs::write(directory.join(TRACE_FILE_NAME), file).unwrap();
+    }
+
+    #[test]
+    fn shows_how_the_run_ended() {
+        let directory = tempfile::tempdir().unwrap();
+        let error = br#"{"action":"Back","action_template_key":null,"error":{"kind":"stalled"}}"#;
+        let mut file = Vec::new();
+        write_envelope(&mut file, TraceDriver::Terminal).unwrap();
+        for (tag, payload) in [
+            (
+                tag::STATE,
+                &br#"{"timestamp":1,"action":null,"violations":[]}"#[..],
+            ),
+            (tag::ERROR, error),
+            (tag::END, b""),
+        ] {
+            write_record(&mut file, tag, &[payload]).unwrap();
+        }
+        let path = directory.path().join(TRACE_FILE_NAME);
+        std::fs::write(&path, file).unwrap();
+
+        let text = output(&TraceArgs::new(path.clone()));
+        assert!(
+            text.ends_with("Back: no state followed, the driver stalled\n"),
+            "{text}"
+        );
+        let json = output(&TraceArgs {
+            json: true,
+            ..TraceArgs::new(path)
+        });
+        assert_eq!(json.lines().last().unwrap().as_bytes(), error);
     }
 
     fn output(args: &TraceArgs) -> String {

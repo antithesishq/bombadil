@@ -11,7 +11,7 @@ use serde_json::json;
 
 use crate::antithesis;
 use crate::driver::{DriverEvent, InterfaceSession, TraceWriter};
-use crate::model::Picked;
+use crate::model::{Picked, StepError};
 use crate::specification::convert::{
     ToSchema, violation_with_pretty_functions,
 };
@@ -100,10 +100,30 @@ pub fn run<
     log::info!("starting test");
     log::debug!("driver initiated");
 
-    let result = run_test(session, verifier, writer, interrupted, strategy);
+    let mut last = LastStep {
+        action: None,
+        action_pending: false,
+        error: None,
+    };
+    let result =
+        run_test(session, verifier, writer, interrupted, strategy, &mut last);
 
+    let error = match &result {
+        Ok(_) => last.error,
+        Err(error) => Some(StepError::Failed {
+            message: format!("{error:#}"),
+        }),
+    };
+    let written = match error {
+        Some(error) => writer.write_error(
+            error,
+            last.action.as_ref().filter(|_| last.action_pending),
+        ),
+        None => Ok(()),
+    };
     // Even after a failed run, so the trace of what happened is complete.
     let finished = writer.finish();
+    let finished = written.and(finished);
     let terminated = session.terminate();
 
     log::debug!("test finished");
@@ -141,6 +161,15 @@ pub fn run<
     Err(first)
 }
 
+/// Where `run_test` got to, for the trace's error record.
+struct LastStep<Action> {
+    action: Option<Picked<Action>>,
+    /// Whether no state has been written after `action` yet.
+    action_pending: bool,
+    /// Why the run ended, if it didn't fail and not with a state.
+    error: Option<StepError>,
+}
+
 fn run_test<
     Session: InterfaceSession,
     Strategy: RunStrategy<Session>,
@@ -151,8 +180,8 @@ fn run_test<
     writer: &mut Writer,
     interrupted: Arc<AtomicBool>,
     strategy: &mut Strategy,
+    last: &mut LastStep<Session::Action>,
 ) -> Result<Strategy::StopValue> {
-    let mut action_previous: Option<Picked<Session::Action>> = None;
     let mut violations = Vec::new();
 
     let mut waiting_since = Instant::now();
@@ -168,7 +197,7 @@ fn run_test<
                 }
 
                 let last_action =
-                    action_previous.as_ref().map(|picked| &picked.action);
+                    last.action.as_ref().map(|picked| &picked.action);
                 let snapshots =
                     driver.extract_snapshots(state.clone(), last_action)?;
                 for value in snapshots.iter() {
@@ -233,8 +262,9 @@ fn run_test<
                     &snapshots,
                     properties.violations,
                     &leaves,
-                    action_previous.as_ref(),
+                    last.action.as_ref(),
                 )?;
+                last.action_pending = false;
 
                 let control = strategy.on_new_state(
                     &state,
@@ -248,8 +278,10 @@ fn run_test<
                     ControlFlow::Stop(value) => return Ok(value),
                     ControlFlow::Continue(picked) => {
                         log::info!("picked action: {:?}", picked.action);
-                        driver.apply(picked.action.clone(), state.clone())?;
-                        action_previous = Some(picked);
+                        let action = picked.action.clone();
+                        last.action = Some(picked);
+                        last.action_pending = true;
+                        driver.apply(action, state.clone())?;
                         waiting_since = Instant::now();
                     }
                 }
@@ -261,6 +293,7 @@ fn run_test<
                     log::warn!(
                         "time limit reached while waiting for driver, stopping"
                     );
+                    last.error = Some(StepError::TimeLimit);
                     return strategy.on_time_limit();
                 }
                 if waiting_since.elapsed() >= Session::STALL_TIMEOUT {
@@ -268,6 +301,7 @@ fn run_test<
                         "driver stalled: no event for {:?}, stopping",
                         Session::STALL_TIMEOUT
                     );
+                    last.error = Some(StepError::Stalled);
                     return strategy.on_stalled();
                 }
             }
@@ -280,5 +314,6 @@ fn run_test<
         }
     }
     log::debug!("interrupted, stopping runner");
+    last.error = Some(StepError::Interrupted);
     strategy.on_interrupted()
 }
