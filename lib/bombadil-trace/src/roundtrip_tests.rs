@@ -97,9 +97,14 @@ fn trace_states(tc: &TestCase) -> Vec<Written> {
     )
 }
 
-/// Writes `states` with a [`TraceFileWriter`] for `driver`, finished, to
-/// `trace.bin` in `directory`.
-fn write_trace(directory: &Path, driver: TraceDriver, states: &[Written]) {
+/// Writes `states` and then `error`, if any, with a [`TraceFileWriter`] for
+/// `driver`, finished, to `trace.bin` in `directory`.
+fn write_trace(
+    directory: &Path,
+    driver: TraceDriver,
+    states: &[Written],
+    error: Option<u64>,
+) {
     let mut writer = TraceFileWriter::create(
         &directory.join(TRACE_FILE_NAME),
         driver,
@@ -109,6 +114,9 @@ fn write_trace(directory: &Path, driver: TraceDriver, states: &[Written]) {
     for state in states {
         let payload = state.payload.clone().map(|payload| Arc::new(payload.0));
         writer.write_state(state.metadata.clone(), payload).unwrap();
+    }
+    if let Some(error) = error {
+        writer.write_error(&error).unwrap();
     }
     writer.finish().unwrap();
     let metadata = Metadata {
@@ -199,8 +207,9 @@ fn reads_back_what_was_written(tc: TestCase) {
         sampled_from(&[TraceDriver::Terminal, TraceDriver::Browser])
             .print_as_debug(),
     );
+    let error = tc.draw(optional(integers::<u64>()));
     let directory = tempfile::tempdir().unwrap();
-    write_trace(directory.path(), driver, &states);
+    write_trace(directory.path(), driver, &states, error);
     let path = directory.path().join(TRACE_FILE_NAME);
 
     let file = File::open(&path).unwrap();
@@ -212,6 +221,7 @@ fn reads_back_what_was_written(tc: TestCase) {
         assert_eq!(reader.driver, driver);
         let read = reader.by_ref().collect::<Result<Vec<_>>>().unwrap();
         assert!(reader.finished());
+        assert_eq!(reader.error::<u64>().unwrap(), error);
         assert_eq!(read.len(), states.len());
         check_states(&read, &states, without_payloads);
         for (state, written) in read.iter().zip(&states) {
@@ -238,7 +248,7 @@ fn reads_back_what_was_written(tc: TestCase) {
 fn reads_the_complete_states_of_a_cut_trace(tc: TestCase) {
     let states = tc.draw(trace_states().print_as_debug());
     let directory = tempfile::tempdir().unwrap();
-    write_trace(directory.path(), TraceDriver::Terminal, &states);
+    write_trace(directory.path(), TraceDriver::Terminal, &states, None);
     let file = std::fs::read(directory.path().join(TRACE_FILE_NAME)).unwrap();
     let layout = layout(&file);
     let mut boundaries = vec![ENVELOPE_LEN];

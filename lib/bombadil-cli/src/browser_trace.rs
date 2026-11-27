@@ -8,7 +8,10 @@ use bombadil_schema::browser::BrowserTraceEntry;
 use std::{fs::File, io::BufReader};
 
 use anyhow::{Result, bail};
-use bombadil::{model::Recorded, shrink::TraceActions};
+use bombadil::{
+    model::{Recorded, TraceError},
+    shrink::TraceActions,
+};
 use bombadil_schema::{ActionKey, browser::BrowserAction};
 use bombadil_trace::{TraceDriver, open_trace};
 use serde::Deserialize;
@@ -69,10 +72,10 @@ pub fn load_trace_actions(path: &Path) -> Result<TraceActions<BrowserAction>> {
     let mut actions = Vec::new();
     let mut violations_earliest = BTreeMap::new();
     let mut states = 0;
-    let reader = open_trace::<Entry>(&file)?
+    let mut reader = open_trace::<Entry>(&file)?
         .expect_driver(TraceDriver::Browser)?
         .without_payloads();
-    for state in reader {
+    for state in reader.by_ref() {
         let entry = state?.metadata;
         states += 1;
         if let Some(action) = entry.action {
@@ -90,6 +93,8 @@ pub fn load_trace_actions(path: &Path) -> Result<TraceActions<BrowserAction>> {
     if states == 0 {
         bail!("{} holds no states", path.display());
     }
+    let error = reader.error::<TraceError<BrowserAction>>()?;
+    actions.extend(error.and_then(TraceError::recorded));
     Ok(TraceActions {
         actions,
         violations_earliest,
