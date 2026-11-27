@@ -74,6 +74,10 @@
 //! skipped it would also accept records after it, and would take a cut
 //! trace for a finished one without knowing.
 //!
+//! A run that doesn't end with a state, e.g. because it stalled after
+//! its last action, writes a [`tag::ERROR`] record before END that says
+//! how it ended. The tag is optional, so older readers skip it.
+//!
 //! # Creating a trace
 //!
 //! Unless asked to overwrite, the writer creates the named file only if no
@@ -171,6 +175,9 @@ pub mod tag {
     pub const CHUNK: u16 = 6;
     /// Set on tags that readers which don't know them may skip.
     pub const OPTIONAL: u16 = 0x8000;
+    /// How the run ended, if not after a state. Driver-defined JSON, after
+    /// the last state.
+    pub const ERROR: u16 = OPTIONAL | 1;
 }
 
 /// Captures warnings and errors, which tests running at the same time

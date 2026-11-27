@@ -3,7 +3,7 @@ use std::{borrow::Cow, path::PathBuf};
 use anyhow::Result;
 use bombadil::{
     driver::{OutputWriter, RunId, TraceWriter},
-    model::{Picked, StepModel},
+    model::{Picked, StepError, StepModel, TraceError},
     specification::domain::Snapshot,
     tree::Leaves,
 };
@@ -84,6 +84,18 @@ impl TraceWriter<BrowserSession> for FileTraceWriter {
         // The screenshot is shared with the state, not copied.
         self.trace
             .write_state(entry.to_schema(), Some(state.screenshot.data.clone()))
+    }
+
+    fn write_error(
+        &mut self,
+        error: StepError,
+        action: Option<&Picked<BrowserAction>>,
+    ) -> Result<()> {
+        self.trace.write_error(&TraceError {
+            action: action.map(|picked| picked.action.to_schema()),
+            action_template_key: action.map(|picked| picked.template),
+            error,
+        })
     }
 
     fn finish(&mut self) -> Result<()> {

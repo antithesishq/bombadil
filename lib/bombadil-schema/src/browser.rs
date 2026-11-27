@@ -19,6 +19,7 @@ pub struct BrowserStateSummary {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub actions_available: Option<Vec<(ActionKey, f64)>>,
     /// Key of the action template that led to this state.
+    // TODO: rename to `action_template_key`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub action_taken: Option<ActionKey>,
     /// Ids of the code blocks run since the previous state, sorted. The

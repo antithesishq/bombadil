@@ -43,6 +43,7 @@ pub struct TraceFileWriter<M> {
 
 enum Message<M> {
     State(Box<PendingState<M>>),
+    Error(Vec<u8>),
     // Writes the END record after everything before it, and stops. If
     // the channel closes without it, the worker flushes and stops
     // without END, leaving the trace unfinished.
@@ -154,6 +155,14 @@ impl<M: Serialize + Send + 'static> TraceFileWriter<M> {
 }
 
 impl<M> TraceFileWriter<M> {
+    /// Writes how the run ended, as a [`crate::tag::ERROR`] record. Call it
+    /// after the last state, when the run didn't end with one.
+    pub fn write_error(&mut self, error: &impl Serialize) -> Result<()> {
+        let error = serde_json::to_vec(error)
+            .context("failed to encode trace error")?;
+        self.send(Message::Error(error))
+    }
+
     fn send(&mut self, message: Message<M>) -> Result<()> {
         if let Some(error) = self.earlier_failure() {
             return Err(error);
@@ -338,6 +347,9 @@ fn worker_loop<M: Serialize, W: Write>(
                         std::time::Instant::now(),
                     )
                     .map_err(trace_write_error)?;
+            }
+            Message::Error(error) => {
+                trace_file.write_error(&error).map_err(trace_write_error)?;
             }
             Message::Finish => {
                 // Every state is written: mark the trace as finished.
