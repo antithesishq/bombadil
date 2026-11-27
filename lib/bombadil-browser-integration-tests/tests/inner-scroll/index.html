@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <title>Inner scroll</title>
+    <style>
+      html, body { height: 100%; margin: 0; overflow: hidden; }
+      body { display: flex; flex-wrap: wrap; align-content: start; gap: 20px; padding: 20px; box-sizing: border-box; }
+      .scroller, iframe { width: 220px; height: 140px; overflow: auto; background: #eef; border: 0; }
+      .space { height: 400px; }
+      button { width: 100px; height: 40px; }
+    </style>
+  </head>
+  <!-- Every button is out of view until its container is scrolled. -->
+  <body>
+    <div class="scroller">
+      <div class="space"></div>
+      <button>click me</button>
+    </div>
+
+    <div class="scroller" style="white-space: nowrap">
+      <div class="space" style="display: inline-block; width: 400px; height: 40px"></div>
+      <button>click me</button>
+    </div>
+
+    <!-- The inner one takes the wheel until it's at its end. -->
+    <div class="scroller">
+      <div class="scroller" style="width: 150px; height: 100px; background: #fee">
+        <div class="space"></div>
+        <button>click me</button>
+      </div>
+      <div class="space" style="height: 50px"></div>
+      <button>click me</button>
+    </div>
+
+    <!-- Scrolling less than a whole page snaps back. -->
+    <div class="scroller" style="scroll-snap-type: y mandatory">
+      <section style="height: 140px; scroll-snap-align: start"></section>
+      <section style="height: 140px; scroll-snap-align: start"></section>
+      <section style="height: 140px; scroll-snap-align: start">
+        <button>click me</button>
+      </section>
+    </div>
+
+    <!-- This one starts at its end, and scrolls backwards from there. -->
+    <div class="scroller" style="display: flex; flex-direction: column-reverse">
+      <div class="space" style="flex: none"></div>
+      <button style="flex: none">click me</button>
+    </div>
+
+    <div id="host"></div>
+    <iframe src="frame.html"></iframe>
+
+    <script>
+      document.getElementById("host").attachShadow({ mode: "open" }).innerHTML = `
+        <div class="scroller" style="width: 220px; height: 140px; overflow: auto; background: #eef">
+          <div style="height: 400px"></div>
+          <button>click me</button>
+        </div>`;
+    </script>
+    <script src="clicked.js"></script>
+  </body>
+</html>

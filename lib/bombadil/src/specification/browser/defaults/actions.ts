@@ -1,5 +1,5 @@
 import type { Cell } from "@antithesishq/bombadil";
-import type { ActionGenerator } from "@antithesishq/bombadil/actions";
+import type { ActionGenerator, Range } from "@antithesishq/bombadil/actions";
 import {
   actions,
   weighted,
@@ -14,6 +14,7 @@ import {
   isVisible,
   queryAll,
   Viewport,
+  wheelScrolls,
 } from "@antithesishq/bombadil/browser/dom";
 
 const contentType = extract((state) => state.document.contentType);
@@ -36,25 +37,6 @@ export const lastAction: Cell<Action | null> = extract(
   (state) => state.lastAction,
 );
 
-const body = extract((state) => {
-  return state.document.body
-    ? { scrollHeight: state.document.body.scrollHeight }
-    : null;
-});
-
-const window = extract((state) => {
-  return {
-    scroll: {
-      x: state.window.scrollX,
-      y: state.window.scrollY,
-    },
-    inner: {
-      width: state.window.innerWidth,
-      height: state.window.innerHeight,
-    },
-  };
-});
-
 export const waitOnce: ActionGenerator<ActionTemplate> = actions(() => {
   if (lastAction.current !== "Wait") {
     return ["Wait"];
@@ -63,44 +45,40 @@ export const waitOnce: ActionGenerator<ActionTemplate> = actions(() => {
   }
 });
 
+const wheels = extract((state) => wheelScrolls(new Viewport(state.window)));
+
+/**
+ * Scrolls the page and the scroll containers in it with the mouse wheel. Each
+ * one is scrolled forward until its end, and then back to its start in one go.
+ */
 export const scroll: ActionGenerator<ActionTemplate> = actions(() => {
   if (contentType.current !== "text/html") return [];
 
-  if (!body.current) return [];
-
-  const scrollYMax = body.current.scrollHeight - window.current.inner.height;
-  const scrollYMaxDiff = scrollYMax - window.current.scroll.y;
-
-  if (scrollYMaxDiff >= 1) {
-    return [
-      {
-        Scroll: {
-          origin: {
-            x: window.current.inner.width / 2,
-            y: window.current.inner.height / 2,
-          },
-          delta: {
-            x: 0,
-            y: Math.min(window.current.inner.height / 2, scrollYMaxDiff),
-          },
-        },
+  const scrolls: ActionTemplate[] = [];
+  for (const wheel of wheels.current) {
+    let distance: Range;
+    if (wheel.forward >= 1) {
+      // We scroll at least half a page, and at most to the end, so that one
+      // scroll can get deep into a long list. A container that snaps would
+      // snap back from half a page, so there we scroll exactly one page.
+      const step = wheel.snaps ? wheel.size : wheel.size / 2;
+      distance =
+        wheel.snaps || wheel.forward <= step
+          ? Math.min(step, wheel.forward)
+          : [step, wheel.forward];
+    } else if (wheel.backward >= 1) {
+      distance = -wheel.backward;
+    } else {
+      continue;
+    }
+    scrolls.push({
+      Scroll: {
+        origin: wheel.origin,
+        delta: wheel.horizontal ? { x: distance, y: 0 } : { x: 0, y: distance },
       },
-    ];
-  } else if (window.current.scroll.y > 0) {
-    return [
-      {
-        Scroll: {
-          origin: {
-            x: window.current.inner.width / 2,
-            y: window.current.inner.height / 2,
-          },
-          delta: { x: 0, y: -window.current.scroll.y },
-        },
-      },
-    ];
+    });
   }
-
-  return [];
+  return scrolls;
 });
 
 // Clicks
