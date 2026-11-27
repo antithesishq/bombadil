@@ -1938,3 +1938,31 @@ export const onlyGeneratedIdsAreDropped = always(
         )
         .run();
 }
+
+#[test]
+fn test_inner_scroll() {
+    BrowserIntegrationTest::new("inner-scroll")
+        .time_limit(Duration::from_secs(30))
+        .specification(
+            r#"
+import { eventually } from "@antithesishq/bombadil";
+import { extract } from "@antithesishq/bombadil/browser";
+import { queryAll } from "@antithesishq/bombadil/browser/dom";
+export { clicks, scroll } from "@antithesishq/bombadil/browser/defaults/actions";
+
+const TARGET_COUNT = 8;
+
+const clicked = extract(
+  (state) =>
+    queryAll(state.document.body, "button").filter(
+      (element) => element.textContent === "clicked",
+    ).length,
+);
+
+export const targetsAreClicked = eventually(
+  () => clicked.current === TARGET_COUNT,
+).within(25, "seconds");
+"#,
+        )
+        .run();
+}
