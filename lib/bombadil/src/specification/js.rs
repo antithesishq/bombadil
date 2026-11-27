@@ -730,7 +730,8 @@ impl TryFrom<JsCharSetEntry> for CharSetEntry {
     ) -> std::result::Result<Self, Self::Error> {
         match value {
             JsCharSetEntry::Range(js_range) => {
-                Ok(CharSetEntry::Range(js_range.try_into()?))
+                let range: RangeInclusive<u32> = js_range.try_into()?;
+                Ok(CharSetEntry::Range(range.try_into()?))
             }
             JsCharSetEntry::Literal(s) => Ok(CharSetEntry::Literal(s)),
         }
