@@ -80,7 +80,19 @@ impl BlockIdPrefix {
     }
 
     pub fn id(self, ordinal: u32) -> u32 {
-        let hash = fnv1a64_from(self.0, ordinal.to_le_bytes());
+        self.id_attempt(ordinal, 0)
+    }
+
+    /// The ID of a block, where `attempt` is how many IDs we tried before
+    /// and found taken. A block gets the first ID that no earlier block in
+    /// its script has, so IDs never repeat within a script. This means that
+    /// editing a script can change the ID of a later block, if the two
+    /// hash to the same ID.
+    pub fn id_attempt(self, ordinal: u32, attempt: u32) -> u32 {
+        let mut hash = fnv1a64_from(self.0, ordinal.to_le_bytes());
+        if attempt > 0 {
+            hash = fnv1a64_from(hash, attempt.to_le_bytes());
+        }
         ((hash ^ (hash >> BLOCK_ID_BITS) ^ (hash >> (2 * BLOCK_ID_BITS)))
             & BLOCK_ID_MASK) as u32
     }
@@ -125,7 +137,7 @@ impl BlockRegistry {
 
     /// Registers the blocks we haven't seen before.
     ///
-    /// Two blocks from different functions can hash to the same ID. We keep
+    /// Two blocks from different scripts can hash to the same ID. We keep
     /// the first one, and coverage of the second is counted as coverage of
     /// the first. We don't give the second a new ID, because which one
     /// comes first depends on the order the scripts load in.
