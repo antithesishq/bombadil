@@ -84,15 +84,20 @@ function consoleMessage(args: ConsoleEntry["args"]): string {
   return message;
 }
 
-const consoleErrors = extract((state) => {
-  const errors: { level: "error"; message: string }[] = [];
-  for (const entry of state.console) {
-    if (entry.level === "error") {
-      errors.push({ level: "error", message: consoleMessage(entry.args) });
-    }
-  }
-  return errors;
-});
+// Every `console.error` call since the previous action, with its full
+// arguments and its stack trace.
+const consoleErrorEntries = extract((state) =>
+  state.console.filter((entry) => entry.level === "error"),
+);
+
+// Only Quest needs this. It tells states apart by their console errors, and
+// the full entries are too detailed for that.
+const consoleErrors = consoleErrorEntries.map((entries) =>
+  entries.map((entry) => ({
+    level: "error" as const,
+    message: consoleMessage(entry.args),
+  })),
+);
 
 export const noConsoleErrors: Formula = always(
   () => consoleErrors.current?.length === 0,

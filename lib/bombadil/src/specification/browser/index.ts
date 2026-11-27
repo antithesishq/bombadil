@@ -108,13 +108,28 @@ export type NavigationEntry = {
 };
 
 /**
+ * One frame of a JavaScript call stack. `line` and `column` start at 0 and
+ * point into the script as the browser loaded it. That is the instrumented
+ * script, unless instrumentation is off.
+ */
+export type CallFrame = {
+  name: string;
+  line: number;
+  column: number;
+  url: string;
+};
+
+/**
  * A `console.warn` or `console.error` call. `timestamp` is in microseconds
- * since the Unix epoch.
+ * since the Unix epoch. `stackTrace` starts at the innermost frame and holds at
+ * most 32 frames. A state keeps at most 256 frames per level, and entries
+ * logged after that have no stack trace.
  */
 export type ConsoleEntry = {
   timestamp: number;
   level: "warning" | "error";
   args: JSON[];
+  stackTrace: CallFrame[] | null;
 };
 
 // Specifically-typed wrappers over the generic factory functions in
