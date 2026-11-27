@@ -3,7 +3,7 @@ use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, SystemTime};
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, anyhow};
 use bombadil::driver::RunId;
 use bombadil::specification::verifier::Verifier;
 use bombadil::{
@@ -111,6 +111,20 @@ pub struct BrowserSession {
     specification_bundle: Arc<str>,
 }
 
+impl BrowserSession {
+    /// A crash fails whatever was using the page, so the crash is the error
+    /// to report.
+    fn crash_or(&self, error: anyhow::Error) -> anyhow::Error {
+        match self.browser.crashed() {
+            Some(crash) => {
+                log::debug!("failed as the page crashed: {error:#}");
+                anyhow!("{crash}")
+            }
+            None => error,
+        }
+    }
+}
+
 impl InterfaceSession for BrowserSession {
     type Action = BrowserAction;
     type ActionTemplate = BrowserActionTemplate;
@@ -152,7 +166,12 @@ impl InterfaceSession for BrowserSession {
                 // Then forward the event.
                 Some(DriverEvent::StateChanged(Arc::new(state)))
             }
-            Ok(BrowserEvent::Error(error)) => Some(DriverEvent::Error(error)),
+            Ok(BrowserEvent::Error(error)) => {
+                Some(DriverEvent::Error(match self.browser.crashed() {
+                    Some(crash) => Arc::new(anyhow!("{crash}")),
+                    None => error,
+                }))
+            }
             Err(crossbeam_channel::RecvTimeoutError::Timeout) => {
                 Some(DriverEvent::Timeout)
             }
@@ -165,7 +184,9 @@ impl InterfaceSession for BrowserSession {
         action: BrowserAction,
         state: Arc<BrowserState>,
     ) -> Result<()> {
-        self.browser.apply(action, state)
+        self.browser
+            .apply(action, state)
+            .map_err(|error| self.crash_or(error))
     }
 
     fn extract_snapshots(
@@ -173,12 +194,17 @@ impl InterfaceSession for BrowserSession {
         state: Arc<BrowserState>,
         last_action: Option<&BrowserAction>,
     ) -> Result<Vec<Snapshot>> {
-        if !await_bundle_defined(&state).context("failed to run extractors")? {
-            log::warn!("specification bundle not defined, reevaluating...");
-            let bundle: &str = &self.specification_bundle;
-            state.evaluate_script(bundle)?;
-        }
-        run_extractors(state, last_action)
+        let extract = || {
+            if !await_bundle_defined(&state)
+                .context("failed to run extractors")?
+            {
+                log::warn!("specification bundle not defined, reevaluating...");
+                let bundle: &str = &self.specification_bundle;
+                state.evaluate_script(bundle)?;
+            }
+            run_extractors(state.clone(), last_action)
+        };
+        extract().map_err(|error| self.crash_or(error))
     }
 
     fn state_timestamp(state: &BrowserState) -> SystemTime {

@@ -12,5 +12,5 @@ The general exit code semantics of the CLI is:
 | 1 | Other error, including invalid command-line usage |
 | 2 | Property violation(s) detected |
 
-Property violations take precedence, so failed fuzz runs only cause the fuzzing
+Property violations take precedence, so errored fuzz runs only cause the fuzzing
 campaign to exit with `1` if there are no violations found.
