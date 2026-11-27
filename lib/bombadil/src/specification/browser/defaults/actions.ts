@@ -10,10 +10,10 @@ import {
   ActionTemplate,
 } from "@antithesishq/bombadil/browser";
 import {
-  clickablePoint,
-  inViewport,
+  ClickablePoints,
   isVisible,
   queryAll,
+  Viewport,
 } from "@antithesishq/bombadil/browser/dom";
 
 const contentType = extract((state) => state.document.contentType);
@@ -126,6 +126,7 @@ const clickablePoints = extract((state) => {
 
   const targets: ClickTarget[] = [];
   const added = new Set<Element>();
+  const points = new ClickablePoints(new Viewport(state.window));
 
   // Anchors
   for (const anchor of queryAll(state.document.body, "a")) {
@@ -135,9 +136,8 @@ const clickablePoints = extract((state) => {
     if (anchor.target === "_blank") continue;
     if (!isVisible(state.window, anchor)) continue;
 
-    const point = clickablePoint(anchor);
+    const point = points.get(anchor);
     if (!point) continue;
-    if (!inViewport(state.window, point)) continue;
 
     targets.push({
       fingerprint: getFingerprint(anchor),
@@ -171,9 +171,8 @@ const clickablePoints = extract((state) => {
       if (control && control.matches(":disabled")) continue;
     }
 
-    const point = clickablePoint(element);
+    const point = points.get(element);
     if (!point) continue;
-    if (!inViewport(state.window, point)) continue;
 
     if (
       element === state.document.activeElement &&
@@ -199,9 +198,8 @@ const clickablePoints = extract((state) => {
     if (added.has(element)) continue;
     if (!isVisible(state.window, element)) continue;
 
-    const point = clickablePoint(element);
+    const point = points.get(element);
     if (!point) continue;
-    if (!inViewport(state.window, point)) continue;
 
     targets.push({
       fingerprint: getFingerprint(element),
