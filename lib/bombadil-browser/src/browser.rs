@@ -21,7 +21,7 @@ use serde_json as json;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::{Duration, UNIX_EPOCH};
+use std::time::Duration;
 use url::Url;
 
 use crate::browser::actions::{ActionOptions, BrowserAction};
@@ -635,8 +635,9 @@ fn forward_inner_events(
                         Some(InnerEvent::Resumed)
                     },
                     runtime::EventExceptionThrown: event => {
-                        Some(InnerEvent::ExceptionThrown(Exception::from_exception_details(event.exception_details, Some(UNIX_EPOCH
-                + Duration::from_secs_f64(*event.timestamp.inner() / 1000.0)))))
+                        Some(InnerEvent::ExceptionThrown(Exception::from_exception_details(event.exception_details, Some(Time::from_micros(
+                            (*event.timestamp.inner() * 1000.0) as u64,
+                        )))))
                     },
                     page::EventFrameRequestedNavigation: nav => {
                         if nav.frame_id == frame_id {
