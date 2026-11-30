@@ -1,6 +1,7 @@
 use anyhow::{Context, ensure};
 use anyhow::{Result, anyhow, bail};
 use base64::Engine;
+use bombadil_schema::Time;
 use cdp::MethodType;
 use cdp::types::try_match;
 use cdp_protocol::cdp::browser_protocol::emulation;
@@ -705,10 +706,9 @@ fn forward_inner_events(
                         };
 
                         Some(InnerEvent::ConsoleEntry(ConsoleEntry {
-                            timestamp: UNIX_EPOCH
-                                + Duration::from_secs_f64(
-                                    *call.timestamp.inner() / 1000.0,
-                                ),
+                            timestamp: Time::from_micros(
+                                (*call.timestamp.inner() * 1000.0) as u64,
+                            ),
                             level,
                             args: call.args.iter().map(remote_object_to_json).collect(),
                         }))
