@@ -97,6 +97,8 @@ struct BlockTable {
     blocks: Vec<Block>,
     /// Position in `blocks` by ID.
     ids: std::collections::BTreeMap<u32, usize>,
+    /// IDs that blocks of more than one function hash to.
+    ids_shared: std::collections::BTreeSet<u32>,
     source_ids: SourceIds,
     /// Receives each new block, in registration order.
     new_blocks: Option<mpsc::Sender<Block>>,
@@ -121,34 +123,61 @@ impl BlockRegistry {
         self.0.lock().expect("block registry poisoned")
     }
 
-    /// Adds the `blocks` whose IDs are not yet registered.
+    /// Registers the blocks we haven't seen before.
+    ///
+    /// Two blocks from different functions can hash to the same ID. We keep
+    /// the first one, and coverage of the second is counted as coverage of
+    /// the first. We don't give the second a new ID, because which one
+    /// comes first depends on the order the scripts load in.
     pub fn register(&self, blocks: impl IntoIterator<Item = Block>) {
-        let table = &mut *self.lock();
-        for block in blocks {
-            let Some(&index) = table.ids.get(&block.id) else {
-                let index = table.blocks.len();
-                table.ids.insert(block.id, index);
-                if let Some(new_blocks) = &table.new_blocks {
-                    // The receiver is gone if writing failed, which the
-                    // writer reports.
-                    let _ = new_blocks.send(block.clone());
+        // We log these after releasing the lock.
+        let mut shared_new: Vec<(Block, Block)> = Vec::new();
+        {
+            let table = &mut *self.lock();
+            for block in blocks {
+                let Some(&index) = table.ids.get(&block.id) else {
+                    let index = table.blocks.len();
+                    table.ids.insert(block.id, index);
+                    if let Some(new_blocks) = &table.new_blocks {
+                        // The receiver is gone if writing failed, which the
+                        // writer reports.
+                        let _ = new_blocks.send(block.clone());
+                    }
+                    table.blocks.push(block);
+                    continue;
+                };
+                let registered = &table.blocks[index];
+                if (&registered.script, &registered.function)
+                    != (&block.script, &block.function)
+                    && table.ids_shared.insert(block.id)
+                {
+                    shared_new.push((block, registered.clone()));
                 }
-                table.blocks.push(block);
-                continue;
-            };
-            let registered = &table.blocks[index];
-            if (&registered.script, &registered.function)
-                != (&block.script, &block.function)
-            {
-                log::warn!(
-                    "block ID {} of {} in {} is taken by {} in {}, which gets its coverage",
-                    block.id,
-                    block.function,
-                    block.script,
-                    registered.function,
-                    registered.script,
-                );
             }
+        }
+        for (block, registered) in shared_new {
+            log::debug!(
+                "block ID {} of {} in {} is taken by {} in {}, which gets its coverage",
+                block.id,
+                block.function,
+                block.script,
+                registered.function,
+                registered.script,
+            );
+        }
+    }
+
+    /// Call this when the run ends.
+    pub fn log_ids_shared(&self) {
+        let (shared, registered) = {
+            let table = self.lock();
+            (table.ids_shared.len(), table.ids.len())
+        };
+        if shared > 0 {
+            let verb = if shared == 1 { "is" } else { "are" };
+            log::info!(
+                "{shared} of {registered} block IDs {verb} shared by blocks of different functions, which share coverage; rerun with debug logging to list them"
+            );
         }
     }
 
@@ -212,7 +241,6 @@ mod tests {
         generators::{integers, text, vecs},
     };
     use std::collections::BTreeSet;
-
     /// Blocks with IDs from a small range, so batches overlap.
     #[hegel::composite]
     fn blocks(tc: &TestCase) -> Block {
