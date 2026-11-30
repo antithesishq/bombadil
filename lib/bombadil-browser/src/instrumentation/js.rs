@@ -724,6 +724,13 @@ mod tests {
         assert_eq!(coverage_hits(source_id, &source), 2);
     }
 
+    #[test]
+    fn top_level_window_binding_does_not_break_prelude() {
+        let source =
+            "function window() {}\nif (true) {} else {}\nif (false) {} else {}";
+        assert_eq!(coverage_hits(SourceId("window".into()), source), 2);
+    }
+
     #[derive(Clone, Copy, Debug, PartialEq)]
     enum Loop {
         For,
