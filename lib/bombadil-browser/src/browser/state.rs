@@ -93,7 +93,7 @@ pub struct NavigationEntry {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Exception {
     pub exception_id: u32,
-    pub timestamp: Option<SystemTime>,
+    pub timestamp: Option<Time>,
     pub text: String,
     pub line: u32,
     pub column: u32,
@@ -105,7 +105,7 @@ pub struct Exception {
 impl Exception {
     pub fn from_exception_details(
         exception_details: runtime::ExceptionDetails,
-        timestamp: Option<SystemTime>,
+        timestamp: Option<Time>,
     ) -> Self {
         Exception {
             exception_id: exception_details.exception_id as u32,
@@ -608,6 +608,24 @@ mod tests {
             json::to_value(&*kept).unwrap(),
             frames_json(&frames[..kept_count])
         );
+    }
+
+    #[hegel::test]
+    fn exception_json_has_the_timestamp_in_microseconds(tc: TestCase) {
+        let micros = tc.draw(integers::<u64>().max_value(1 << 53));
+        let timestamp = tc.draw(booleans()).then_some(micros);
+        let exception = Exception {
+            exception_id: 0,
+            timestamp: timestamp.map(Time::from_micros),
+            text: tc.draw(text()),
+            line: 0,
+            column: 0,
+            url: None,
+            remote_object: None,
+            stacktrace: None,
+        };
+        let json = json::to_value(&exception).unwrap();
+        assert_eq!(json["timestamp"], json::json!(timestamp));
     }
 
     #[hegel::test]

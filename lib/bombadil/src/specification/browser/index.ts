@@ -65,6 +65,8 @@ export interface State {
   };
   errors: {
     uncaughtExceptions: {
+      /** Microseconds since the Unix epoch. */
+      timestamp: number | null;
       text: string;
       line: number;
       column: number;
