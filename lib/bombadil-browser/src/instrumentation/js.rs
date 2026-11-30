@@ -1,5 +1,5 @@
 use anyhow::anyhow;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::fmt;
 use std::sync::Arc;
 
@@ -130,6 +130,7 @@ fn instrument_program<'a>(
         functions: vec![top],
         scopes: vec![0],
         blocks: Vec::new(),
+        ids: BTreeSet::new(),
     };
     traverse_mut(&mut instrumenter, allocator, program, scopes, ());
 
@@ -170,6 +171,7 @@ struct Instrumenter {
     /// Anonymous scopes repeat their parent's.
     scopes: Vec<usize>,
     blocks: Vec<Block>,
+    ids: BTreeSet<u32>,
 }
 
 struct Function {
@@ -303,8 +305,14 @@ impl Instrumenter {
     fn new_block(&mut self, span: Span) -> u32 {
         let scope = *self.scopes.last().expect("no <top> scope");
         let function = &mut self.functions[scope];
-        let id = function.id_prefix.id(function.blocks_count);
+        let ordinal = function.blocks_count;
         function.blocks_count += 1;
+        let mut attempt = 0;
+        let mut id = function.id_prefix.id_attempt(ordinal, attempt);
+        while !self.ids.insert(id) {
+            attempt += 1;
+            id = function.id_prefix.id_attempt(ordinal, attempt);
+        }
         let line = self
             .line_starts
             .partition_point(|&start| start <= span.start)
@@ -665,6 +673,7 @@ mod tests {
     use insta::assert_snapshot;
     use oxc::span::ContentEq;
     use std::collections::{BTreeMap, BTreeSet};
+    use std::sync::LazyLock;
 
     fn instrument(source: &str, source_type: SourceType) -> Instrumented {
         instrument_source_code(SourceId("/test.js".into()), source, source_type)
@@ -1098,6 +1107,40 @@ mod tests {
         assert_eq!(hooks.into_iter().collect::<BTreeSet<u32>>(), table);
     }
 
+    /// Pairs of function names whose first blocks hash to one ID.
+    static NAMES_COLLIDING: LazyLock<Vec<[String; 2]>> = LazyLock::new(|| {
+        let mut names: HashMap<u32, String> = HashMap::new();
+        let mut pairs = Vec::new();
+        for number in 0..300_000 {
+            let name = format!("f{number}");
+            let id = BlockIdPrefix::new("/test.js", &name).id(0);
+            if let Some(other) = names.insert(id, name.clone()) {
+                pairs.push([other, name]);
+            }
+        }
+        pairs
+    });
+
+    #[hegel::test]
+    fn block_ids_are_distinct_in_a_script(tc: TestCase) {
+        let pairs = tc.draw(
+            vecs(sampled_from(NAMES_COLLIDING.as_slice()))
+                .min_size(1)
+                .max_size(3),
+        );
+        let names: BTreeSet<&String> = pairs.iter().flatten().collect();
+        let names: Vec<&String> = names.into_iter().collect();
+        let names = tc.draw(permutations(names));
+        let source: String = names
+            .iter()
+            .map(|name| format!("function {name}() {{ for (;;) {{}} }}\n"))
+            .collect();
+        let blocks = instrument(&source, SourceType::cjs()).blocks;
+        let ids: BTreeSet<u32> = blocks.iter().map(|block| block.id).collect();
+        assert_eq!(blocks.len(), names.len());
+        assert_eq!(ids.len(), blocks.len());
+    }
+
     /// Inserts `statement` at the start of the `index`th function (source
     /// order) and returns its path, if it exists.
     fn insert_in_function(
@@ -1209,6 +1252,17 @@ mod tests {
             .collect()
         };
         assert!(ids("/a.js").is_disjoint(&ids("/b.js")));
+    }
+
+    /// The first blocks of the two functions hash to one ID.
+    #[test]
+    fn blocks_hashing_to_one_id_take_ids_in_source_order() {
+        let prefix = |function| BlockIdPrefix::new("/test.js", function);
+        assert_eq!(prefix("f30245").id(0), prefix("g1155").id(0));
+        assert_snapshot!(snapshot(indoc::indoc! {r#"
+            function f30245(x) { if (x) {} }
+            function g1155(x) { for (;;) {} }
+        "#}));
     }
 
     #[test]
