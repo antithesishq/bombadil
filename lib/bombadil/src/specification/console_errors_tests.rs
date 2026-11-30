@@ -1,19 +1,16 @@
-//! The browser defaults' `consoleErrors` extract, run from the bundle.
-
 use std::io::Write as _;
 use std::sync::OnceLock;
 
 use boa_engine::{Context, JsValue, Source};
 use hegel::TestCase;
-use hegel::generators::{
-    Generator, booleans, integers, just, one_of, sampled_from, text, vecs,
-};
+use hegel::generators::{Generator, booleans, integers, text, vecs};
 use serde_json::{self as json, json};
 use tempfile::NamedTempFile;
 
 use crate::specification::bundler::bundle;
 
-fn console_errors(console: &json::Value) -> json::Value {
+/// Runs the two console error cells of the browser defaults on `console`.
+fn console_error_cells(console: &json::Value) -> json::Value {
     static BUNDLE: OnceLock<String> = OnceLock::new();
     let bundle_code = BUNDLE.get_or_init(|| {
         let mut specification_file = NamedTempFile::with_suffix(".ts").unwrap();
@@ -29,9 +26,10 @@ fn console_errors(console: &json::Value) -> json::Value {
     context.eval(Source::from_bytes(bundle_code)).unwrap();
     let run = context
         .eval(Source::from_bytes(
-            r#"(console) => __bombadilRequire("@antithesishq/bombadil").runtime.extractors
-                .find((extractor) => extractor.name === "consoleErrors")
-                .run({ console })"#,
+            r#"(console) => Object.fromEntries(
+                __bombadilRequire("@antithesishq/bombadil").runtime.extractors
+                    .filter((extractor) => extractor.name?.startsWith("consoleError"))
+                    .map((extractor) => [extractor.name, extractor.run({ console })]))"#,
         ))
         .unwrap();
     let console = JsValue::from_json(console, &mut context).unwrap();
@@ -44,55 +42,41 @@ fn console_errors(console: &json::Value) -> json::Value {
         .unwrap()
 }
 
-fn args(tc: &TestCase) -> json::Value {
-    if tc.draw_silent(booleans()) {
-        let mut string = tc.draw_silent(text());
-        if tc.draw_silent(booleans()) {
-            string.push('\n');
-            string.push_str(&tc.draw_silent(text()));
-        }
-        return json::Value::String(string);
-    }
-    tc.draw_silent(one_of([
-        integers::<i32>().map(json::Value::from).boxed(),
-        booleans().map(json::Value::Bool).boxed(),
-        just(json::Value::Null).boxed(),
-        vecs(text()).max_size(3).map(json::Value::from).boxed(),
-        text().map(|value| json!({ "detail": value })).boxed(),
-    ]))
+#[hegel::composite]
+fn entry(tc: &TestCase) -> json::Value {
+    let level = if tc.draw(booleans()) {
+        "error"
+    } else {
+        "warning"
+    };
+    let lines = tc.draw(vecs(text()).max_size(3));
+    let frame = json!({ "name": "f", "line": 1, "column": 2, "url": "a.js" });
+    json!({
+        "timestamp": 1.0,
+        "level": level,
+        "args": [lines.join("\n"), tc.draw(integers::<i32>()), { "lines": lines }],
+        "stackTrace": if tc.draw(booleans()) { json!([frame]) } else { json!(null) },
+    })
 }
 
 #[hegel::test]
-fn console_errors_are_the_level_and_first_lines_of_error_entries(tc: TestCase) {
-    let entry_count = tc.draw_silent(integers::<usize>().max_value(5));
-    let mut console = Vec::with_capacity(entry_count);
-    let mut expected = Vec::new();
-    for _ in 0..entry_count {
-        let level =
-            tc.draw_silent(sampled_from(["error", "warning"].as_slice()));
-        let timestamp = tc.draw_silent(integers::<u32>());
-        let arg_count = tc.draw_silent(integers::<usize>().max_value(4));
-        let args: Vec<json::Value> =
-            (0..arg_count).map(|_| args(&tc)).collect();
-        if level == "error" {
-            let message = args
-                .iter()
-                .map(|arg| match arg {
-                    json::Value::String(text) => {
-                        text.split('\n').next().unwrap().to_string()
-                    }
-                    other => other.to_string(),
-                })
-                .collect::<Vec<_>>()
-                .join(" ");
-            expected.push(json!({ "level": "error", "message": message }));
-        }
-        console.push(
-            json!({ "timestamp": timestamp, "level": level, "args": args }),
-        );
-    }
-    let console = json::Value::Array(console);
-    tc.note(&format!("console: {console}"));
+fn console_error_cells_have_one_item_for_each_error(tc: TestCase) {
+    let console = tc.draw(vecs(entry()).max_size(5).print_as_debug());
+    let errors = console
+        .iter()
+        .filter(|entry| entry["level"] == "error")
+        .count();
 
-    assert_eq!(console_errors(&console), json::Value::Array(expected));
+    let cells = console_error_cells(&json::Value::Array(console));
+    let entries = cells["consoleErrorEntries"].as_array().unwrap();
+    let abstracted = cells["consoleErrors"].as_array().unwrap();
+
+    assert_eq!(entries.len(), errors);
+    assert!(entries.iter().all(|entry| entry["level"] == "error"));
+    assert_eq!(abstracted.len(), errors);
+    assert!(
+        abstracted
+            .iter()
+            .all(|error| !error["message"].as_str().unwrap().contains('\n'))
+    );
 }

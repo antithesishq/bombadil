@@ -17,6 +17,7 @@ use cdp_protocol::cdp::{
 use const_format::formatcp;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json as json;
+use std::sync::Arc;
 use std::time::SystemTime;
 use url::Url;
 
@@ -51,7 +52,7 @@ pub struct BrowserState {
     pub url: Url,
     pub title: String,
     pub content_type: String,
-    pub console_entries: Vec<ConsoleEntry>,
+    pub console_entries: ConsoleEntries,
     pub navigation_history: NavigationHistory,
     pub exceptions: Vec<Exception>,
     pub coverage: Coverage,
@@ -157,11 +158,19 @@ pub struct CallFrame {
     pub url: String,
 }
 
+/// How many frames we keep of one entry's stack.
+pub const CONSOLE_STACK_FRAMES_MAX: usize = 32;
+/// How many frames we keep in one state for each level. Entries logged after
+/// that are kept without their stack. Otherwise a page that logs errors in a
+/// loop would make every state huge.
+pub const CONSOLE_STACK_FRAMES_STATE_MAX: usize = 256;
+
 #[derive(Clone, Debug)]
 pub struct ConsoleEntry {
     pub timestamp: Time,
     pub level: ConsoleEntryLevel,
     pub args: Vec<json::Value>,
+    pub stack_trace: Option<Arc<[CallFrame]>>,
 }
 
 impl ConsoleEntry {
@@ -170,7 +179,58 @@ impl ConsoleEntry {
             "timestamp": self.timestamp,
             "level": self.level.as_str(),
             "args": self.args,
+            "stackTrace": self.stack_trace.as_deref(),
         })
+    }
+}
+
+pub fn console_stack_trace(
+    stack_trace: runtime::StackTrace,
+) -> Arc<[CallFrame]> {
+    stack_trace
+        .call_frames
+        .into_iter()
+        .take(CONSOLE_STACK_FRAMES_MAX)
+        .map(|frame| CallFrame {
+            name: frame.function_name,
+            line: frame.line_number as u32,
+            column: frame.column_number as u32,
+            url: frame.url,
+        })
+        .collect()
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct ConsoleEntries {
+    entries: Vec<ConsoleEntry>,
+    // Frames kept so far, one count per level.
+    stack_frames: [usize; 2],
+}
+
+impl ConsoleEntries {
+    pub fn push(&mut self, mut entry: ConsoleEntry) {
+        if let Some(stack_trace) = &entry.stack_trace {
+            let stack_frames = &mut self.stack_frames[entry.level as usize];
+            let total = *stack_frames + stack_trace.len();
+            if total > CONSOLE_STACK_FRAMES_STATE_MAX {
+                entry.stack_trace = None;
+            } else {
+                *stack_frames = total;
+            }
+        }
+        self.entries.push(entry);
+    }
+
+    pub fn clear(&mut self) {
+        self.entries.clear();
+        self.stack_frames = [0; 2];
+    }
+}
+
+impl std::ops::Deref for ConsoleEntries {
+    type Target = [ConsoleEntry];
+    fn deref(&self) -> &Self::Target {
+        &self.entries
     }
 }
 
@@ -310,7 +370,7 @@ impl BrowserState {
         connection: &cdp::Connection,
         session_id: &SessionId,
         call_frame_id: &CallFrameId,
-        console_entries: Vec<ConsoleEntry>,
+        console_entries: ConsoleEntries,
         exceptions: Vec<Exception>,
         screenshot: Screenshot,
         generation: Generation,
@@ -474,27 +534,103 @@ impl BrowserState {
 #[cfg(test)]
 mod tests {
     use hegel::TestCase;
-    use hegel::generators::{booleans, integers, text, vecs};
+    use hegel::generators::{Generator, booleans, integers, text, vecs};
 
     use super::*;
 
-    #[hegel::test]
-    fn console_entry_json_has_the_timestamp_in_microseconds(tc: TestCase) {
-        let micros = tc.draw(integers::<u64>().max_value(1 << 53));
-        let level = if tc.draw(booleans()) {
+    #[hegel::composite]
+    fn levels(tc: &TestCase) -> ConsoleEntryLevel {
+        if tc.draw(booleans()) {
             ConsoleEntryLevel::Error
         } else {
             ConsoleEntryLevel::Warning
-        };
+        }
+    }
+
+    #[hegel::composite]
+    fn cdp_call_frames(tc: &TestCase) -> runtime::CallFrame {
+        runtime::CallFrame {
+            function_name: tc.draw(text().max_size(8)),
+            script_id: runtime::ScriptId::from("1".to_string()),
+            url: tc.draw(text().max_size(8)),
+            line_number: tc.draw(integers::<u32>()) as i64,
+            column_number: tc.draw(integers::<u32>()) as i64,
+        }
+    }
+
+    fn frames_json(frames: &[runtime::CallFrame]) -> json::Value {
+        frames
+            .iter()
+            .map(|frame| {
+                json::json!({
+                    "name": frame.function_name,
+                    "line": frame.line_number,
+                    "column": frame.column_number,
+                    "url": frame.url,
+                })
+            })
+            .collect()
+    }
+
+    fn entry(
+        level: ConsoleEntryLevel,
+        frames_count: Option<usize>,
+    ) -> ConsoleEntry {
+        ConsoleEntry {
+            timestamp: Time::from_micros(0),
+            level,
+            args: vec![],
+            stack_trace: frames_count.map(|count| {
+                (0..count)
+                    .map(|line| CallFrame {
+                        name: String::new(),
+                        line: line as u32,
+                        column: 0,
+                        url: String::new(),
+                    })
+                    .collect()
+            }),
+        }
+    }
+
+    #[hegel::test]
+    fn console_stack_trace_is_the_innermost_frames(tc: TestCase) {
+        let frames = tc.draw(
+            vecs(cdp_call_frames())
+                .max_size(CONSOLE_STACK_FRAMES_MAX + 8)
+                .print_as_debug(),
+        );
+        let kept =
+            console_stack_trace(runtime::StackTrace::new(frames.clone()));
+
+        let kept_count = frames.len().min(CONSOLE_STACK_FRAMES_MAX);
+        assert_eq!(
+            json::to_value(&*kept).unwrap(),
+            frames_json(&frames[..kept_count])
+        );
+    }
+
+    #[hegel::test]
+    fn console_entry_json_is_the_specification_shape(tc: TestCase) {
+        let micros = tc.draw(integers::<u64>().max_value(1 << 53));
+        let level = tc.draw(levels().print_as_debug());
         let args: Vec<json::Value> = tc
             .draw(vecs(text()).max_size(3))
             .into_iter()
             .map(json::Value::String)
             .collect();
+        let frames = if tc.draw(booleans()) {
+            Some(tc.draw(vecs(cdp_call_frames()).max_size(3).print_as_debug()))
+        } else {
+            None
+        };
         let entry = ConsoleEntry {
             timestamp: Time::from_micros(micros),
             level,
             args: args.clone(),
+            stack_trace: frames.clone().map(|frames| {
+                console_stack_trace(runtime::StackTrace::new(frames))
+            }),
         };
 
         assert_eq!(
@@ -503,7 +639,31 @@ mod tests {
                 "timestamp": micros,
                 "level": level.as_str(),
                 "args": args,
+                "stackTrace": frames.as_deref().map(frames_json),
             })
         );
+    }
+
+    #[hegel::test]
+    fn console_entries_keep_few_stack_frames(tc: TestCase) {
+        let mut entries = ConsoleEntries::default();
+        let pushes = tc.draw(integers::<usize>().max_value(64));
+        for _ in 0..pushes {
+            let level = tc.draw(levels().print_as_debug());
+            let frames_count = tc
+                .draw(integers::<usize>().max_value(CONSOLE_STACK_FRAMES_MAX));
+            entries.push(entry(level, Some(frames_count)));
+        }
+
+        assert_eq!(entries.len(), pushes);
+        for level in [ConsoleEntryLevel::Error, ConsoleEntryLevel::Warning] {
+            let frames: usize = entries
+                .iter()
+                .filter(|entry| entry.level == level)
+                .filter_map(|entry| entry.stack_trace.as_ref())
+                .map(|stack_trace| stack_trace.len())
+                .sum();
+            assert!(frames <= CONSOLE_STACK_FRAMES_STATE_MAX);
+        }
     }
 }
