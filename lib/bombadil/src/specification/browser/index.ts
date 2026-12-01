@@ -40,8 +40,7 @@ export type Action<Number = number, String = string> =
       };
     }
   | { PressKey: { code: number } }
-  | { ScrollUp: { origin: Point; distance: Number } }
-  | { ScrollDown: { origin: Point; distance: Number } }
+  | { Scroll: { origin: Point<Number>; delta: Point<Number> } }
   | { SetFileInputFiles: { selector: string; files: string[] } }
   | {
       MouseDrag: {
@@ -53,7 +52,16 @@ export type Action<Number = number, String = string> =
     }
   | { SetViewport: { width: Number; height: Number } };
 
-export type ActionTemplate = Action<Range, StringGenerator>;
+export type ActionTemplate =
+  | Action<Range, StringGenerator>
+  | {
+      /** @deprecated use `Scroll` with a negative `delta.y` */
+      ScrollUp: { origin: Point; distance: Range };
+    }
+  | {
+      /** @deprecated use `Scroll` with a positive `delta.y` */
+      ScrollDown: { origin: Point; distance: Range };
+    };
 
 export interface State {
   document: HTMLDocument;

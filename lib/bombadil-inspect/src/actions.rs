@@ -129,6 +129,13 @@ fn ActionEntry(props: &HistoryEntryProps) -> Html {
                     ),
                     Some(vec![("Code", code.to_string())]),
                 ),
+                BrowserAction::Scroll { origin, delta } => (
+                    html!(<span class="action-name">{"Scroll"}</span>),
+                    Some(vec![
+                        ("Origin", format_point(origin)),
+                        ("Delta", format_point(delta)),
+                    ]),
+                ),
                 BrowserAction::ScrollUp { origin, distance } => (
                     html!(<span class="action-name">{"Scroll up"}</span>),
                     Some(vec![

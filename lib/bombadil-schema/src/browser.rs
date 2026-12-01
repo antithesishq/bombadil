@@ -272,10 +272,16 @@ pub enum BrowserAction {
     PressKey {
         code: u8,
     },
+    Scroll {
+        origin: Point,
+        delta: Point,
+    },
+    /// Only in traces written before `Scroll`.
     ScrollUp {
         origin: Point,
         distance: f64,
     },
+    /// Only in traces written before `Scroll`.
     ScrollDown {
         origin: Point,
         distance: f64,
