@@ -127,8 +127,8 @@ pub struct FuzzResult {
     pub exit_reason: FuzzExitReason,
     pub runs_count: u64,
     pub property_violation_run_ids: BTreeMap<String, BTreeSet<RunId>>,
-    pub runs_failed_count: u64,
-    pub run_failed_first: Option<(RunId, String)>,
+    /// The runs that errored, by their error.
+    pub run_errors: BTreeMap<String, BTreeSet<RunId>>,
     pub worker_panics: Vec<String>,
 }
 
@@ -240,8 +240,7 @@ where
 
     let mut runs_count = 0;
     let mut exit_reason = None;
-    let mut runs_failed_count = 0;
-    let mut run_failed_first = None;
+    let mut run_errors: BTreeMap<String, BTreeSet<RunId>> = BTreeMap::new();
     // Runs until every worker has stopped, so that no message is lost when
     // the campaign is interrupted.
     while let Ok(message) = worker_rx.recv() {
@@ -295,8 +294,7 @@ where
                 }
             }
             WorkerMessage::Failed { run_id, error } => {
-                runs_failed_count += 1;
-                run_failed_first.get_or_insert((run_id, error));
+                run_errors.entry(error).or_default().insert(run_id);
             }
         };
     }
@@ -332,8 +330,7 @@ where
         exit_reason,
         runs_count,
         property_violation_run_ids: state.property_violation_run_ids,
-        runs_failed_count,
-        run_failed_first,
+        run_errors,
         worker_panics,
     })
 }
