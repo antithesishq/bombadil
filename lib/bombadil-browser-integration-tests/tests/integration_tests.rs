@@ -1768,3 +1768,32 @@ export const stillBlocked = always(() => clicks.current < 3);
         )
         .run();
 }
+
+#[test]
+fn test_hit_test() {
+    BrowserIntegrationTest::new("hit-test")
+        .time_limit(Duration::from_secs(15))
+        .specification(
+            r#"
+import { eventually } from "@antithesishq/bombadil";
+import { extract } from "@antithesishq/bombadil/browser";
+import { queryAll } from "@antithesishq/bombadil/browser/dom";
+export { clicks, scroll } from "@antithesishq/bombadil/browser/defaults/actions";
+export { noUncaughtExceptions } from "@antithesishq/bombadil/browser/defaults/properties";
+
+const TARGET_COUNT = 9;
+
+const clicked = extract(
+  (state) =>
+    queryAll(state.document.body, "button, a").filter(
+      (element) => element.textContent === "clicked",
+    ).length,
+);
+
+export const targetsAreClicked = eventually(
+  () => clicked.current === TARGET_COUNT,
+).within(12, "seconds");
+"#,
+        )
+        .run();
+}

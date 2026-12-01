@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <title>Hit test</title>
+    <style>
+      body { margin: 20px; }
+      section { position: relative; width: 200px; height: 60px; margin-bottom: 20px; }
+      section > * { position: absolute; inset: 0; }
+      .cover { background: rgba(255, 0, 0, 0.3); }
+      p { width: 160px; font: 16px/40px monospace; }
+      iframe { display: block; border: 5px solid gray; padding: 7px; }
+    </style>
+  </head>
+  <body>
+    <button>click me</button>
+
+    <button style="width: 200px; height: 60px">
+      <span style="display: block; height: 100%">click me</span>
+    </button>
+
+    <!-- This link wraps, so the centre of its box isn't on the link. -->
+    <p>Aaaaaaaaa <a href="#wrapped">click me</a> ddddddddd</p>
+
+    <section>
+      <button>click me</button>
+      <div class="cover" style="pointer-events: none"></div>
+    </section>
+
+    <!-- The cover leaves only the right half of the button free. -->
+    <section>
+      <button>click me</button>
+      <div class="cover" style="right: 50%"></div>
+    </section>
+
+    <!-- The cover is a button too, and clicking it uncovers the one below. -->
+    <section>
+      <button>click me</button>
+      <div class="cover" role="button" onclick="this.remove()"></div>
+    </section>
+
+    <!-- The button is covered, so nothing should be clicked here. -->
+    <section>
+      <button>don't click me</button>
+      <div class="cover" onclick="throw new Error('clicked the cover')"></div>
+    </section>
+
+    <div id="host"></div>
+    <iframe src="inner.html" width="200" height="80"></iframe>
+
+    <!-- We can't tell where things are in a mirrored iframe. -->
+    <iframe src="flipped.html" width="200" height="60" style="transform: scaleX(-1)"></iframe>
+
+    <!-- You have to scroll down to see this one. -->
+    <button style="display: block; margin-top: 1200px">click me</button>
+    <div style="height: 100px"></div>
+
+    <script>
+      document.getElementById("host").attachShadow({ mode: "open" }).innerHTML =
+        `<button>click me</button>`;
+    </script>
+    <script src="clicked.js"></script>
+  </body>
+</html>
