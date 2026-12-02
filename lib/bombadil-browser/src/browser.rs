@@ -19,7 +19,7 @@ use log;
 use serde::Deserialize;
 use serde_json as json;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
 use std::time::Duration;
 use url::Url;
@@ -178,6 +178,7 @@ pub struct Browser {
     origin: Url,
     create_target: bool,
     terminated: Arc<AtomicBool>,
+    crashed: Arc<OnceLock<String>>,
 }
 
 impl Drop for Browser {
@@ -247,7 +248,14 @@ impl Browser {
             )?;
         }
 
-        forward_inner_events(&connection, frame_id.clone(), events_tx.clone())?;
+        let crashed = Arc::new(OnceLock::new());
+        forward_inner_events(
+            &connection,
+            frame_id.clone(),
+            target_id.clone(),
+            crashed.clone(),
+            events_tx.clone(),
+        )?;
         // Observe new tabs and their opener IDs without attaching to them.
         connection.send(target::SetDiscoverTargetsParams::new(true), None)?;
         log::debug!(
@@ -419,6 +427,7 @@ impl Browser {
             origin: origin.clone(),
             create_target: browser_options.create_target,
             terminated,
+            crashed,
         })
     }
 
@@ -490,6 +499,11 @@ impl Browser {
         Ok(())
     }
 
+    /// Says how the page under test crashed, once it has.
+    pub fn crashed(&self) -> Option<&str> {
+        self.crashed.get().map(String::as_str)
+    }
+
     pub fn origin(&self) -> &Url {
         &self.origin
     }
@@ -556,6 +570,8 @@ fn auto_accept_dialogs(
 fn forward_inner_events(
     connection: &cdp::Connection,
     frame_id: FrameId,
+    target_id: TargetId,
+    crashed: Arc<OnceLock<String>>,
     events_tx: InboxSender<InnerEvent>,
 ) -> Result<()> {
     let event_source = connection.events.clone();
@@ -573,6 +589,7 @@ fn forward_inner_events(
         browser::EventDownloadWillBegin::method_id(),
         target::EventTargetDestroyed::method_id(),
         target::EventTargetCreated::method_id(),
+        target::EventTargetCrashed::method_id(),
         runtime::EventConsoleApiCalled::method_id(),
     ]);
 
@@ -693,6 +710,24 @@ fn forward_inner_events(
                                 })
                             }
                             _ => None,
+                        }
+                    },
+                    target::EventTargetCrashed: event => {
+                        if event.target_id == target_id {
+                            let crash = format!(
+                                "the page under test crashed (status {}, error code {})",
+                                event.status, event.error_code,
+                            );
+                            let _ = crashed.set(crash.clone());
+                            Some(InnerEvent::Fatal(crash))
+                        } else {
+                            log::warn!(
+                                "target {:?} crashed, which isn't the page under test: status {}, error code {}",
+                                event.target_id,
+                                event.status,
+                                event.error_code,
+                            );
+                            None
                         }
                     },
                     runtime::EventConsoleApiCalled: call => {
