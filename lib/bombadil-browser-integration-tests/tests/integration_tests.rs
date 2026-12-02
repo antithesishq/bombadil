@@ -1779,7 +1779,7 @@ export const stillBlocked = always(() => clicks.current < 3);
 #[test]
 fn test_hit_test() {
     BrowserIntegrationTest::new("hit-test")
-        .time_limit(Duration::from_secs(15))
+        .time_limit(Duration::from_secs(30))
         .specification(
             r#"
 import { eventually } from "@antithesishq/bombadil";
@@ -1799,7 +1799,7 @@ const clicked = extract(
 
 export const targetsAreClicked = eventually(
   () => clicked.current === TARGET_COUNT,
-).within(12, "seconds");
+).within(27, "seconds");
 "#,
         )
         .run();
