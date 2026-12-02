@@ -288,9 +288,14 @@ impl Browser {
         }
 
         if !browser_options.extra_headers.is_empty() {
+            let headers = browser_options
+                .extra_headers
+                .iter()
+                .map(|(name, value)| (name.clone(), value.expose().into()))
+                .collect::<json::Map<_, _>>();
             connection.send(
                 network::SetExtraHttpHeadersParams::new(network::Headers::new(
-                    json::to_value(&browser_options.extra_headers)?,
+                    json::Value::Object(headers),
                 )),
                 Some(&session_id),
             )?;
