@@ -49,34 +49,77 @@ fn mouse_wheel(
     )
 }
 
-/// Dispatch a mouse event. When we do explicit frame control we request new frames
-/// until the event request is finished, or its deadline passes.
 fn mouse_event(
     connection: &cdp::Connection,
     session_id: &SessionId,
     options: &ActionOptions,
     params: input::DispatchMouseEventParams,
 ) -> Result<()> {
-    match &options.frame_control {
-        Some(frame_control) => {
-            let pending = connection.request(params, Some(session_id))?;
-            while Instant::now() < pending.deadline() {
-                frame_control.frame()?;
-                if pending
-                    .wait_deadline(Instant::now() + Duration::from_millis(1))
-                    .context("mouse event response failed")?
-                    .is_some()
-                {
-                    return Ok(());
-                }
+    mouse_event_wait(connection.request(params, Some(session_id))?, options)
+}
+
+/// When we do explicit frame control we request new frames until the event
+/// request is finished, or its deadline passes.
+fn mouse_event_wait(
+    pending: cdp::PendingResponse<input::DispatchMouseEventParams>,
+    options: &ActionOptions,
+) -> Result<()> {
+    if let Some(frame_control) = &options.frame_control {
+        while Instant::now() < pending.deadline() {
+            frame_control.frame()?;
+            if pending
+                .wait_deadline(Instant::now() + Duration::from_millis(1))
+                .context("mouse event response failed")?
+                .is_some()
+            {
+                return Ok(());
             }
-            // Reports a timeout, unless the response arrived in time.
-            pending.wait()?;
-        }
-        None => {
-            connection.send(params, Some(session_id))?;
         }
     }
+    // Reports a timeout, unless the response arrived in time.
+    pending.wait()?;
+    Ok(())
+}
+
+fn mouse_click(
+    connection: &cdp::Connection,
+    session_id: &SessionId,
+    options: &ActionOptions,
+    point: Point,
+    click_count: i64,
+) -> Result<()> {
+    let button = input::DispatchMouseEventParams::builder()
+        .x(point.x)
+        .y(point.y)
+        .button(input::MouseButton::Left)
+        .click_count(click_count);
+    let press = button
+        .clone()
+        .r#type(input::DispatchMouseEventType::MousePressed)
+        .build()
+        .map_err(|err| anyhow!(err))?;
+    let release = button
+        .r#type(input::DispatchMouseEventType::MouseReleased)
+        .build()
+        .map_err(|err| anyhow!(err))?;
+    // Requests are written to the socket in call order, so all three events
+    // can be sent before the first response is awaited.
+    let moved = connection.request(
+        input::DispatchMouseEventParams::new(
+            input::DispatchMouseEventType::MouseMoved,
+            point.x,
+            point.y,
+        ),
+        Some(session_id),
+    )?;
+    let pressed = connection.request(press, Some(session_id))?;
+    let released = connection.request(release, Some(session_id))?;
+    let moved = mouse_event_wait(moved, options);
+    let pressed = pressed.wait();
+    let released = released.wait();
+    moved?;
+    pressed?;
+    released?;
     Ok(())
 }
 
@@ -209,71 +252,10 @@ impl BrowserAction {
                 )?;
             }
             BrowserAction::Click { point, .. } => {
-                let builder = input::DispatchMouseEventParams::builder()
-                    .x(point.x)
-                    .y(point.y)
-                    .button(input::MouseButton::Left)
-                    .click_count(1);
-                mouse_event(
-                    connection,
-                    session_id,
-                    &options,
-                    input::DispatchMouseEventParams::new(
-                        input::DispatchMouseEventType::MouseMoved,
-                        point.x,
-                        point.y,
-                    ),
-                )?;
-                connection.send(
-                    builder
-                        .clone()
-                        .r#type(input::DispatchMouseEventType::MousePressed)
-                        .build()
-                        .map_err(|err| anyhow!(err))?,
-                    Some(session_id),
-                )?;
-                connection.send(
-                    builder
-                        .r#type(input::DispatchMouseEventType::MouseReleased)
-                        .build()
-                        .map_err(|err| anyhow!(err))?,
-                    Some(session_id),
-                )?;
+                mouse_click(connection, session_id, &options, *point, 1)?;
             }
-            BrowserAction::DoubleClick {
-                point,
-                fingerprint: _,
-            } => {
-                let builder = input::DispatchMouseEventParams::builder()
-                    .x(point.x)
-                    .y(point.y)
-                    .button(input::MouseButton::Left)
-                    .click_count(2);
-                mouse_event(
-                    connection,
-                    session_id,
-                    &options,
-                    input::DispatchMouseEventParams::new(
-                        input::DispatchMouseEventType::MouseMoved,
-                        point.x,
-                        point.y,
-                    ),
-                )?;
-                connection.send(
-                    builder
-                        .clone()
-                        .r#type(input::DispatchMouseEventType::MousePressed)
-                        .build()
-                        .map_err(|err| anyhow!(err))?,
-                    Some(session_id),
-                )?;
-                connection.send(
-                    builder
-                        .r#type(input::DispatchMouseEventType::MouseReleased)
-                        .build()
-                        .map_err(|err| anyhow!(err))?,
-                    Some(session_id),
-                )?;
+            BrowserAction::DoubleClick { point, .. } => {
+                mouse_click(connection, session_id, &options, *point, 2)?;
             }
             BrowserAction::TypeText { text } => {
                 connection.send(
