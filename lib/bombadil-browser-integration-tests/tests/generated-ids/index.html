@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Generated Ids Test</title>
+</head>
+<body>
+    <div class="generated" style="width: 100px; height: 100px"></div>
+    <div class="generated" style="width: 100px; height: 100px"></div>
+    <div id="cell_r_2_c_3" style="width: 100px; height: 100px"></div>
+    <script>
+        // Like React's useId, but different on every load.
+        const token = Math.floor(Math.random() * 2 ** 30).toString(32);
+        const [current, wrapped] = document.querySelectorAll(".generated");
+        current.id = `_r_${token}_`;
+        wrapped.id = `radix-:r${token}:`;
+    </script>
+</body>
+</html>
