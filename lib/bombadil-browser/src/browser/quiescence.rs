@@ -23,10 +23,6 @@ pub struct QuiescedState {
 /// Await the next quiesced browser state. This tries to be as fast as
 /// possible and only await pending work in the JS event queue, and
 /// the subsequent rendered frame.
-///
-/// With explicit frame control, instead of waiting for a
-/// requestAnimationFrame and screencast frames, we request frames until
-/// rendering settles and capture the last frame directly.
 pub fn next_state<F: FnOnce(Result<QuiescedState>) + Send + 'static>(
     connection: cdp::Connection,
     session_id: SessionId,
@@ -135,26 +131,16 @@ fn next_state_begin_frame<F: FnOnce(Result<QuiescedState>) + Send + 'static>(
         let run = || -> Result<QuiescedState> {
             // In the case we can't produce a new frame, we still
             // report quiescence to keep going.
-            let data = frame_control.paused(|| {
+            frame_control.paused(|| {
                 if let Err(error) = settle(&frame_control) {
                     log::error!("begin frame failed: {error:#}");
                 }
-                match frame_control.capture() {
-                    Ok(data) => data,
-                    Err(error) => {
-                        log::error!("begin frame failed: {error:#}");
-                        None
-                    }
-                }
             });
-            let timestamp = SystemTime::now();
-            if data.is_none() {
-                log::debug!("begin frame produced no screenshot");
-            }
             Ok(QuiescedState {
-                elapsed: timestamp.duration_since(start).unwrap_or_default(),
-                frame: data
-                    .map(|data| Arc::new(ScreencastFrame { timestamp, data })),
+                elapsed: SystemTime::now()
+                    .duration_since(start)
+                    .unwrap_or_default(),
+                frame: None,
             })
         };
         on_quiesced(run());

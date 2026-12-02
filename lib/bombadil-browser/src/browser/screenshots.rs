@@ -11,7 +11,7 @@ use cdp_protocol::cdp::browser_protocol::target::SessionId;
 use cdp_protocol::cdp::browser_protocol::{headless_experimental, page};
 use crossbeam_channel as mpmc;
 
-use crate::browser::state::{Screenshot, ScreenshotFormat};
+use crate::browser::state::{PendingScreenshot, Screenshot, ScreenshotFormat};
 
 pub const SCREENSHOT_QUALITY: u8 = 50;
 pub const SCREENSHOT_FORMAT: ScreenshotFormat = ScreenshotFormat::Jpeg;
@@ -312,4 +312,40 @@ pub fn screencast_frames(
     });
 
     Ok(rx)
+}
+
+pub fn begin_frame_screenshot(
+    frame_control: &FrameControl,
+) -> Result<Screenshot> {
+    let data = frame_control
+        .paused(|| frame_control.capture())?
+        .ok_or(anyhow!("begin frame produced no screenshot"))?;
+    let data = base64::prelude::BASE64_STANDARD
+        .decode(&data)
+        .map_err(|e| anyhow!("begin frame base64 decode failed: {e}"))?;
+    Ok(Screenshot {
+        format: SCREENSHOT_FORMAT,
+        data: data.into(),
+    })
+}
+
+const SCREENSHOT_CAPTURE_RETRIES: usize = 3;
+
+pub fn start_begin_frame_capture(
+    frame_control: FrameControl,
+) -> PendingScreenshot {
+    let worker_frame_control = frame_control.clone();
+    let worker =
+        thread::spawn(move || begin_frame_screenshot(&worker_frame_control));
+    PendingScreenshot::capturing(move || {
+        let mut result = worker.join().unwrap_or_else(|_| {
+            Err(anyhow!("screenshot capture worker panicked"))
+        });
+        for _ in 0..SCREENSHOT_CAPTURE_RETRIES {
+            let Err(error) = &result else { break };
+            log::warn!("screenshot capture failed, retrying: {error:#}");
+            result = begin_frame_screenshot(&frame_control);
+        }
+        result
+    })
 }
