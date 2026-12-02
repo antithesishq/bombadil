@@ -37,18 +37,18 @@ COMMON_FILTERS := \
 
 PANDOC_HTML_OPTS := --to=chunkedhtml --toc --toc-depth=3 -Vtoc-title="The Bombadil Manual" \
 	--split-level=3 --resource-path=$(SRC_DIR) --css=../reset.css --css=../style.css \
-	--highlight-style=monochrome \
+	--syntax-highlighting=monochrome \
 	$(COMMON_FILTERS) \
 	--lua-filter=$(SRC_DIR)/code-nav.lua \
 	--template=$(SRC_DIR)/template.html -M version=$(VERSION)
 PANDOC_EPUB_OPTS := --toc --toc-depth=3 \
 	--epub-metadata=$(SRC_DIR)/metadata.yaml --resource-path=$(SRC_DIR) \
-	--highlight-style=monochrome \
+	--syntax-highlighting=monochrome \
 	$(COMMON_FILTERS) -M version=$(VERSION)
 PANDOC_PDF_OPTS := --toc --toc-depth=3 \
 	--pdf-engine=lualatex --resource-path=$(SRC_DIR) \
 	$(COMMON_FILTERS) \
-	--listings \
+	--syntax-highlighting=idiomatic \
 	-V mainfont="IBM Plex Sans Condensed" \
 	-V mainfontoptions="BoldFont=IBMPlexSansCondensed-SemiBold.otf" \
 	-V monofont="IBM Plex Mono" \
@@ -98,7 +98,7 @@ $(TARGET_DIR)/generated/%/05-reference.md: $(SRC_DIR)/partials/reference.md $(SR
 $(TARGET_DIR)/%/.built: $(SOURCES) $(TARGET_DIR)/generated/%/05-reference.md $(SRC_DIR)/template.html $(SRC_DIR)/driver.lua $(SRC_DIR)/replace.lua $(SRC_DIR)/admonitions.lua $(SRC_DIR)/code-nav.lua $(SRC_DIR)/table-nowrap.lua Makefile | $(TARGET_DIR)
 	rm -rf $(TARGET_DIR)/$*
 	mkdir -p $(TARGET_DIR)
-	$(PANDOC) $(SOURCES) $(TARGET_DIR)/generated/$*/05-reference.md --output $(TARGET_DIR)/$*/ $(PANDOC_HTML_OPTS) -M driver=$*
+	$(PANDOC) $(SOURCES) $(TARGET_DIR)/generated/$*/05-reference.md --output $(TARGET_DIR)/$* $(PANDOC_HTML_OPTS) -M driver=$*
 	python3 $(SRC_DIR)/html-post-process.py $(TARGET_DIR)
 	# Replace the per-driver index (pandoc's chunkedhtml TOC page) with a
 	# redirect so chunked-html "previous" links and any direct visits land
