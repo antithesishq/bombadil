@@ -218,7 +218,7 @@ stdenv.mkDerivation {
 
     pushd "$checkdir" >/dev/null
 
-    tsc --noEmit --strict --module nodenext --lib es2022,dom *.ts
+    tsc --ignoreConfig --noEmit --strict --module nodenext --lib es2022,dom *.ts
 
     popd >/dev/null
 

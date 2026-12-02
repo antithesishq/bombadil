@@ -29,11 +29,11 @@
 }:
 stdenv.mkDerivation rec {
   pname = "chrome-headless-shell";
-  version = "157.0.8090.0";
+  version = "158.0.8127.88";
 
   src = fetchurl {
     url = "https://storage.googleapis.com/chrome-for-testing-public/${version}/linux64/chrome-headless-shell-linux64.zip";
-    sha256 = "sha256-2d32B6KOteFqJv1C2S2G4FZg8ZEydyIVN+PMW8EoumE=";
+    sha256 = "sha256-Y0ATM8xYdkW/rup/DJCVizJ9JJJR4jlUpH8wESyiPVs=";
   };
 
   nativeBuildInputs = [
