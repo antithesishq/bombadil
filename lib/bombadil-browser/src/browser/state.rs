@@ -56,7 +56,7 @@ pub struct BrowserState {
     pub navigation_history: NavigationHistory,
     pub exceptions: Vec<Exception>,
     pub coverage: Coverage,
-    pub screenshot: PendingScreenshot,
+    pub screenshot: Arc<PendingScreenshot>,
     pub resources: Resources,
 }
 
@@ -330,6 +330,10 @@ impl PendingScreenshot {
                 .map_err(|error| anyhow!("capturing screenshot: {error:#}")),
         }
     }
+
+    pub fn wait(&self) -> Result<()> {
+        self.get().map(|_| ())
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -397,7 +401,7 @@ impl BrowserState {
         call_frame_id: &CallFrameId,
         console_entries: ConsoleEntries,
         exceptions: Vec<Exception>,
-        screenshot: PendingScreenshot,
+        screenshot: Arc<PendingScreenshot>,
         generation: Generation,
     ) -> Result<Self> {
         log::trace!("BrowserState::current: requesting CDP state");

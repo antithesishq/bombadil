@@ -71,7 +71,7 @@ struct InnerState {
 
 enum InnerStateKind {
     Pausing,
-    Paused,
+    Paused(Arc<PendingScreenshot>),
     Resuming(Box<BrowserAction>),
     Navigating {
         url: String,
@@ -86,7 +86,7 @@ impl std::fmt::Debug for InnerStateKind {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Pausing => write!(f, "Pausing"),
-            Self::Paused => write!(f, "Paused"),
+            Self::Paused(_) => write!(f, "Paused"),
             Self::Resuming(action) => {
                 f.debug_tuple("Resuming").field(action).finish()
             }
@@ -503,7 +503,6 @@ impl Browser {
         action: BrowserAction,
         state: Arc<BrowserState>,
     ) -> Result<()> {
-        state.screenshot.get()?;
         self.events_tx
             .send(InnerEvent::ActionAccepted(action, state.generation))?;
         Ok(())
@@ -974,7 +973,7 @@ fn process_event(
                 state
             } else if matches!(
                 state.kind,
-                Navigating { .. } | Loading | Paused | Pausing
+                Navigating { .. } | Loading | Paused(_) | Pausing
             ) {
                 log::debug!(
                     "skipping state capture during {:?} (reason: {:?})",
@@ -1054,7 +1053,7 @@ fn process_event(
             } = state.shared;
             let generation = generation.next();
 
-            let screenshot = match (screenshot, &context.frame_control) {
+            let screenshot = Arc::new(match (screenshot, &context.frame_control) {
                 (Some(screenshot), _) => screenshot,
                 (None, Some(frame_control)) => {
                     screenshots::start_begin_frame_capture(frame_control.clone())
@@ -1062,7 +1061,7 @@ fn process_event(
                 (None, None) => {
                     bail!("no screenshot available for state capture")
                 }
-            };
+            });
 
             let result = BrowserState::current(
                 &context.connection,
@@ -1070,7 +1069,7 @@ fn process_event(
                 &call_frame_id,
                 console_entries.clone(),
                 exceptions.clone(),
-                screenshot,
+                screenshot.clone(),
                 generation,
             )
             .with_context(|| {
@@ -1087,7 +1086,7 @@ fn process_event(
                         .send(BrowserEvent::StateChanged(browser_state))?;
 
                     InnerState {
-                        kind: Paused,
+                        kind: Paused(screenshot),
                         shared: InnerStateShared {
                             generation,
                             console_entries: ConsoleEntries::default(),
@@ -1125,7 +1124,7 @@ fn process_event(
         }
         (
             InnerState {
-                kind: Paused,
+                kind: Paused(screenshot),
                 shared,
             },
             InnerEvent::ActionAccepted(browser_action, generation),
@@ -1134,6 +1133,7 @@ fn process_event(
                 shared.generation == generation,
                 "cannot accept action from stale generation {generation}"
             );
+            screenshot.wait()?;
             context.connection.send(
                 debugger::ResumeParams::builder().build(),
                 Some(&context.session_id),
