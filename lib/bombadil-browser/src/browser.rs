@@ -34,7 +34,7 @@ use crate::browser::state::{
 use crate::browser_options::BrowserOptions;
 use crate::chromium::Chromium;
 use crate::cookie::build_cookie_param;
-use crate::instrumentation::BlockRegistry;
+use crate::instrumentation::{BlockRegistry, InstrumentationConfig};
 
 pub mod actions;
 pub mod evaluation;
@@ -381,14 +381,17 @@ impl Browser {
             browser_options: browser_options.clone(),
         };
 
-        let instrumentation_errors = instrumentation::instrument_js_coverage(
-            connection.clone(),
-            &session_id,
-            browser_options.instrumentation.clone(),
-            blocks.clone(),
-            origin.clone(),
-        )?;
-        {
+        // Just enabling interception makes some Chromium versions fail
+        // preflighted cross-origin requests.
+        if browser_options.instrumentation != InstrumentationConfig::none() {
+            let instrumentation_errors =
+                instrumentation::instrument_js_coverage(
+                    connection.clone(),
+                    &session_id,
+                    browser_options.instrumentation.clone(),
+                    blocks.clone(),
+                    origin.clone(),
+                )?;
             let events_tx = events_tx.clone();
             thread::spawn(move || {
                 if let Ok(error) = instrumentation_errors.recv() {
