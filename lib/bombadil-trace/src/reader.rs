@@ -47,6 +47,8 @@ pub struct StateReader<R, M> {
     ended: bool,
     // Whether the end record was read.
     finished: bool,
+    // The payload of the error record, if one was read.
+    error: Option<Vec<u8>>,
     keep_payloads: bool,
 }
 
@@ -239,6 +241,7 @@ impl<R: Read, M: DeserializeOwned> StateReader<R, M> {
             pending: None,
             ended: false,
             finished: false,
+            error: None,
             keep_payloads: true,
         })
     }
@@ -247,6 +250,16 @@ impl<R: Read, M: DeserializeOwned> StateReader<R, M> {
     /// does when the writer finished it. Known once the states are read.
     pub fn finished(&self) -> bool {
         self.finished
+    }
+
+    /// How the run ended, if the trace has a [`tag::ERROR`] record. Known
+    /// once the states are read.
+    pub fn error<E: DeserializeOwned>(&self) -> Result<Option<E>> {
+        self.error
+            .as_deref()
+            .map(serde_json::from_slice)
+            .transpose()
+            .context("invalid error record in trace")
     }
 
     /// Fails unless the trace was written by `driver`.
@@ -367,6 +380,7 @@ impl<R: Read, M: DeserializeOwned> StateReader<R, M> {
                         self.state(pending.metadata, Some(record)),
                     ));
                 }
+                tag::ERROR => self.error = record.payload,
                 tag if tag & tag::OPTIONAL != 0 => {}
                 tag => {
                     bail!(

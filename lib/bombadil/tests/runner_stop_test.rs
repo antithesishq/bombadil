@@ -13,14 +13,15 @@ use tempfile::NamedTempFile;
 
 use bombadil::driver::{
     ActionTemplate, DriverEvent, FromGeneratedAction, InterfaceDriver,
-    InterfaceSession, NoopTraceWriter, RunId, RunState,
+    InterfaceSession, NoopTraceWriter, RunId, RunState, TraceWriter,
 };
-use bombadil::model::Picked;
+use bombadil::model::{Picked, StepError};
 use bombadil::runner::{self, ControlFlow, PropertiesState, RunStrategy};
 use bombadil::specification::bundler::bundle;
 use bombadil::specification::domain::Snapshot;
 use bombadil::specification::verifier::Verifier;
 use bombadil::tree::Leaves;
+use bombadil_schema::ActionKey;
 
 #[derive(
     Clone, Debug, Serialize, Deserialize, PartialEq, Eq, Hash, PartialOrd, Ord,
@@ -250,8 +251,9 @@ fn interrupt_before_run_terminates_driver_and_invokes_on_interrupted() {
     );
 }
 
-/// A session whose driver never produces an event.
+/// A session whose driver produces no event after the first action.
 struct StuckSession<const STALL_MILLIS: u64> {
+    started: bool,
     terminated: Arc<AtomicBool>,
 }
 
@@ -271,6 +273,9 @@ impl<const STALL_MILLIS: u64> InterfaceSession for StuckSession<STALL_MILLIS> {
         &mut self,
         timeout: Duration,
     ) -> Option<DriverEvent<Self::State>> {
+        if !std::mem::replace(&mut self.started, true) {
+            return Some(DriverEvent::StateChanged(Arc::new(FakeState)));
+        }
         thread::sleep(timeout);
         Some(DriverEvent::Timeout)
     }
@@ -320,7 +325,10 @@ impl<const STALL_MILLIS: u64> RunStrategy<StuckSession<STALL_MILLIS>>
         _snapshots: &[Snapshot],
         _properties: PropertiesState,
     ) -> Result<ControlFlow<StuckStop, Picked<FakeAction>>> {
-        panic!("stuck driver produced a state");
+        Ok(ControlFlow::Continue(Picked {
+            action: FakeAction,
+            template: ActionKey(0),
+        }))
     }
 
     fn deadline(&self) -> Option<Time> {
@@ -340,14 +348,61 @@ impl<const STALL_MILLIS: u64> RunStrategy<StuckSession<STALL_MILLIS>>
     }
 }
 
+/// An error written to the trace.
+#[derive(Debug, PartialEq)]
+struct WrittenError {
+    error: StepError,
+    /// Whether an action was pending when the run ended.
+    action_pending: bool,
+}
+
+/// Keeps the error the run ended in.
+#[derive(Default)]
+struct ErrorWriter(Option<WrittenError>);
+
+impl<Session: InterfaceSession> TraceWriter<Session> for ErrorWriter {
+    fn write(
+        &mut self,
+        _state: &Session::State,
+        _snapshots: &[Snapshot],
+        _violations: &[bombadil::runner::PropertyViolation],
+        _actions_available: &Leaves<'_, Session::ActionTemplate>,
+        _action_previous: Option<&Picked<Session::Action>>,
+    ) -> Result<()> {
+        Ok(())
+    }
+
+    fn write_error(
+        &mut self,
+        error: StepError,
+        action: Option<&Picked<Session::Action>>,
+    ) -> Result<()> {
+        self.0 = Some(WrittenError {
+            error,
+            action_pending: action.is_some(),
+        });
+        Ok(())
+    }
+}
+
+/// The outcome of [`run_stuck`].
+struct StuckRunOutcome {
+    result: Result<StuckStop>,
+    /// Whether the session's `terminate` was called.
+    terminated: bool,
+    error_written: Option<WrittenError>,
+}
+
 fn run_stuck<const STALL_MILLIS: u64>(
     deadline: Option<Duration>,
     interrupted: Arc<AtomicBool>,
-) -> (Result<StuckStop>, bool) {
+) -> StuckRunOutcome {
     let terminated = Arc::new(AtomicBool::new(false));
     let mut session = StuckSession::<STALL_MILLIS> {
+        started: false,
         terminated: terminated.clone(),
     };
+    let mut writer = ErrorWriter::default();
     let mut strategy = StuckStrategy {
         deadline: deadline
             .map(|d| Time::from_system_time(SystemTime::now() + d)),
@@ -356,30 +411,47 @@ fn run_stuck<const STALL_MILLIS: u64>(
         &mut session,
         &mut strategy,
         dummy_verifier(),
-        &mut NoopTraceWriter,
+        &mut writer,
         interrupted,
     );
-    (result, terminated.load(Ordering::SeqCst))
+    StuckRunOutcome {
+        result,
+        terminated: terminated.load(Ordering::SeqCst),
+        error_written: writer.0,
+    }
 }
 
 #[test]
 fn stuck_driver_stops_at_deadline() {
     let start = Instant::now();
-    let (result, terminated) = run_stuck::<{ u64::MAX }>(
+    let outcome = run_stuck::<{ u64::MAX }>(
         Some(Duration::from_millis(500)),
         Arc::new(AtomicBool::new(false)),
     );
-    assert_eq!(result.unwrap(), StuckStop::TimeLimit);
-    assert!(terminated);
+    assert_eq!(outcome.result.unwrap(), StuckStop::TimeLimit);
+    assert_eq!(
+        outcome.error_written,
+        Some(WrittenError {
+            error: StepError::TimeLimit,
+            action_pending: true,
+        })
+    );
+    assert!(outcome.terminated);
     assert!(start.elapsed() < Duration::from_secs(5));
 }
 
 #[test]
 fn stuck_driver_stops_after_stall_timeout() {
-    let (result, terminated) =
-        run_stuck::<500>(None, Arc::new(AtomicBool::new(false)));
-    assert_eq!(result.unwrap(), StuckStop::Stalled);
-    assert!(terminated);
+    let outcome = run_stuck::<500>(None, Arc::new(AtomicBool::new(false)));
+    assert_eq!(outcome.result.unwrap(), StuckStop::Stalled);
+    assert_eq!(
+        outcome.error_written,
+        Some(WrittenError {
+            error: StepError::Stalled,
+            action_pending: true,
+        })
+    );
+    assert!(outcome.terminated);
 }
 
 #[test]
@@ -393,9 +465,16 @@ fn stuck_driver_stops_on_interrupt() {
         }
     });
     let start = Instant::now();
-    let (result, terminated) = run_stuck::<{ u64::MAX }>(None, interrupted);
-    assert_eq!(result.unwrap(), StuckStop::Interrupted);
-    assert!(terminated);
+    let outcome = run_stuck::<{ u64::MAX }>(None, interrupted);
+    assert_eq!(outcome.result.unwrap(), StuckStop::Interrupted);
+    assert_eq!(
+        outcome.error_written,
+        Some(WrittenError {
+            error: StepError::Interrupted,
+            action_pending: true,
+        })
+    );
+    assert!(outcome.terminated);
     assert!(start.elapsed() < Duration::from_secs(5));
 }
 

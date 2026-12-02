@@ -263,7 +263,10 @@ impl<R: Read> RecordReader<R> {
             let keep = keep_payload
                 || matches!(
                     header.tag,
-                    tag::STATE | tag::STATE_WITH_PAYLOAD | tag::CHUNK
+                    tag::STATE
+                        | tag::STATE_WITH_PAYLOAD
+                        | tag::CHUNK
+                        | tag::ERROR
                 );
             let Some(payload) = header.read_payload(&mut reader, keep)? else {
                 if chunk_offset.is_some() {
