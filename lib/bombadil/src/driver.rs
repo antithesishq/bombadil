@@ -10,7 +10,7 @@ use serde_json as json;
 
 use crate::runner::PropertyViolation;
 use crate::{
-    model::Picked,
+    model::{Picked, StepError},
     render::Format,
     specification::{domain::Snapshot, verifier::Verifier},
     tree::Leaves,
@@ -75,6 +75,16 @@ pub trait TraceWriter<Session: InterfaceSession> {
         action_previous: Option<&Picked<Session::Action>>,
     ) -> Result<()>;
 
+    /// Records that the run ended in `error` instead of with a state.
+    /// `action` is the last action, if no state followed it.
+    fn write_error(
+        &mut self,
+        _error: StepError,
+        _action: Option<&Picked<Session::Action>>,
+    ) -> Result<()> {
+        Ok(())
+    }
+
     /// Completes the trace after the last state, reporting any failure to
     /// write it. Called once by the runner when a run ends.
     fn finish(&mut self) -> Result<()> {
@@ -100,6 +110,14 @@ impl<Session: InterfaceSession> TraceWriter<Session>
             actions_available,
             action_previous,
         )
+    }
+
+    fn write_error(
+        &mut self,
+        error: StepError,
+        action: Option<&Picked<Session::Action>>,
+    ) -> Result<()> {
+        (**self).write_error(error, action)
     }
 
     fn finish(&mut self) -> Result<()> {

@@ -143,6 +143,11 @@ impl<W: Write, T> ChunkWriter<W, T> {
         self.writer.flush()
     }
 
+    pub fn write_error(&mut self, error: &[u8]) -> io::Result<()> {
+        self.flush()?;
+        write_record(&mut self.writer, tag::ERROR, &[error])
+    }
+
     pub fn finish(&mut self) -> io::Result<()> {
         self.flush()?;
         write_record(&mut self.writer, tag::END, &[])?;

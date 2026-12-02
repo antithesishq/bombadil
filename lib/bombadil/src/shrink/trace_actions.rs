@@ -6,7 +6,7 @@ use anyhow::{Result, bail};
 use bombadil_schema::ActionKey;
 use serde::{Deserialize, de::DeserializeOwned};
 
-use crate::model::Recorded;
+use crate::model::{Recorded, TraceError};
 
 #[derive(Debug, Clone)]
 pub struct TraceActions<A> {
@@ -39,14 +39,13 @@ struct ViolationName {
 pub fn load_trace_actions<A: DeserializeOwned>(
     trace_file_path: &Path,
 ) -> Result<TraceActions<A>> {
-    let reader =
-        bombadil_trace::open_trace::<TraceEntryActionAndViolations<A>>(
-            trace_file_path,
-        )?
-        .without_payloads();
+    let mut reader = bombadil_trace::open_trace::<
+        TraceEntryActionAndViolations<A>,
+    >(trace_file_path)?
+    .without_payloads();
     let mut actions = Vec::new();
     let mut violations_earliest = BTreeMap::new();
-    for state in reader {
+    for state in reader.by_ref() {
         let entry = state?.metadata;
         if let Some(action) = entry.action {
             actions.push(Recorded {
@@ -60,6 +59,8 @@ pub fn load_trace_actions<A: DeserializeOwned>(
                 .or_insert(actions.len());
         }
     }
+    let error = reader.error::<TraceError<A>>()?;
+    actions.extend(error.and_then(TraceError::recorded));
     Ok(TraceActions {
         actions,
         violations_earliest,
