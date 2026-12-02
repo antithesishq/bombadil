@@ -5,8 +5,9 @@ use bombadil_browser::{
     browser_options::{BrowserOptions, Emulation, VirtualTimePolicy},
     chromium::{self, LaunchOptions},
     convert::ToInternal,
-    cookie::BrowserCookie,
+    cookie::{BrowserCookie, CookieName},
     driver::{BrowserDriver, BrowserSession, DebuggerOptions},
+    header::HeaderValue,
     match_pattern::MatchPattern,
     trace::writer::{FileOutputWriter, FileTraceWriter},
 };
@@ -24,6 +25,7 @@ use std::{
     thread::{self, JoinHandle},
     time::{Duration, SystemTime},
 };
+use stdx::secret::{REDACTED, Secret};
 use tempfile::TempDir;
 
 use bombadil::{
@@ -246,16 +248,20 @@ pub struct TargetOptions {
     pub chrome_virtual_time_policy: Option<VirtualTimePolicy>,
 
     /// Extra HTTP header to send with all browser requests, in KEY=VALUE format.
-    /// Can be specified multiple times.
-    #[arg(long = "header", value_name = "KEY=VALUE", value_parser = parse_header)]
-    pub headers: Vec<(String, String)>,
+    /// Can be specified multiple times. The value of a header whose name
+    /// looks like a credential (such as Authorization) is redacted in the
+    /// printed reproduce command.
+    // Not parsed by clap, as its errors echo the rejected value.
+    #[arg(long = "header", value_name = "KEY=VALUE")]
+    pub headers: Vec<Secret>,
 
     /// Cookie to set in the browser before testing. Accepts plain NAME=VALUE
     /// (scoped to the origin) or Set-Cookie syntax with attributes such as
     /// Domain, Path, Secure, and HttpOnly. Unlike `--header`, these become real
-    /// browser cookies. Can be specified multiple times.
-    #[arg(long = "cookie", value_name = "SET-COOKIE", value_parser = parse_cookie)]
-    pub cookies: Vec<BrowserCookie>,
+    /// browser cookies. Can be specified multiple times. Cookie values are
+    /// redacted in the printed reproduce command.
+    #[arg(long = "cookie", value_name = "SET-COOKIE")]
+    pub cookies: Vec<Secret>,
 
     /// Exploration boundary as Chrome extension match patterns, e.g.
     /// `*://*.example.com/*`. Replaces the implicit origin match pattern.
@@ -383,15 +389,20 @@ pub fn run(command: BrowserCommand) -> Result<()> {
             let output_path =
                 output_path::resolve_output_path(&shared.output_path)?;
 
-            let mut reproduce_args =
-                reproduce_command_args("browser test", &shared.target);
-            reproduce_args.extend(launch_options.reproduce_args());
-
             let browser_options =
-                browser_options_from_target(&shared.target, downloads.path());
+                browser_options_from_target(&shared.target, downloads.path())?;
+            let mut reproduce_command = reproduce_command(
+                "browser test",
+                &shared.target,
+                &browser_options,
+            );
+            reproduce_command
+                .args
+                .extend(launch_options.reproduce_args());
+
             let debugger_options = launch_options.debugger_options()?;
             browser_test(
-                reproduce_args,
+                reproduce_command,
                 output_path,
                 shared,
                 test_options,
@@ -410,21 +421,26 @@ pub fn run(command: BrowserCommand) -> Result<()> {
             let output_path =
                 output_path::resolve_output_path(&shared.output_path)?;
 
-            let mut reproduce_args =
-                reproduce_command_args("browser test-external", &shared.target);
-            reproduce_args.push(format!("--remote-debugger {remote_debugger}"));
-            if create_target {
-                reproduce_args.push("--create-target".into());
-            }
-
             let browser_options = BrowserOptions {
                 create_target,
-                ..browser_options_from_target(&shared.target, downloads.path())
+                ..browser_options_from_target(&shared.target, downloads.path())?
             };
+            let mut reproduce_command = reproduce_command(
+                "browser test-external",
+                &shared.target,
+                &browser_options,
+            );
+            reproduce_command
+                .args
+                .push(format!("--remote-debugger {remote_debugger}"));
+            if create_target {
+                reproduce_command.args.push("--create-target".into());
+            }
+
             let debugger_options =
                 DebuggerOptions::External { remote_debugger };
             browser_test(
-                reproduce_args,
+                reproduce_command,
                 output_path,
                 shared,
                 test_options,
@@ -446,7 +462,7 @@ pub fn run(command: BrowserCommand) -> Result<()> {
             let browser_options = browser_options_from_target(
                 &run_shared_options.target,
                 downloads.path(),
-            );
+            )?;
             let debugger_options = launch_options.debugger_options()?;
             browser_fuzz(
                 output_path,
@@ -481,14 +497,88 @@ pub fn run(command: BrowserCommand) -> Result<()> {
     }
 }
 
-fn parse_header(s: &str) -> std::result::Result<(String, String), String> {
-    s.split_once('=')
-        .map(|(key, value)| (key.to_string(), value.to_string()))
-        .ok_or_else(|| format!("invalid header {:?}, expected KEY=VALUE", s))
+fn parse_headers(raw: &[Secret]) -> Result<Vec<(String, HeaderValue)>> {
+    let mut headers = Vec::with_capacity(raw.len());
+    for (index, raw) in raw.iter().enumerate() {
+        let position = index + 1;
+        let Some((name, value)) = raw.expose().split_once('=') else {
+            bail!("invalid --header #{position}, expected KEY=VALUE");
+        };
+        // Chrome rejects other names anyway, and they may contain part of
+        // the value, as in `Authorization: Bearer abc=`.
+        let is_token = !name.is_empty()
+            && name.bytes().all(|byte| {
+                byte.is_ascii_alphanumeric()
+                    || b"!#$%&'*+-.^_`|~".contains(&byte)
+            });
+        if !is_token {
+            bail!(
+                "invalid --header #{position}, the header name has characters that are not allowed"
+            );
+        }
+        let value = HeaderValue::new(name, value.to_string());
+        if value.is_secret() && value.expose() == REDACTED {
+            return Err(placeholder_error(&format!("--header `{name}`")));
+        }
+        headers.push((name.to_string(), value));
+    }
+    Ok(headers)
 }
 
-fn parse_cookie(s: &str) -> std::result::Result<BrowserCookie, String> {
-    BrowserCookie::parse(s)
+fn parse_cookies(raw: &[Secret]) -> Result<Vec<BrowserCookie>> {
+    let mut cookies = Vec::with_capacity(raw.len());
+    for (index, raw) in raw.iter().enumerate() {
+        let raw = raw.expose();
+        let cookie = BrowserCookie::parse(raw).map_err(|error| {
+            // Parse just `name=value` to get a name for the error message.
+            let name_value = raw
+                .split_once(';')
+                .map_or(raw, |(name_value, _)| name_value);
+            let name = BrowserCookie::parse(name_value)
+                .ok()
+                .map(|cookie| cookie.name);
+            anyhow!("invalid {}: {error}", cookie_label(name.as_ref(), index))
+        })?;
+        if cookie.value.expose() == REDACTED || cookie.name.expose() == REDACTED
+        {
+            return Err(placeholder_error(&cookie_label(
+                Some(&cookie.name),
+                index,
+            )));
+        }
+        cookies.push(cookie);
+    }
+    Ok(cookies)
+}
+
+/// Falls back to the cookie's position when its name can't be shown.
+fn cookie_label(name: Option<&CookieName>, index: usize) -> String {
+    match name {
+        Some(CookieName::Plain(name)) if name != REDACTED => {
+            format!("--cookie `{name}`")
+        }
+        _ => format!("--cookie #{}", index + 1),
+    }
+}
+
+fn placeholder_error(label: &str) -> anyhow::Error {
+    anyhow!(
+        "{label} has the placeholder {REDACTED}, replace it with a real value"
+    )
+}
+
+fn header_args(
+    headers: &[(String, HeaderValue)],
+) -> impl Iterator<Item = String> {
+    headers.iter().map(|(name, value)| {
+        format!("--header {}", shell_quote(&format!("{name}={value}")))
+    })
+}
+
+fn cookie_args(cookies: &[BrowserCookie]) -> impl Iterator<Item = String> {
+    cookies
+        .iter()
+        .map(|cookie| format!("--cookie {}", shell_quote(&cookie.to_string())))
 }
 
 fn parse_instrumentation_config(
@@ -534,8 +624,8 @@ fn downloads_directory() -> Result<TempDir> {
 fn browser_options_from_target(
     target: &TargetOptions,
     downloads_path: &Path,
-) -> BrowserOptions {
-    BrowserOptions {
+) -> Result<BrowserOptions> {
+    Ok(BrowserOptions {
         create_target: true,
         emulation: Emulation {
             width: target.width,
@@ -551,9 +641,9 @@ fn browser_options_from_target(
             .filter(|s| !s.is_empty())
             .collect(),
         virtual_time_policy: target.chrome_virtual_time_policy.clone(),
-        extra_headers: target.headers.iter().cloned().collect(),
-        cookies: target.cookies.clone(),
-    }
+        extra_headers: parse_headers(&target.headers)?,
+        cookies: parse_cookies(&target.cookies)?,
+    })
 }
 
 /// Load a user-provided specification, or use the defaults provided by Bombadil.
@@ -588,10 +678,17 @@ fn resolve_allow_urls(target: &TargetOptions) -> Result<Vec<MatchPattern>> {
     }
 }
 
-fn reproduce_command_args(
+struct ReproduceCommand {
+    args: Vec<String>,
+    /// Whether any value in `args` was redacted.
+    redacted: bool,
+}
+
+fn reproduce_command(
     subcommand: &str,
     target: &TargetOptions,
-) -> Vec<String> {
+    browser_options: &BrowserOptions,
+) -> ReproduceCommand {
     let mut args = vec![
         subcommand.to_string(),
         shell_quote(target.origin.url.as_str()),
@@ -613,16 +710,21 @@ fn reproduce_command_args(
             target.device_scale_factor
         ));
     }
-    for (key, value) in &target.headers {
-        args.push(format!("--header {key}={value}"));
-    }
-    for cookie in &target.cookies {
-        args.push(format!("--cookie {cookie}"));
-    }
+    let BrowserOptions {
+        extra_headers,
+        cookies,
+        ..
+    } = browser_options;
+    args.extend(header_args(extra_headers));
+    args.extend(cookie_args(cookies));
     for allow_url in &target.allow_urls {
         args.push(format!("--allow-url '{allow_url}'"));
     }
-    args
+    ReproduceCommand {
+        args,
+        redacted: !cookies.is_empty()
+            || extra_headers.iter().any(|(_, value)| value.is_secret()),
+    }
 }
 
 fn shell_quote(value: &str) -> String {
@@ -696,7 +798,7 @@ impl CoverageSymbols {
 }
 
 fn browser_test(
-    reproduce_args: Vec<String>,
+    reproduce_command: ReproduceCommand,
     output_path: PathBuf,
     shared_options: RunSharedOptions,
     test_options: TestOptions,
@@ -795,14 +897,17 @@ fn browser_test(
          \n\n  {inspect_command}\n",
     );
     if !is_reproduce {
-        let reproduce_command = styled::maybe_italic(format!(
+        let command = styled::maybe_italic(format!(
             "bombadil {} --reproduce {output_display}",
-            reproduce_args.join(" "),
+            reproduce_command.args.join(" "),
         ));
         println!(
             "Reproduce this test using:\
-             \n\n  {reproduce_command}\n",
+             \n\n  {command}\n",
         );
+        if reproduce_command.redacted {
+            println!("Replace {REDACTED} with real values.\n");
+        }
     }
 
     downloads.close()?;
@@ -968,7 +1073,7 @@ fn browser_shrink(
     let specification = load_specification(&target);
     let allow_urls = resolve_allow_urls(&target)?;
     let browser_options =
-        browser_options_from_target(&target, downloads.path());
+        browser_options_from_target(&target, downloads.path())?;
     let blocks = BlockRegistry::default();
     let driver = Arc::new(BrowserDriver {
         origin: target.origin.url.clone(),
@@ -1019,6 +1124,185 @@ fn browser_shrink(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use hegel::{
+        TestCase,
+        generators::{booleans, optional, sampled_from, text, vecs},
+    };
+
+    fn secrets<Raw: AsRef<str>>(raw: &[Raw]) -> Vec<Secret> {
+        raw.iter()
+            .map(|raw| raw.as_ref().to_string().into())
+            .collect()
+    }
+
+    /// Splits the command the way `sh` would.
+    fn shell_words(command: &str) -> Vec<String> {
+        let output = std::process::Command::new("sh")
+            .arg("-c")
+            .arg(format!("printf '%s\\0' {command}"))
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        String::from_utf8(output.stdout)
+            .unwrap()
+            .split_terminator('\0')
+            .map(str::to_string)
+            .collect()
+    }
+
+    /// A valid header name, often a secret one.
+    #[hegel::composite]
+    fn header_name(tc: &TestCase) -> String {
+        let token = || {
+            text().alphabet("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!#$%&'*+-.^_`|~")
+        };
+        let part = tc.draw(sampled_from(vec!["x", "auth", "Cookie", "KEY"]));
+        format!("{}{part}{}", tc.draw(token()), tc.draw(token()))
+    }
+
+    /// See: https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Set-Cookie#cookie-namecookie-value
+    #[hegel::composite]
+    fn cookie_name(tc: &TestCase) -> String {
+        tc.draw(
+            text()
+                .min_size(1)
+                .min_codepoint(0x21)
+                .max_codepoint(0x7E)
+                .exclude_characters("()<>@,;:\\\"/[]?={}"),
+        )
+    }
+
+    #[hegel::composite]
+    fn cookie_raw(tc: &TestCase) -> String {
+        // An empty or `=`-only value makes the name secret too, and without
+        // `<` a value is never the placeholder.
+        let value = if tc.draw(booleans()) {
+            tc.draw(text().exclude_characters(";<"))
+        } else {
+            tc.draw(sampled_from(vec!["", "=", "=="])).to_string()
+        };
+        let mut raw = format!("{}={value}", tc.draw(cookie_name()));
+        // Parsing unquotes and trims attribute values, so only draw ones
+        // that survive that unchanged.
+        let attribute = || {
+            optional(
+                text()
+                    .min_size(1)
+                    .min_codepoint('a' as u32)
+                    .max_codepoint('z' as u32),
+            )
+        };
+        if let Some(domain) = tc.draw(attribute()) {
+            raw.push_str(&format!("; Domain={domain}"));
+        }
+        if let Some(path) = tc.draw(attribute()) {
+            raw.push_str(&format!("; Path=/{path}"));
+        }
+        if tc.draw(booleans()) {
+            raw.push_str("; Secure");
+        }
+        if tc.draw(booleans()) {
+            raw.push_str("; HttpOnly");
+        }
+        raw
+    }
+
+    #[hegel::test]
+    fn header_args_redact_secret_values(tc: TestCase) {
+        // No NUL, which a shell argument can't hold, and no `<`, so a value
+        // is never the placeholder.
+        let value = || text().exclude_characters("\0<");
+        let raw: Vec<(String, String)> =
+            tc.draw(vecs(hegel::tuples!(header_name(), value())).min_size(1));
+
+        let headers = parse_headers(&secrets(
+            &raw.iter()
+                .map(|(name, value)| format!("{name}={value}"))
+                .collect::<Vec<_>>(),
+        ))
+        .unwrap();
+        let args: Vec<String> = header_args(&headers).collect();
+        let words = shell_words(&args.join(" "));
+
+        assert_eq!(words.len(), 2 * raw.len());
+        for (index, (name, value)) in raw.iter().enumerate() {
+            let header = &headers[index].1;
+            assert_eq!(header.expose(), value);
+            let printed = if header.is_secret() { REDACTED } else { value };
+            assert_eq!(words[2 * index], "--header");
+            assert_eq!(words[2 * index + 1], format!("{name}={printed}"));
+        }
+    }
+
+    #[hegel::test]
+    fn cookie_args_parse_back_redacted(tc: TestCase) {
+        let raw: Vec<String> = tc.draw(vecs(cookie_raw()).min_size(1));
+
+        let cookies = parse_cookies(&secrets(&raw)).unwrap();
+        let args: Vec<String> = cookie_args(&cookies).collect();
+        let words = shell_words(&args.join(" "));
+
+        assert_eq!(words.len(), 2 * raw.len());
+        for (index, cookie) in cookies.into_iter().enumerate() {
+            assert_eq!(words[2 * index], "--cookie");
+            assert_eq!(
+                BrowserCookie::parse(&words[2 * index + 1]).unwrap(),
+                BrowserCookie {
+                    name: CookieName::Plain(cookie.name.to_string()),
+                    value: REDACTED.to_string().into(),
+                    ..cookie
+                }
+            );
+        }
+    }
+
+    #[hegel::test]
+    fn header_placeholder_is_rejected_if_secret(tc: TestCase) {
+        let name = tc.draw(header_name());
+        let is_secret = HeaderValue::new(&name, String::new()).is_secret();
+        let result = parse_headers(&secrets(&[format!("{name}={REDACTED}")]));
+        assert_eq!(result.is_err(), is_secret);
+    }
+
+    #[hegel::test]
+    fn cookie_placeholder_is_rejected(tc: TestCase) {
+        let name = tc.draw(cookie_name());
+        let raw = if tc.draw(booleans()) {
+            format!("{name}=\"{REDACTED}\"; Secure")
+        } else {
+            format!("{name}={REDACTED}")
+        };
+        let error = parse_cookies(&secrets(&[raw])).unwrap_err().to_string();
+        assert!(error.contains(&format!("--cookie `{name}`")), "{error}");
+    }
+
+    #[test]
+    fn rejected_credentials_are_not_in_the_error() {
+        let checked = |error: anyhow::Error| {
+            let error = error.to_string();
+            assert!(!error.contains("s3cr3t"), "{error}");
+            error
+        };
+        let header =
+            |raw: &[&str]| checked(parse_headers(&secrets(raw)).unwrap_err());
+        let cookie =
+            |raw: &[&str]| checked(parse_cookies(&secrets(raw)).unwrap_err());
+
+        assert!(header(&["A=b", "Bearer s3cr3t"]).contains("--header #2"));
+        assert!(header(&["A=b", "Cookie: id=s3cr3t"]).contains("--header #2"));
+        assert!(header(&["s3cr3t =x", "A=b"]).contains("--header #1"));
+        assert!(cookie(&["a=b", "s3cr3t"]).contains("--cookie #2"));
+        assert!(cookie(&["a=b", "s3cr3t; Path=/"]).contains("--cookie #2"));
+        assert!(cookie(&["id=s3cr3t; s3cr3t"]).contains("--cookie `id`"));
+        assert!(cookie(&["id=s3cr3t; Expires=s3cr3t"]).contains("expires"));
+        assert!(cookie(&["a=b", "s3cr3t=; Foo"]).contains("--cookie #2"));
+        assert!(cookie(&["a=b", "s3cr3t==; Foo"]).contains("--cookie #2"));
+        // What the reproduce command prints for a cookie with a secret name.
+        for value in ["<redacted>", "x", ""] {
+            let raw = format!("<redacted>={value}; Path=/");
+            assert!(cookie(&["a=b", &raw]).contains("--cookie #2"));
+        }
+    }
 
     const BLOCK_ROW: &str =
         "{\"id\":7,\"script\":\"/app.js\",\"function\":\"<top>\",\"line\":1}\n";

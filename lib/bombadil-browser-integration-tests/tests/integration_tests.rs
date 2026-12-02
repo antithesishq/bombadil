@@ -41,6 +41,7 @@ use bombadil_browser::{
     convert::ToSchema,
     cookie::BrowserCookie,
     driver::{BrowserSession, DebuggerOptions},
+    header::HeaderValue,
     instrumentation::BlockRegistry,
     match_pattern::MatchPattern,
     runner,
@@ -106,7 +107,7 @@ struct BrowserIntegrationTest<'a> {
     state_interval_max: Option<Duration>,
     specification: Option<&'a str>,
     grant_permissions: Vec<String>,
-    extra_headers: HashMap<String, String>,
+    extra_headers: Vec<(String, HeaderValue)>,
     cookies: Vec<BrowserCookie>,
     allow_urls: Option<Vec<bombadil_browser::match_pattern::MatchPattern>>,
     file_origin: bool,
@@ -128,7 +129,7 @@ impl<'a> BrowserIntegrationTest<'a> {
                 "local-network".to_string(),
                 "loopback-network".to_string(),
             ],
-            extra_headers: HashMap::new(),
+            extra_headers: vec![],
             cookies: vec![],
             allow_urls: None,
             file_origin: false,
@@ -183,7 +184,13 @@ impl<'a> BrowserIntegrationTest<'a> {
     }
 
     fn extra_headers(mut self, headers: HashMap<String, String>) -> Self {
-        self.extra_headers = headers;
+        self.extra_headers = headers
+            .into_iter()
+            .map(|(name, value)| {
+                let value = HeaderValue::new(&name, value);
+                (name, value)
+            })
+            .collect();
         self
     }
 

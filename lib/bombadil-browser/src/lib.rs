@@ -5,6 +5,7 @@ pub mod convert;
 pub mod cookie;
 pub mod driver;
 pub mod geometry;
+pub mod header;
 pub mod instrumentation;
 pub mod js_action;
 pub mod match_pattern;

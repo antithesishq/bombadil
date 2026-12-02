@@ -1,5 +1,5 @@
 use crate::cookie::BrowserCookie;
-use std::collections::HashMap;
+use crate::header::HeaderValue;
 use std::path::PathBuf;
 use std::str::FromStr;
 
@@ -20,7 +20,7 @@ pub struct BrowserOptions {
     pub instrumentation: crate::instrumentation::InstrumentationConfig,
     pub downloads_directory: PathBuf,
     pub grant_permissions: Vec<String>,
-    pub extra_headers: HashMap<String, String>,
+    pub extra_headers: Vec<(String, HeaderValue)>,
     pub cookies: Vec<BrowserCookie>,
     pub virtual_time_policy: Option<VirtualTimePolicy>,
 }
