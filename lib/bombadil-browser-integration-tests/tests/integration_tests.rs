@@ -42,7 +42,7 @@ use bombadil_browser::{
     cookie::BrowserCookie,
     driver::{BrowserSession, DebuggerOptions},
     header::HeaderValue,
-    instrumentation::BlockRegistry,
+    instrumentation::{BlockRegistry, InstrumentationConfig},
     match_pattern::MatchPattern,
     runner,
     strategy::{ExitReason, TestResult, TestStrategy},
@@ -112,6 +112,7 @@ struct BrowserIntegrationTest<'a> {
     allow_urls: Option<Vec<bombadil_browser::match_pattern::MatchPattern>>,
     file_origin: bool,
     blocks_hit_expected: bool,
+    instrumentation: InstrumentationConfig,
     requires_full_browser: bool,
 }
 
@@ -134,6 +135,7 @@ impl<'a> BrowserIntegrationTest<'a> {
             allow_urls: None,
             file_origin: false,
             blocks_hit_expected: false,
+            instrumentation: InstrumentationConfig::default(),
             requires_full_browser: false,
         }
     }
@@ -152,6 +154,11 @@ impl<'a> BrowserIntegrationTest<'a> {
     /// Fail unless some state after an action records a block as run.
     fn expect_blocks_hit(mut self) -> Self {
         self.blocks_hit_expected = true;
+        self
+    }
+
+    fn instrumentation(mut self, config: InstrumentationConfig) -> Self {
+        self.instrumentation = config;
         self
     }
 
@@ -241,6 +248,7 @@ impl<'a> BrowserIntegrationTest<'a> {
             allow_urls,
             file_origin,
             blocks_hit_expected,
+            instrumentation,
             requires_full_browser,
         } = self;
         setup();
@@ -417,7 +425,7 @@ impl<'a> BrowserIntegrationTest<'a> {
                 height: 600,
                 device_scale_factor: 1.0,
             },
-            instrumentation: Default::default(),
+            instrumentation,
             downloads_directory: downloads_directory.path().to_path_buf(),
             grant_permissions,
             extra_headers,
@@ -1087,6 +1095,40 @@ const outputText = extract((state) => {
 
 export const moduleLoaded = now(() => {
   return outputText.current === "External ES module loaded successfully";
+});
+"##,
+        )
+        .run();
+}
+
+#[test]
+fn test_no_interception_without_instrumentation() {
+    BrowserIntegrationTest::new("module-script-external")
+        .instrumentation(InstrumentationConfig::none())
+        .time_limit(Duration::from_secs(5))
+        .specification(
+            r##"
+import { now } from "@antithesishq/bombadil";
+import { extract } from "@antithesishq/bombadil/browser";
+export { clicks } from "@antithesishq/bombadil/browser/defaults/actions";
+
+// Chromium reports an empty protocol for responses we fulfilled through
+// interception, so a non-empty one means the response came from the network.
+const protocols = extract((state) =>
+  state.window.performance
+    .getEntries()
+    .filter(
+      (entry) =>
+        entry.entryType === "navigation" || entry.name.endsWith("/script.js"),
+    )
+    .map((entry) => entry.nextHopProtocol),
+);
+
+export const servedByNetwork = now(() => {
+  return (
+    protocols.current.length === 2 &&
+    protocols.current.every((protocol) => protocol !== "")
+  );
 });
 "##,
         )
