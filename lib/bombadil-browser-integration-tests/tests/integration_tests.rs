@@ -1797,3 +1797,28 @@ export const targetsAreClicked = eventually(
         )
         .run();
 }
+
+#[test]
+fn test_generated_ids() {
+    BrowserIntegrationTest::new("generated-ids")
+        .time_limit(Duration::from_secs(5))
+        .specification(
+            r#"
+import { always } from "@antithesishq/bombadil";
+import { actions, extract, getFingerprint } from "@antithesishq/bombadil/browser";
+
+const ids = extract((state) =>
+  Array.from(state.document.querySelectorAll("div")).map(
+    (element) => getFingerprint(element).id,
+  ),
+);
+
+export const reload = actions(() => ["Reload"]);
+
+export const onlyGeneratedIdsAreDropped = always(
+  () => JSON.stringify(ids.current) === '[null,null,"cell_r_2_c_3"]',
+);
+"#,
+        )
+        .run();
+}
