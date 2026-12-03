@@ -1,3 +1,4 @@
+mod bidi;
 mod browser;
 mod browser_trace;
 mod duration;
@@ -27,6 +28,11 @@ enum Command {
         #[command(subcommand)]
         command: browser::BrowserCommand,
     },
+    /// (EXPERIMENTAL) Property-based testing for web UIs over WebDriver BiDi
+    Bidi {
+        #[command(subcommand)]
+        command: bidi::Command,
+    },
     /// (EXPERIMENTAL) Property-based testing for terminal UIs
     #[cfg(feature = "terminal")]
     Terminal {
@@ -40,6 +46,7 @@ enum Command {
 pub fn run(cli: Cli) -> Result<()> {
     match cli.command {
         Command::Browser { command } => browser::run(command),
+        Command::Bidi { command } => bidi::run(command),
         #[cfg(feature = "terminal")]
         Command::Terminal { command } => {
             terminal::run(command);

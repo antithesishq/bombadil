@@ -16,6 +16,7 @@ antithesis_sdk.workspace = true
 anyhow.workspace = true
 axum.workspace = true
 bombadil = { path = "../bombadil" }
+bombadil-bidi = { path = "../bombadil-bidi" }
 bombadil-browser = { path = "../bombadil-browser" }
 bombadil-ltl = { path = "../bombadil-ltl" }
 bombadil-browser-keys = { path = "../bombadil-browser-keys" }
