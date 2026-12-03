@@ -511,6 +511,7 @@ dependencies = [
 name = "bombadil-bidi"
 version = "0.8.0"
 dependencies = [
+ "antithesis-fuzzer",
  "anyhow",
  "base64 0.22.1",
  "bidi",
@@ -519,11 +520,13 @@ dependencies = [
  "bombadil-browser-keys",
  "bombadil-schema",
  "bombadil-trace",
+ "cdp_protocol",
  "const_format",
  "crossbeam-channel",
  "hegeltest",
  "libc",
  "log",
+ "oxc",
  "rand 0.10.2",
  "reqwest",
  "serde",

@@ -28,10 +28,17 @@ const INSERT_TEXT_FUNCTION: &str = r#"(text) => {
         + parseFloat(style.borderTopWidth) + parseFloat(style.paddingTop);
     const bottom = box.bottom
         - parseFloat(style.borderBottomWidth) - parseFloat(style.paddingBottom);
-    if (top < 0) {
-        window.scrollBy(0, top);
-    } else if (bottom > window.innerHeight) {
-        window.scrollBy(0, bottom - window.innerHeight);
+    // The caret is as tall as the font and centered in the field.
+    const canvas = document.createElement("canvas").getContext("2d");
+    canvas.font = style.font;
+    const metrics = canvas.measureText("");
+    const caret =
+        metrics.fontBoundingBoxAscent + metrics.fontBoundingBoxDescent;
+    const inset = Math.max(0, (bottom - top - caret) / 2);
+    if (top + inset < 0) {
+        window.scrollBy(0, Math.floor(top + inset));
+    } else if (bottom - inset > window.innerHeight) {
+        window.scrollBy(0, Math.floor(bottom - inset - window.innerHeight));
     }
 }"#;
 
