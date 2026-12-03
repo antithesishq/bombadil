@@ -1343,6 +1343,85 @@ mod tests {
     }
 
     #[test]
+    fn test_charset_range_is_checked_when_loaded() {
+        use crate::specification::{
+            generators::StringGenerator, js::JsStringGenerator,
+        };
+
+        let load = |from: &str, to: &str| {
+            let mut specification_file =
+                NamedTempFile::with_suffix(".ts").unwrap();
+            write!(
+                specification_file,
+                r#"
+                import {{ actions }} from "@antithesishq/bombadil";
+                import {{ CharSet }} from "@antithesishq/bombadil/actions";
+                const set = CharSet.fromRange({from}, {to});
+                export const types = actions(() => [{{ TypeText: {{ CharSet: set }} }}]);
+                "#
+            )
+            .unwrap();
+            let bundle_code = crate::specification::bundler::bundle(
+                ".",
+                &specification_file.path().display().to_string(),
+            )
+            .unwrap();
+            let mut verifier = match Verifier::new(&bundle_code) {
+                Ok(verifier) => verifier,
+                Err(error) => {
+                    let error = error.to_string();
+                    let message = error.split(" (unknown at").next().unwrap();
+                    return Some(message.to_string());
+                }
+            };
+            // A range that loads must also convert when generated.
+            let result: StepResult<json::Value> =
+                verifier.step(&[], time_from_millis(0)).unwrap();
+            let text = result.actions.values()[0]["TypeText"].clone();
+            let generator: JsStringGenerator = json::from_value(text).unwrap();
+            let converted: anyhow::Result<StringGenerator> =
+                generator.try_into();
+            converted.err().map(|error| error.to_string())
+        };
+        insta::assert_debug_snapshot!(
+            [
+                load("0xd7ff", "0xe000"),
+                load("0xd800", "0xdfff"),
+                load("0", "0x110000"),
+                load("5", "4"),
+                load("0", "-1"),
+                load("0.5", "4"),
+                load("-0", "-0"),
+                load("Symbol()", "4"),
+            ],
+            @r#"
+        [
+            None,
+            Some(
+                "RangeError: charset range 0xd800 to 0xdfff has only surrogates (0xd800 to 0xdfff), which are not characters",
+            ),
+            Some(
+                "RangeError: charset range 0x0 to 0x110000 ends above the last code point, 0x10ffff",
+            ),
+            Some(
+                "RangeError: charset range 0x5 to 0x4 is empty",
+            ),
+            Some(
+                "RangeError: charset range 0 to -1 must be of non-negative integers",
+            ),
+            Some(
+                "RangeError: charset range 0.5 to 4 must be of non-negative integers",
+            ),
+            None,
+            Some(
+                "RangeError: charset range Symbol() to 4 must be of non-negative integers",
+            ),
+        ]
+        "#
+        );
+    }
+
+    #[test]
     fn test_is_action() {
         let mut verifier = verifier(
             r#"
