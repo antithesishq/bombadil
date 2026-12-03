@@ -1,7 +1,7 @@
 use crate::instrumentation::js::{
     EDGES_CURRENT, EDGES_PREVIOUS, HITS, HITS_CACHE, NAMESPACE,
 };
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, anyhow};
 use bombadil::driver::RunState;
 use bombadil_schema::Time;
 use cdp_protocol::cdp::browser_protocol::target::SessionId;
@@ -17,7 +17,7 @@ use cdp_protocol::cdp::{
 use const_format::formatcp;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json as json;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 use std::time::SystemTime;
 use url::Url;
 
@@ -41,7 +41,7 @@ impl std::fmt::Display for Generation {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 pub struct BrowserState {
     connection: cdp::Connection,
     session_id: SessionId,
@@ -56,7 +56,7 @@ pub struct BrowserState {
     pub navigation_history: NavigationHistory,
     pub exceptions: Vec<Exception>,
     pub coverage: Coverage,
-    pub screenshot: Screenshot,
+    pub screenshot: Arc<PendingScreenshot>,
     pub resources: Resources,
 }
 
@@ -307,6 +307,35 @@ impl std::fmt::Debug for Screenshot {
     }
 }
 
+type ScreenshotCapture = Box<dyn FnOnce() -> Result<Screenshot> + Send>;
+
+#[derive(Debug)]
+pub enum PendingScreenshot {
+    Ready(Screenshot),
+    Capturing(LazyLock<Result<Screenshot>, ScreenshotCapture>),
+}
+
+impl PendingScreenshot {
+    pub fn capturing(
+        capture: impl FnOnce() -> Result<Screenshot> + Send + 'static,
+    ) -> Self {
+        PendingScreenshot::Capturing(LazyLock::new(Box::new(capture)))
+    }
+
+    pub fn get(&self) -> Result<&Screenshot> {
+        match self {
+            PendingScreenshot::Ready(screenshot) => Ok(screenshot),
+            PendingScreenshot::Capturing(capture) => LazyLock::force(capture)
+                .as_ref()
+                .map_err(|error| anyhow!("capturing screenshot: {error:#}")),
+        }
+    }
+
+    pub fn wait(&self) -> Result<()> {
+        self.get().map(|_| ())
+    }
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct Resources {
     pub js_heap_used: u64,
@@ -372,7 +401,7 @@ impl BrowserState {
         call_frame_id: &CallFrameId,
         console_entries: ConsoleEntries,
         exceptions: Vec<Exception>,
-        screenshot: Screenshot,
+        screenshot: Arc<PendingScreenshot>,
         generation: Generation,
     ) -> Result<Self> {
         log::trace!("BrowserState::current: requesting CDP state");

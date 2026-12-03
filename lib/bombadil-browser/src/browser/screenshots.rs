@@ -11,7 +11,7 @@ use cdp_protocol::cdp::browser_protocol::target::SessionId;
 use cdp_protocol::cdp::browser_protocol::{headless_experimental, page};
 use crossbeam_channel as mpmc;
 
-use crate::browser::state::{Screenshot, ScreenshotFormat};
+use crate::browser::state::{PendingScreenshot, Screenshot, ScreenshotFormat};
 
 pub const SCREENSHOT_QUALITY: u8 = 50;
 pub const SCREENSHOT_FORMAT: ScreenshotFormat = ScreenshotFormat::Jpeg;
@@ -83,6 +83,8 @@ impl std::fmt::Debug for FrameControl {
             .finish_non_exhaustive()
     }
 }
+
+const SCREENSHOT_CAPTURE_RETRIES: usize = 3;
 
 impl FrameControl {
     pub fn new(connection: cdp::Connection, session_id: SessionId) -> Self {
@@ -206,6 +208,40 @@ impl FrameControl {
         )?;
         log::debug!("begin frame: has_damage={}", result.has_damage);
         Ok(result.screenshot_data)
+    }
+
+    /// Capture a frame and decode it, blocking until done.
+    pub fn screenshot(&self) -> Result<Screenshot> {
+        let data = self
+            .paused(|| self.capture())?
+            .ok_or(anyhow!("begin frame produced no screenshot"))?;
+        let data = base64::prelude::BASE64_STANDARD
+            .decode(&data)
+            .map_err(|e| anyhow!("begin frame base64 decode failed: {e}"))?;
+        Ok(Screenshot {
+            format: SCREENSHOT_FORMAT,
+            data: data.into(),
+        })
+    }
+
+    /// Like `screenshot`, but starts the capture on another thread and
+    /// returns at once. The result is awaited, and a failed capture retried,
+    /// by whoever first reads the returned screenshot.
+    pub fn screenshot_spawn(&self) -> PendingScreenshot {
+        let worker_frame_control = self.clone();
+        let worker = thread::spawn(move || worker_frame_control.screenshot());
+        let frame_control = self.clone();
+        PendingScreenshot::capturing(move || {
+            let mut result = worker.join().unwrap_or_else(|_| {
+                Err(anyhow!("screenshot capture worker panicked"))
+            });
+            for _ in 0..SCREENSHOT_CAPTURE_RETRIES {
+                let Err(error) = &result else { break };
+                log::warn!("screenshot capture failed, retrying: {error:#}");
+                result = frame_control.screenshot();
+            }
+            result
+        })
     }
 }
 

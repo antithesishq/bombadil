@@ -64,6 +64,7 @@ impl TraceWriter<BrowserSession> for FileTraceWriter {
         actions_available: &Leaves<'_, BrowserActionTemplate>,
         action_previous: Option<&Picked<BrowserAction>>,
     ) -> Result<()> {
+        let screenshot = state.screenshot.get()?;
         let last_action = action_previous.map(|picked| &picked.action);
         let model = StepModel::new(
             actions_available,
@@ -73,7 +74,7 @@ impl TraceWriter<BrowserSession> for FileTraceWriter {
             timestamp: state.timestamp,
             url: Cow::Borrowed(&state.url),
             action: last_action.map(Cow::Borrowed),
-            screenshot: state.screenshot.format.extension(),
+            screenshot: screenshot.format.extension(),
             snapshots: Cow::Borrowed(snapshots),
             violations: Cow::Borrowed(violations),
             resources: Cow::Borrowed(&state.resources),
@@ -83,7 +84,7 @@ impl TraceWriter<BrowserSession> for FileTraceWriter {
         };
         // The screenshot is shared with the state, not copied.
         self.trace
-            .write_state(entry.to_schema(), Some(state.screenshot.data.clone()))
+            .write_state(entry.to_schema(), Some(screenshot.data.clone()))
     }
 
     fn write_error(
