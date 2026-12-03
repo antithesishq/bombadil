@@ -7,6 +7,8 @@ use bombadil_browser::browser::state::{NavigationEntry, NavigationHistory};
 use serde::Deserialize;
 use url::Url;
 
+const BLANK: &str = "about:blank";
+
 /// Browsers keep at most this many entries, dropping the oldest.
 const LENGTH_MAX: usize = 50;
 
@@ -40,7 +42,7 @@ struct Entry {
     key: Option<String>,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct HistoryModel {
     entries: Vec<Entry>,
     index: usize,
@@ -108,6 +110,19 @@ impl HistoryModel {
             }
             self.index = position;
         } else if self.entries.is_empty() {
+            // The tab can have entries from before we looked, like the blank
+            // page it opened with.
+            let after =
+                page.index.map_or(0, |index| page.entries.len() - 1 - index);
+            self.index = page.length.saturating_sub(after + 1);
+            self.entries.resize(
+                self.index,
+                Entry {
+                    url: BLANK.to_string(),
+                    title: String::new(),
+                    key: None,
+                },
+            );
             self.entries.push(current.clone());
         } else if delta != 0 {
             let last = self.entries.len() as i64 - 1;
@@ -191,8 +206,7 @@ impl HistoryModel {
                     },
                 ))
             });
-        let is_real =
-            |entry: &NavigationEntry| entry.url.as_str() != "about:blank";
+        let is_real = |entry: &NavigationEntry| entry.url.as_str() != BLANK;
         let mut back = Vec::new();
         let mut current = None;
         let mut forward = Vec::new();
@@ -239,7 +253,7 @@ mod tests {
 
     impl Browser {
         fn origin(url: &str) -> &str {
-            &url[..url.rfind('/').unwrap()]
+            url.rfind('/').map_or(url, |end| &url[..end])
         }
 
         fn key(&mut self) -> String {
@@ -287,7 +301,11 @@ mod tests {
 
         fn urls(&self) -> (Vec<&str>, &str, Vec<&str>) {
             fn urls(entries: &[(String, String)]) -> Vec<&str> {
-                entries.iter().map(|(url, _)| url.as_str()).collect()
+                entries
+                    .iter()
+                    .map(|(url, _)| url.as_str())
+                    .filter(|url| *url != BLANK)
+                    .collect()
             }
             (
                 urls(&self.entries[..self.index]),
@@ -310,6 +328,10 @@ mod tests {
     fn follows_the_browser_history(tc: TestCase) {
         let mut browser = Browser::default();
         let mut model = HistoryModel::default();
+        // The tab opens with blank pages that the model never sees.
+        for _ in 0..tc.draw(integers::<u8>().max_value(2)) {
+            browser.push(BLANK.to_string());
+        }
         browser.push(tc.draw(urls()));
         model.update(&browser.page());
 
