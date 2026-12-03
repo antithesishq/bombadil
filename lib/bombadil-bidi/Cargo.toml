@@ -1,0 +1,34 @@
+[package]
+name = "bombadil-bidi"
+version.workspace = true
+edition.workspace = true
+
+[lib]
+name = "bombadil_bidi"
+path = "src/lib.rs"
+
+[dependencies]
+anyhow = { workspace = true, features = ["backtrace"] }
+base64.workspace = true
+bidi = { path = "../bidi" }
+bombadil = { path = "../bombadil" }
+bombadil-browser = { path = "../bombadil-browser" }
+bombadil-browser-keys = { path = "../bombadil-browser-keys" }
+bombadil-schema = { path = "../bombadil-schema" }
+bombadil-trace = { path = "../bombadil-trace" }
+const_format.workspace = true
+crossbeam-channel.workspace = true
+log.workspace = true
+rand.workspace = true
+reqwest.workspace = true
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+stdx = { path = "../stdx" }
+tempfile.workspace = true
+url = { workspace = true, features = ["serde"] }
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
+[dev-dependencies]
+hegeltest.workspace = true

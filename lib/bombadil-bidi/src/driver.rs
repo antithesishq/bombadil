@@ -1,0 +1,114 @@
+use std::sync::Arc;
+use std::time::{Duration, SystemTime};
+
+use anyhow::{Result, anyhow};
+use bombadil::driver::{DriverEvent, InterfaceDriver, InterfaceSession, RunId};
+use bombadil::specification::domain::Snapshot;
+use bombadil::specification::verifier::Verifier;
+use bombadil_browser::browser::actions::{
+    BrowserAction, BrowserActionTemplate,
+};
+use bombadil_schema::Time;
+use url::Url;
+
+use crate::browser::{Browser, BrowserEvent, NAVIGATION_TIMEOUT};
+use crate::launch::{ConnectOptions, Launched};
+use crate::options::BidiOptions;
+use crate::state::BidiState;
+
+pub struct BidiDriver {
+    pub origin: Url,
+    pub options: BidiOptions,
+    pub connect_options: ConnectOptions,
+    pub specification_bundle: Arc<str>,
+}
+
+impl InterfaceDriver for BidiDriver {
+    type Session = BidiSession;
+
+    fn new_session(&self, _: RunId) -> Result<(Self::Session, Verifier)> {
+        let verifier = Verifier::new(&self.specification_bundle)?;
+        let launched = Launched::new(&self.connect_options)?;
+        let mut browser = Browser::new(
+            &self.origin,
+            &self.options,
+            launched.connection.clone(),
+            self.specification_bundle.clone(),
+        )?;
+        browser.initiate()?;
+        Ok((
+            BidiSession {
+                browser,
+                _launched: launched,
+            },
+            verifier,
+        ))
+    }
+}
+
+pub struct BidiSession {
+    browser: Browser,
+    // Dropping this ends the session and kills a browser we launched.
+    _launched: Launched,
+}
+
+impl InterfaceSession for BidiSession {
+    type Action = BrowserAction;
+    type ActionTemplate = BrowserActionTemplate;
+    type State = BidiState;
+
+    const STALL_TIMEOUT: Duration = NAVIGATION_TIMEOUT.saturating_mul(2);
+
+    fn terminate(&mut self) -> Result<()> {
+        self.browser.terminate()
+    }
+
+    fn next_event(
+        &mut self,
+        timeout: Duration,
+    ) -> Option<DriverEvent<BidiState>> {
+        match self.browser.next_event(timeout) {
+            Ok(BrowserEvent::StateChanged(state)) => {
+                Some(DriverEvent::StateChanged(Arc::from(state)))
+            }
+            Ok(BrowserEvent::Error(error)) => Some(DriverEvent::Error(error)),
+            Err(crossbeam_channel::RecvTimeoutError::Timeout) => {
+                Some(DriverEvent::Timeout)
+            }
+            Err(crossbeam_channel::RecvTimeoutError::Disconnected) => None,
+        }
+    }
+
+    fn apply(
+        &mut self,
+        action: BrowserAction,
+        state: Arc<BidiState>,
+    ) -> Result<()> {
+        self.browser.apply(action, state.generation)
+    }
+
+    fn extract_snapshots(
+        &mut self,
+        state: Arc<BidiState>,
+        _last_action: Option<&BrowserAction>,
+    ) -> Result<Vec<Snapshot>> {
+        let partial = state
+            .snapshots
+            .as_ref()
+            .map_err(|error| anyhow!("failed to run extractors: {error}"))?;
+        let time = Time::from_system_time(state.timestamp);
+        Ok(partial
+            .iter()
+            .map(|partial| Snapshot {
+                index: partial.index,
+                name: partial.name.clone(),
+                value: partial.value.clone(),
+                time,
+            })
+            .collect())
+    }
+
+    fn state_timestamp(state: &BidiState) -> SystemTime {
+        state.timestamp
+    }
+}

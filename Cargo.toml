@@ -3,6 +3,7 @@ members = [
   "lib/antithesis-fuzzer",
   "lib/bidi",
   "lib/bombadil",
+  "lib/bombadil-bidi",
   "lib/bombadil-browser",
   "lib/bombadil-browser-integration-tests",
   "lib/bombadil-browser-keys",
