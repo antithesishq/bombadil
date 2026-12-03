@@ -30,7 +30,7 @@ pub fn next_state<F: FnOnce(Result<QuiescedState>) + Send + 'static>(
     on_quiesced: F,
 ) -> Result<()> {
     if let Some(frame_control) = frame_control {
-        return next_state_begin_frame(frame_control, on_quiesced);
+        return next_state_frame_control(frame_control, on_quiesced);
     }
 
     let start = SystemTime::now();
@@ -122,7 +122,9 @@ fn settle(frame_control: &FrameControl) -> Result<()> {
     Ok(())
 }
 
-fn next_state_begin_frame<F: FnOnce(Result<QuiescedState>) + Send + 'static>(
+fn next_state_frame_control<
+    F: FnOnce(Result<QuiescedState>) + Send + 'static,
+>(
     frame_control: FrameControl,
     on_quiesced: F,
 ) -> Result<()> {

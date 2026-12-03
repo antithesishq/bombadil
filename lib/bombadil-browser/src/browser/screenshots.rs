@@ -84,6 +84,8 @@ impl std::fmt::Debug for FrameControl {
     }
 }
 
+const SCREENSHOT_CAPTURE_RETRIES: usize = 3;
+
 impl FrameControl {
     pub fn new(connection: cdp::Connection, session_id: SessionId) -> Self {
         FrameControl {
@@ -207,6 +209,40 @@ impl FrameControl {
         log::debug!("begin frame: has_damage={}", result.has_damage);
         Ok(result.screenshot_data)
     }
+
+    /// Capture a frame and decode it, blocking until done.
+    pub fn screenshot(&self) -> Result<Screenshot> {
+        let data = self
+            .paused(|| self.capture())?
+            .ok_or(anyhow!("begin frame produced no screenshot"))?;
+        let data = base64::prelude::BASE64_STANDARD
+            .decode(&data)
+            .map_err(|e| anyhow!("begin frame base64 decode failed: {e}"))?;
+        Ok(Screenshot {
+            format: SCREENSHOT_FORMAT,
+            data: data.into(),
+        })
+    }
+
+    /// Like `screenshot`, but starts the capture on another thread and
+    /// returns at once. The result is awaited, and a failed capture retried,
+    /// by whoever first reads the returned screenshot.
+    pub fn screenshot_spawn(&self) -> PendingScreenshot {
+        let worker_frame_control = self.clone();
+        let worker = thread::spawn(move || worker_frame_control.screenshot());
+        let frame_control = self.clone();
+        PendingScreenshot::capturing(move || {
+            let mut result = worker.join().unwrap_or_else(|_| {
+                Err(anyhow!("screenshot capture worker panicked"))
+            });
+            for _ in 0..SCREENSHOT_CAPTURE_RETRIES {
+                let Err(error) = &result else { break };
+                log::warn!("screenshot capture failed, retrying: {error:#}");
+                result = frame_control.screenshot();
+            }
+            result
+        })
+    }
 }
 
 pub fn screencast_start(
@@ -312,40 +348,4 @@ pub fn screencast_frames(
     });
 
     Ok(rx)
-}
-
-pub fn begin_frame_screenshot(
-    frame_control: &FrameControl,
-) -> Result<Screenshot> {
-    let data = frame_control
-        .paused(|| frame_control.capture())?
-        .ok_or(anyhow!("begin frame produced no screenshot"))?;
-    let data = base64::prelude::BASE64_STANDARD
-        .decode(&data)
-        .map_err(|e| anyhow!("begin frame base64 decode failed: {e}"))?;
-    Ok(Screenshot {
-        format: SCREENSHOT_FORMAT,
-        data: data.into(),
-    })
-}
-
-const SCREENSHOT_CAPTURE_RETRIES: usize = 3;
-
-pub fn start_begin_frame_capture(
-    frame_control: FrameControl,
-) -> PendingScreenshot {
-    let worker_frame_control = frame_control.clone();
-    let worker =
-        thread::spawn(move || begin_frame_screenshot(&worker_frame_control));
-    PendingScreenshot::capturing(move || {
-        let mut result = worker.join().unwrap_or_else(|_| {
-            Err(anyhow!("screenshot capture worker panicked"))
-        });
-        for _ in 0..SCREENSHOT_CAPTURE_RETRIES {
-            let Err(error) = &result else { break };
-            log::warn!("screenshot capture failed, retrying: {error:#}");
-            result = begin_frame_screenshot(&frame_control);
-        }
-        result
-    })
 }

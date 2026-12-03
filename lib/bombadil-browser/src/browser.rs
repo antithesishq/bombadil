@@ -1056,7 +1056,7 @@ fn process_event(
             let screenshot = Arc::new(match (screenshot, &context.frame_control) {
                 (Some(screenshot), _) => screenshot,
                 (None, Some(frame_control)) => {
-                    screenshots::start_begin_frame_capture(frame_control.clone())
+                    frame_control.screenshot_spawn()
                 }
                 (None, None) => {
                     bail!("no screenshot available for state capture")
