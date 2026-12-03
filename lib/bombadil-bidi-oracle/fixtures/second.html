@@ -1,0 +1,20 @@
+<!doctype html>
+<html>
+  <head>
+    <title>Oracle, second page</title>
+    <style>
+      body { font: 16px sans-serif; margin: 16px; }
+      button, a { display: block; margin: 8px 0; padding: 8px; }
+    </style>
+  </head>
+  <body>
+    <button id="toggle">off</button>
+    <a id="first" href="index.html">First page</a>
+    <script>
+      const toggle = document.getElementById("toggle");
+      toggle.addEventListener("click", () => {
+        toggle.textContent = toggle.textContent === "off" ? "on" : "off";
+      });
+    </script>
+  </body>
+</html>
