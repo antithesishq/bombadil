@@ -1,4 +1,5 @@
 mod action_templates;
+mod bidi;
 mod browser;
 mod browser_trace;
 mod duration;
@@ -33,6 +34,11 @@ enum Command {
         #[command(subcommand)]
         command: browser::BrowserCommand,
     },
+    /// (EXPERIMENTAL) Property-based testing for web UIs over WebDriver BiDi
+    Bidi {
+        #[command(subcommand)]
+        command: bidi::Command,
+    },
     /// (EXPERIMENTAL) Property-based testing for apps with external drivers,
     /// such as SwiftUI, Jetpack Compose or Flutter apps
     #[cfg(feature = "external")]
@@ -58,6 +64,7 @@ enum Command {
 pub fn run(cli: Cli) -> Result<()> {
     match cli.command {
         Command::Browser { command } => browser::run(command),
+        Command::Bidi { command } => bidi::run(command),
         #[cfg(feature = "external")]
         Command::External { command } => external::run(command),
         #[cfg(feature = "terminal")]
