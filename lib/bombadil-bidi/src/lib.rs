@@ -4,6 +4,7 @@ pub mod actions;
 pub mod browser;
 pub mod driver;
 pub mod history;
+pub mod instrumentation;
 pub mod launch;
 pub mod options;
 pub mod runner;

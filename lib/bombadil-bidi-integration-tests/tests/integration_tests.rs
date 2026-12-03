@@ -14,7 +14,7 @@ use bombadil_schema::{Time, markup};
 use futures_util::stream::{self, Stream};
 use rand::SeedableRng;
 use std::{
-    collections::HashMap,
+    collections::{BTreeSet, HashMap},
     convert::Infallible,
     sync::{Arc, Mutex, atomic::AtomicBool},
 };
@@ -48,6 +48,7 @@ use bombadil_browser::{
     convert::ToSchema,
     cookie::BrowserCookie,
     header::HeaderValue,
+    instrumentation::{BlockRegistry, InstrumentationConfig},
     match_pattern::MatchPattern,
 };
 
@@ -122,6 +123,8 @@ struct BidiIntegrationTest<'a> {
     cookies: Vec<BrowserCookie>,
     allow_urls: Option<Vec<MatchPattern>>,
     file_origin: bool,
+    blocks_hit_expected: bool,
+    instrumentation: InstrumentationConfig,
 }
 
 impl<'a> BidiIntegrationTest<'a> {
@@ -138,6 +141,8 @@ impl<'a> BidiIntegrationTest<'a> {
             cookies: vec![],
             allow_urls: None,
             file_origin: false,
+            blocks_hit_expected: false,
+            instrumentation: InstrumentationConfig::default(),
         }
     }
 
@@ -149,6 +154,17 @@ impl<'a> BidiIntegrationTest<'a> {
 
     fn expect_error(mut self, substring: &'static str) -> Self {
         self.expect = Expect::Error { substring };
+        self
+    }
+
+    /// Fail unless some state after an action records a block as run.
+    fn expect_blocks_hit(mut self) -> Self {
+        self.blocks_hit_expected = true;
+        self
+    }
+
+    fn instrumentation(mut self, config: InstrumentationConfig) -> Self {
+        self.instrumentation = config;
         self
     }
 
@@ -228,6 +244,8 @@ impl<'a> BidiIntegrationTest<'a> {
             cookies,
             allow_urls,
             file_origin,
+            blocks_hit_expected,
+            instrumentation,
         } = self;
         setup();
         let _guard = acquire();
@@ -404,6 +422,7 @@ impl<'a> BidiIntegrationTest<'a> {
             grant_permissions,
             extra_headers,
             cookies,
+            instrumentation,
         };
         let kind = browser_kind();
         let connect_options = ConnectOptions::Managed(LaunchOptions {
@@ -439,19 +458,20 @@ impl<'a> BidiIntegrationTest<'a> {
         struct ViolationsCollectingTraceWriter {
             violations: CollectedViolations,
             state_times: Arc<Mutex<Vec<SystemTime>>>,
+            blocks_hit: Arc<Mutex<BTreeSet<u32>>>,
         }
 
         impl TraceWriter<BidiSession> for ViolationsCollectingTraceWriter {
             fn write(
                 &mut self,
-                _state: &BidiState,
+                state: &BidiState,
                 _snapshots: &[bombadil::specification::domain::Snapshot],
                 violations: &[bombadil::runner::PropertyViolation],
                 _actions_available: &bombadil::tree::Leaves<
                     '_,
                     BrowserActionTemplate,
                 >,
-                _action_previous: Option<
+                action_previous: Option<
                     &bombadil::model::Picked<BrowserAction>,
                 >,
             ) -> anyhow::Result<()> {
@@ -463,6 +483,12 @@ impl<'a> BidiIntegrationTest<'a> {
                     .lock()
                     .expect("failed to acquire lock for collected violations")
                     .extend_from_slice(violations);
+                if action_previous.is_some() {
+                    self.blocks_hit
+                        .lock()
+                        .expect("failed to acquire lock for blocks hit")
+                        .extend(&state.coverage.branches);
+                }
                 Ok(())
             }
         }
@@ -504,8 +530,10 @@ impl<'a> BidiIntegrationTest<'a> {
         });
         log::info!("starting runner with infrastructure safety timeout");
         let (result_tx, result_rx) = crossbeam_channel::bounded(1);
+        let blocks = BlockRegistry::default();
         {
             let trace_writer = trace_writer.clone();
+            let blocks = blocks.clone();
             thread::spawn(move || {
                 let run_result = runner::launch(
                     RunId::default(),
@@ -513,6 +541,7 @@ impl<'a> BidiIntegrationTest<'a> {
                     specification,
                     options,
                     connect_options,
+                    blocks,
                     trace_writer,
                     Arc::new(AtomicBool::new(false)),
                     &mut strategy,
@@ -590,6 +619,23 @@ impl<'a> BidiIntegrationTest<'a> {
             }
         };
 
+        {
+            let blocks_hit = trace_writer.blocks_hit.lock().unwrap();
+            let unregistered: Vec<u32> = blocks_hit
+                .iter()
+                .copied()
+                .filter(|id| !blocks.contains(*id))
+                .collect();
+            assert!(
+                unregistered.is_empty(),
+                "blocks hit but not registered: {unregistered:?}"
+            );
+            assert!(
+                !blocks_hit_expected || !blocks_hit.is_empty(),
+                "no block hit after an action"
+            );
+        }
+
         log::info!("checking outcome");
         match (outcome, expect) {
             (Outcome::Error(error), Expect::Error { substring }) => {
@@ -615,6 +661,7 @@ impl<'a> BidiIntegrationTest<'a> {
 fn test_console_error() {
     BidiIntegrationTest::new("console-error")
         .expect_error("oh no you pressed too much")
+        .expect_blocks_hit()
         .run();
 }
 
@@ -1056,6 +1103,40 @@ const outputText = extract((state) => {
 
 export const moduleLoaded = now(() => {
   return outputText.current === "External ES module loaded successfully";
+});
+"##,
+        )
+        .run();
+}
+
+#[test]
+fn test_no_interception_without_instrumentation() {
+    BidiIntegrationTest::new("module-script-external")
+        .instrumentation(InstrumentationConfig::none())
+        .time_limit(Duration::from_secs(5))
+        .specification(
+            r##"
+import { now } from "@antithesishq/bombadil";
+import { extract } from "@antithesishq/bombadil/browser";
+export { clicks } from "@antithesishq/bombadil/browser/defaults/actions";
+
+// Chromium reports an empty protocol for responses we fulfilled through
+// interception, so a non-empty one means the response came from the network.
+const protocols = extract((state) =>
+  state.window.performance
+    .getEntries()
+    .filter(
+      (entry) =>
+        entry.entryType === "navigation" || entry.name.endsWith("/script.js"),
+    )
+    .map((entry) => entry.nextHopProtocol),
+);
+
+export const servedByNetwork = now(() => {
+  return (
+    protocols.current.length === 2 &&
+    protocols.current.every((protocol) => protocol !== "")
+  );
 });
 "##,
         )

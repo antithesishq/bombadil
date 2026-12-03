@@ -165,6 +165,9 @@ fn launch_chromium(options: &LaunchOptions) -> Result<Launched> {
         "--disable-background-timer-throttling".to_string(),
         "--disable-backgrounding-occluded-windows".to_string(),
         "--disable-renderer-backgrounding".to_string(),
+        // A document we instrumented has no address as far as Chromium knows,
+        // so its requests to a local server would be blocked.
+        "--disable-features=LocalNetworkAccessChecks".to_string(),
     ];
     if options.headless {
         arguments.push("--headless=new".to_string());

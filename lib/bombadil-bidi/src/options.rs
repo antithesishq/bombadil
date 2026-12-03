@@ -2,6 +2,7 @@ use std::path::PathBuf;
 
 use bombadil_browser::cookie::BrowserCookie;
 use bombadil_browser::header::HeaderValue;
+use bombadil_browser::instrumentation::InstrumentationConfig;
 
 #[derive(Debug, Clone)]
 pub struct BidiOptions {
@@ -13,4 +14,5 @@ pub struct BidiOptions {
     pub grant_permissions: Vec<String>,
     pub extra_headers: Vec<(String, HeaderValue)>,
     pub cookies: Vec<BrowserCookie>,
+    pub instrumentation: InstrumentationConfig,
 }

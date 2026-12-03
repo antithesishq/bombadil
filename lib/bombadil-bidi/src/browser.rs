@@ -5,15 +5,16 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow, bail};
 use bidi::protocol::{
-    browser, browsing_context, log as bidi_log, network, permissions, script,
-    session, storage,
+    browser, browsing_context, cdp, log as bidi_log, network, permissions,
+    script, session, storage,
 };
-use bidi::{Connection, Event, EventMessage, remote_value};
+use bidi::{CommandError, Connection, Event, EventMessage, remote_value};
 use bombadil_browser::browser::actions::BrowserAction;
 use bombadil_browser::browser::state::{
     CONSOLE_STACK_FRAMES_MAX, CallFrame, ConsoleEntries, ConsoleEntry,
     ConsoleEntryLevel, Exception, ExceptionRemoteObject,
 };
+use bombadil_browser::instrumentation::{BlockRegistry, InstrumentationConfig};
 use bombadil_schema::Time;
 use crossbeam_channel as mpmc;
 use serde_json as json;
@@ -21,8 +22,9 @@ use url::Url;
 
 use crate::actions;
 use crate::history::HistoryModel;
+use crate::instrumentation::instrument_js_coverage;
 use crate::options::BidiOptions;
-use crate::state::{BidiState, CaptureInput};
+use crate::state::{BidiState, CaptureInput, NotLoaded};
 
 pub const NAVIGATION_TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -39,6 +41,9 @@ pub const DEVICE_PIXEL_RATIO: f64 = 1.0;
 /// What our preload script logs when a promise rejection goes unhandled.
 /// BiDi reports those like any other uncaught error.
 const REJECTION_MARKER: &str = "__bombadil_unhandled_rejection__";
+const QUIESCENCE_MARKER: &str = "__bombadil_quiesced__";
+/// How long the quiescence marker may take to come back as a log entry.
+const QUIESCENCE_MARKER_TIMEOUT: Duration = Duration::from_millis(500);
 
 /// How far apart a rejection's marker and its log entry can be.
 const REJECTION_WINDOW_MICROS: u64 = 100_000;
@@ -153,6 +158,9 @@ struct BrowserContext {
     connection: Connection,
     context: String,
     specification_bundle: Arc<str>,
+    /// Chromium's DevTools session for the page, which has metrics that no
+    /// page can read about itself.
+    cdp_session: Option<String>,
     /// The navigation whose document is being watched for, or zero.
     navigation_watched: Arc<AtomicU64>,
     terminated: Arc<AtomicBool>,
@@ -197,6 +205,7 @@ impl Browser {
         options: &BidiOptions,
         connection: Connection,
         specification_bundle: Arc<str>,
+        blocks: &BlockRegistry,
     ) -> Result<Self> {
         let events = connection
             .events
@@ -296,16 +305,25 @@ impl Browser {
         }
 
         // Downloads go to a directory of ours, so that they don't prompt.
-        connection
-            .send(browser::SetDownloadBehavior {
-                download_behavior: Some(browser::DownloadBehavior::Allowed {
-                    destination_folder: options
-                        .downloads_directory
-                        .to_string_lossy()
-                        .into_owned(),
-                }),
-            })
-            .context("failed to set the download directory")?;
+        let downloads = connection.send(browser::SetDownloadBehavior {
+            download_behavior: Some(browser::DownloadBehavior::Allowed {
+                destination_folder: options
+                    .downloads_directory
+                    .to_string_lossy()
+                    .into_owned(),
+            }),
+        });
+        match downloads {
+            Ok(_) => {}
+            Err(error) if is_unsupported(&error) => {
+                log::warn!("the browser cannot redirect downloads: {error:#}");
+            }
+            Err(error) => {
+                return Err(
+                    error.context("failed to set the download directory")
+                );
+            }
+        }
 
         for permission in &options.grant_permissions {
             connection
@@ -334,6 +352,16 @@ impl Browser {
             contexts: Some(vec![context.clone()]),
         })?;
 
+        if options.instrumentation != InstrumentationConfig::none() {
+            instrument_js_coverage(
+                &connection,
+                &context,
+                options.instrumentation.clone(),
+                blocks.clone(),
+                origin.clone(),
+            )?;
+        }
+
         let (events_tx, events_rx) = mpmc::unbounded();
         let (browser_events_tx, browser_events_rx) = mpmc::bounded(1);
         let terminated = Arc::new(AtomicBool::new(false));
@@ -345,12 +373,21 @@ impl Browser {
             events_tx.clone(),
         );
 
+        let cdp_session = match performance_metrics(&connection, &context) {
+            Ok(session) => session,
+            Err(error) => {
+                log::debug!("no performance metrics: {error:#}");
+                None
+            }
+        };
+
         let browser_context = BrowserContext {
             sender: browser_events_tx,
             events_tx: events_tx.clone(),
             connection: connection.clone(),
             context: context.clone(),
             specification_bundle,
+            cdp_session,
             navigation_watched: Arc::new(AtomicU64::new(0)),
             terminated: terminated.clone(),
         };
@@ -482,6 +519,38 @@ fn console_argument(
     json::Value::String(description)
 }
 
+/// Turn on the browser's performance metrics, when it is a Chromium, and
+/// return the DevTools session to read them from.
+fn performance_metrics(
+    connection: &Connection,
+    context: &str,
+) -> Result<Option<String>> {
+    let Some(session) = connection
+        .send(cdp::GetSession {
+            context: context.to_string(),
+        })?
+        .session
+    else {
+        return Ok(None);
+    };
+    connection.send(cdp::SendCommand {
+        method: "Performance.enable",
+        params: json::json!({}),
+        session: session.clone(),
+    })?;
+    Ok(Some(session))
+}
+
+/// Whether a command failed because the browser does not implement it.
+fn is_unsupported(error: &anyhow::Error) -> bool {
+    error.downcast_ref::<CommandError>().is_some_and(|error| {
+        matches!(
+            error.error.as_str(),
+            "unknown command" | "unsupported operation"
+        )
+    })
+}
+
 fn log_entry(
     entry: bidi_log::Entry,
     exceptions: &mut u32,
@@ -493,13 +562,24 @@ fn log_entry(
         }
         let frames = entry.stack_trace.map(call_frames);
         let first = frames.as_ref().and_then(|frames| frames.first());
+        let text = entry.text.unwrap_or_default();
+        let (thrown, description) =
+            match text.strip_prefix("uncaught exception: ") {
+                Some(description) => (true, description),
+                None => (false, text.as_str()),
+            };
+        // Firefox reports other failures here too, like a font that did not
+        // download. Those come without a stack and don't name an error type.
+        let names_error = description
+            .split_once(':')
+            .is_some_and(|(name, _)| name.ends_with("Error"));
+        if first.is_none() && !thrown && !names_error {
+            log::debug!("not an uncaught exception: {text}");
+            return None;
+        }
         *exceptions += 1;
         // The shape the browser driver gives exceptions, which the default
         // properties rely on.
-        let description = entry.text.unwrap_or_default();
-        let description = description
-            .strip_prefix("uncaught exception: ")
-            .unwrap_or(&description);
         return Some(InnerEvent::ExceptionThrown(Box::new(Exception {
             exception_id: *exceptions,
             timestamp: Some(timestamp),
@@ -523,6 +603,14 @@ fn log_entry(
         .is_some_and(|argument| argument["value"] == REJECTION_MARKER)
     {
         return Some(InnerEvent::RejectionUnhandled(timestamp));
+    }
+    if let [marker, epoch] = entry.args.as_slice()
+        && marker["value"] == QUIESCENCE_MARKER
+    {
+        return epoch["value"]
+            .as_str()
+            .and_then(|epoch| epoch.parse().ok())
+            .map(InnerEvent::Quiesced);
     }
     let level = match entry.level {
         bidi_log::Level::Error => ConsoleEntryLevel::Error,
@@ -670,6 +758,27 @@ fn run_state_machine(
     });
 }
 
+/// A navigation is under way: give it a deadline, and watch for its document.
+/// Before the first capture there is no document to tell the new one from,
+/// and the blank page a tab starts with is complete, so `document_unknown`
+/// says whether the current document is already the one we wait for.
+fn navigating(
+    context: &BrowserContext,
+    state: &mut InnerState,
+    document_unknown: Option<f64>,
+) {
+    let epoch = state.epoch;
+    let events_tx = context.events_tx.clone();
+    thread::spawn(move || {
+        thread::sleep(NAVIGATION_TIMEOUT);
+        let _ = events_tx.send(InnerEvent::NavigationTimedOut(epoch));
+    });
+    state.navigation += 1;
+    if let Some(document) = state.document.or(document_unknown) {
+        watch_document(context, state.navigation, document);
+    }
+}
+
 /// The page became idle, so a state we owe can be captured once it has
 /// rendered.
 fn idle(context: &BrowserContext, state: &mut InnerState) {
@@ -742,16 +851,7 @@ fn process_event(
             log::debug!("navigating to {url}");
             state.navigation_id = id;
             state.history.navigated(url);
-            let epoch = state.epoch;
-            let events_tx = context.events_tx.clone();
-            thread::spawn(move || {
-                thread::sleep(NAVIGATION_TIMEOUT);
-                let _ = events_tx.send(InnerEvent::NavigationTimedOut(epoch));
-            });
-            state.navigation += 1;
-            if let Some(document) = state.document {
-                watch_document(context, state.navigation, document);
-            }
+            navigating(context, state, None);
             state.page = Navigating;
         }
         (page, InnerEvent::NavigationCommitted) => {
@@ -912,7 +1012,7 @@ fn watch_document(context: &BrowserContext, navigation: u64, document: f64) {
             let shown = connection
                 .send(script::Evaluate {
                     expression: "document.readyState === 'complete' \
-                                 ? performance.timeOrigin : 0"
+                                 ? Math.round(performance.timeOrigin * 10) : 0"
                         .to_string(),
                     target: script::Target {
                         context: browsing_context.clone(),
@@ -934,6 +1034,9 @@ fn watch_document(context: &BrowserContext, navigation: u64, document: f64) {
 }
 
 /// Report quiescence once the page has rendered a frame, or failed to in time.
+///
+/// The page reports it through the console, so that every entry logged before
+/// the frame is handled before the capture.
 fn start_quiescence_timer(epoch: u64, context: &BrowserContext) {
     let connection = context.connection.clone();
     let browsing_context = context.context.clone();
@@ -942,9 +1045,12 @@ fn start_quiescence_timer(epoch: u64, context: &BrowserContext) {
         let frame = connection
             .request(
                 script::Evaluate {
-                    expression: "new Promise((resolve) => \
-                                 requestAnimationFrame(() => resolve(0)))"
-                        .to_string(),
+                    expression: format!(
+                        "new Promise((resolve) => \
+                         requestAnimationFrame(() => resolve(0)))\
+                         .then(() => console.debug('{QUIESCENCE_MARKER}', \
+                         '{epoch}'))"
+                    ),
                     target: script::Target {
                         context: browsing_context,
                     },
@@ -955,8 +1061,9 @@ fn start_quiescence_timer(epoch: u64, context: &BrowserContext) {
                 FRAME_TIMEOUT,
             )
             .and_then(|pending| pending.wait());
-        if let Err(error) = frame {
-            log::debug!("no frame before capture: {error:#}");
+        match frame {
+            Ok(_) => thread::sleep(QUIESCENCE_MARKER_TIMEOUT),
+            Err(error) => log::debug!("no frame before capture: {error:#}"),
         }
         let _ = events_tx.send(InnerEvent::Quiesced(epoch));
     });
@@ -973,6 +1080,7 @@ fn capture(context: &BrowserContext, state: &mut InnerState) -> Result<()> {
             exceptions: state.exceptions.clone(),
             last_action: &state.last_action,
             specification_bundle: &context.specification_bundle,
+            cdp_session: context.cdp_session.as_deref(),
             history: &mut state.history,
         },
     );
@@ -990,6 +1098,12 @@ fn capture(context: &BrowserContext, state: &mut InnerState) -> Result<()> {
         }
         Err(error) if context.terminated.load(Ordering::SeqCst) => {
             log::debug!("state capture failed while terminating: {error:#}");
+        }
+        // Wait for the document like for any navigation.
+        Err(error) if error.is::<NotLoaded>() => {
+            log::debug!("not capturing: {error}");
+            navigating(context, state, Some(0.0));
+            state.page = Page::Loading;
         }
         // The page can navigate away mid-capture.
         Err(error) if state.capture_failures < CAPTURE_FAILURES_MAX => {

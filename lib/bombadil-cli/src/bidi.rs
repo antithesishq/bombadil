@@ -1,10 +1,12 @@
+use std::fs::File;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread;
 use std::time::{Duration, SystemTime};
 
 use antithesis_sdk::random::AntithesisRng;
-use anyhow::{Result, anyhow, bail};
+use anyhow::{Context, Result, anyhow, bail};
 use bombadil::driver::RunId;
 use bombadil::specification::verifier::Specification;
 use bombadil::styled;
@@ -16,6 +18,9 @@ use bombadil_browser::chromium::locate::{self, ChromeVariant};
 use bombadil_browser::convert::ToInternal;
 use bombadil_browser::cookie::BrowserCookie;
 use bombadil_browser::header::HeaderValue;
+use bombadil_browser::instrumentation::{
+    self, BlockRegistry, InstrumentationConfig,
+};
 use bombadil_browser::match_pattern::MatchPattern;
 use clap::Args;
 use stdx::secret::{REDACTED, Secret};
@@ -116,6 +121,20 @@ pub struct RunOptions {
     /// Browser viewport height in pixels
     #[arg(long, default_value_t = DEFAULT_HEIGHT)]
     pub height: u16,
+
+    /// What types of JavaScript to instrument for coverage tracking.
+    /// Comma-separated list of: "files", "inline". Instrumented scripts and
+    /// documents are fetched by Bombadil rather than by the browser, and
+    /// only when requested with GET.
+    #[arg(long, default_value = "files,inline", value_parser = parse_instrumentation_config)]
+    pub instrument_javascript: InstrumentationConfig,
+
+    /// Write the table of instrumented coverage blocks that trace `branches`
+    /// ids refer to (id, script, function, line) to this file, as JSON
+    /// lines, as scripts are instrumented. The file must not exist, and its
+    /// parent must. Without it no table is written.
+    #[arg(long = "coverage-symbols", value_name = "FILE")]
+    pub coverage_symbols_path: Option<PathBuf>,
 
     /// Comma-separated list of permissions to grant to the origin, by their
     /// Permissions API names, e.g. "geolocation"
@@ -259,6 +278,26 @@ fn parse_cookies(raw: &[Secret]) -> Result<Vec<BrowserCookie>> {
         .collect()
 }
 
+fn parse_instrumentation_config(
+    raw: &str,
+) -> std::result::Result<InstrumentationConfig, String> {
+    let mut config = InstrumentationConfig::none();
+    for part in raw.split(',').map(str::trim) {
+        match part {
+            "files" => config.instrument_files = true,
+            "inline" => config.instrument_inline = true,
+            "" => {}
+            unknown => {
+                return Err(format!(
+                    "unknown instrumentation target '{unknown}', valid \
+                     options are: files, inline"
+                ));
+            }
+        }
+    }
+    Ok(config)
+}
+
 fn shell_quote(value: &str) -> String {
     format!("'{}'", value.replace('\'', "'\"'\"'"))
 }
@@ -365,9 +404,35 @@ fn test(
             .collect(),
         extra_headers,
         cookies,
+        instrumentation: options.instrument_javascript,
     };
 
     let output_path = output_path::resolve_output_path(&options.output_path)?;
+    // Created before the run, so that a path that cannot be written fails
+    // the command at its start.
+    let (blocks, symbols_writer) = match &options.coverage_symbols_path {
+        None => (BlockRegistry::default(), None),
+        Some(path) => {
+            if stdx::fs::same_file(path, &output_path)
+                || stdx::fs::same_location(path, &output_path)
+            {
+                bail!(
+                    "--coverage-symbols and --output-path name the same file: {}",
+                    path.display()
+                );
+            }
+            let file = File::create_new(path).with_context(|| {
+                format!("creating coverage symbols file {}", path.display())
+            })?;
+            let (blocks, blocks_new) = BlockRegistry::with_channel();
+            let writer = thread::Builder::new()
+                .name("coverage-symbols".into())
+                .spawn(move || {
+                    instrumentation::write_blocks(blocks_new, file)
+                })?;
+            (blocks, Some(writer))
+        }
+    };
     let trace_writer = FileTraceWriter::initialize(
         output_path.clone(),
         options.output_path_overwrite,
@@ -392,19 +457,31 @@ fn test(
         allow_urls,
         quiet: false,
     };
-    let TestResult {
-        exit_reason,
-        violations_count,
-    } = bombadil_bidi::runner::launch(
+    let result = bombadil_bidi::runner::launch(
         RunId::default(),
         origin,
         specification,
         bidi_options,
         connect_options,
+        blocks.clone(),
         trace_writer,
         interrupted,
         &mut strategy,
-    )?;
+    );
+    let written = match symbols_writer {
+        None => Ok(()),
+        Some(writer) => {
+            blocks.close();
+            writer
+                .join()
+                .expect("coverage symbols writer panicked")
+                .context("writing coverage symbols")
+        }
+    };
+    let TestResult {
+        exit_reason,
+        violations_count,
+    } = output_path::or_logged(result, written)?;
 
     let findings = match violations_count {
         0 => "".into(),
