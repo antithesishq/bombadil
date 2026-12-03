@@ -192,6 +192,9 @@
                   # Runtime
                   pkgs.chromium
                   (pkgs.callPackage lib/nix/chrome-headless-shell.nix { })
+                  # For the bidi driver.
+                  pkgs.chromedriver
+                  pkgs.firefox
                 ];
             }
           );
