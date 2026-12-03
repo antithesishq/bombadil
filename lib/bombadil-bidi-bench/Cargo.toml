@@ -1,0 +1,13 @@
+[package]
+name = "bombadil-bidi-bench"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+tempfile.workspace = true
+url.workspace = true
