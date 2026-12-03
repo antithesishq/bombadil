@@ -62,16 +62,10 @@ impl ToSchema<browser::BrowserAction> for BrowserAction {
             BrowserAction::PressKey { code } => {
                 browser::BrowserAction::PressKey { code: *code }
             }
-            BrowserAction::ScrollUp { origin, distance } => {
-                browser::BrowserAction::ScrollUp {
+            BrowserAction::Scroll { origin, delta } => {
+                browser::BrowserAction::Scroll {
                     origin: origin.to_schema(),
-                    distance: *distance,
-                }
-            }
-            BrowserAction::ScrollDown { origin, distance } => {
-                browser::BrowserAction::ScrollDown {
-                    origin: origin.to_schema(),
-                    distance: *distance,
+                    delta: delta.to_schema(),
                 }
             }
             BrowserAction::Reload => browser::BrowserAction::Reload,
@@ -132,16 +126,28 @@ impl ToInternal<BrowserAction> for browser::BrowserAction {
             browser::BrowserAction::PressKey { code } => {
                 BrowserAction::PressKey { code: *code }
             }
-            browser::BrowserAction::ScrollUp { origin, distance } => {
-                BrowserAction::ScrollUp {
+            browser::BrowserAction::Scroll { origin, delta } => {
+                BrowserAction::Scroll {
                     origin: origin.to_internal(),
-                    distance: *distance,
+                    delta: delta.to_internal(),
+                }
+            }
+            browser::BrowserAction::ScrollUp { origin, distance } => {
+                BrowserAction::Scroll {
+                    origin: origin.to_internal(),
+                    delta: Point {
+                        x: 0.0,
+                        y: -distance,
+                    },
                 }
             }
             browser::BrowserAction::ScrollDown { origin, distance } => {
-                BrowserAction::ScrollDown {
+                BrowserAction::Scroll {
                     origin: origin.to_internal(),
-                    distance: *distance,
+                    delta: Point {
+                        x: 0.0,
+                        y: *distance,
+                    },
                 }
             }
             browser::BrowserAction::Reload => BrowserAction::Reload,

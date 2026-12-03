@@ -32,7 +32,7 @@ fn mouse_wheel(
     session_id: &SessionId,
     options: &ActionOptions,
     origin: Point,
-    delta_y: f64,
+    delta: Point,
 ) -> Result<()> {
     mouse_event(
         connection,
@@ -42,8 +42,8 @@ fn mouse_wheel(
             .r#type(input::DispatchMouseEventType::MouseWheel)
             .x(origin.x)
             .y(origin.y)
-            .delta_x(0.0)
-            .delta_y(delta_y)
+            .delta_x(delta.x)
+            .delta_y(delta.y)
             .build()
             .map_err(|err| anyhow!(err))?,
     )
@@ -143,13 +143,9 @@ pub enum BrowserAction<U8 = u8, U16 = u16, U64 = u64, F64 = f64, Text = String>
     PressKey {
         code: u8,
     },
-    ScrollUp {
+    Scroll {
         origin: Point<F64>,
-        distance: F64,
-    },
-    ScrollDown {
-        origin: Point<F64>,
-        distance: F64,
+        delta: Point<F64>,
     },
     Reload,
     Wait,
@@ -241,15 +237,8 @@ impl BrowserAction {
                     .post(page::ReloadParams::default(), Some(session_id))?;
             }
             BrowserAction::Wait => {}
-            BrowserAction::ScrollUp { origin, distance } => {
-                mouse_wheel(
-                    connection, session_id, &options, *origin, -distance,
-                )?;
-            }
-            BrowserAction::ScrollDown { origin, distance } => {
-                mouse_wheel(
-                    connection, session_id, &options, *origin, *distance,
-                )?;
+            BrowserAction::Scroll { origin, delta } => {
+                mouse_wheel(connection, session_id, &options, *origin, *delta)?;
             }
             BrowserAction::Click { point, .. } => {
                 mouse_click(connection, session_id, &options, *point, 1)?;
@@ -420,6 +409,21 @@ impl BrowserAction {
     }
 }
 
+/// Which way the deltas in a range scroll along one axis.
+fn direction(delta: &RangeInclusive<f64>) -> &'static str {
+    let backward = *delta.start() < 0.0;
+    let forward = *delta.end() > 0.0;
+    if backward && forward {
+        "both"
+    } else if backward {
+        "backward"
+    } else if forward {
+        "forward"
+    } else {
+        "none"
+    }
+}
+
 impl ActionTemplate<BrowserAction> for BrowserActionTemplate {
     fn generate<Rng: rand::TryRng + rand::RngExt>(
         &self,
@@ -446,20 +450,10 @@ impl ActionTemplate<BrowserAction> for BrowserActionTemplate {
             BrowserAction::PressKey { code } => {
                 BrowserAction::PressKey { code: *code }
             }
-            BrowserAction::ScrollUp { origin, distance } => {
-                let distance = rng.random_range(distance.clone());
-                BrowserAction::ScrollUp {
-                    origin: origin.generate(rng),
-                    distance,
-                }
-            }
-            BrowserAction::ScrollDown { origin, distance } => {
-                let distance = rng.random_range(distance.clone());
-                BrowserAction::ScrollDown {
-                    origin: origin.generate(rng),
-                    distance,
-                }
-            }
+            BrowserAction::Scroll { origin, delta } => BrowserAction::Scroll {
+                origin: origin.generate(rng),
+                delta: delta.generate(rng),
+            },
             BrowserAction::Reload => BrowserAction::Reload,
             BrowserAction::Wait => BrowserAction::Wait,
             BrowserAction::SetFileInputFiles { selector, files } => {
@@ -532,31 +526,17 @@ impl ActionTemplate<BrowserAction> for BrowserActionTemplate {
                 },
             ) => code_candidate == code_original,
             (
-                BrowserAction::ScrollUp {
+                BrowserAction::Scroll {
                     origin: origin_candidate,
-                    distance: distance_candidate,
+                    delta: delta_candidate,
                 },
-                BrowserAction::ScrollUp {
+                BrowserAction::Scroll {
                     origin: origin_original,
-                    distance: distance_original,
+                    delta: delta_original,
                 },
             ) => {
                 origin_candidate.accepts(origin_original)
-                    && distance_candidate.contains(distance_original)
-            }
-
-            (
-                BrowserAction::ScrollDown {
-                    origin: origin_candidate,
-                    distance: distance_candidate,
-                },
-                BrowserAction::ScrollDown {
-                    origin: origin_original,
-                    distance: distance_original,
-                },
-            ) => {
-                origin_candidate.accepts(origin_original)
-                    && distance_candidate.contains(distance_original)
+                    && delta_candidate.accepts(delta_original)
             }
             (BrowserAction::Reload, BrowserAction::Reload) => true,
             (BrowserAction::Wait, BrowserAction::Wait) => true,
@@ -626,11 +606,10 @@ impl ActionTemplate<BrowserAction> for BrowserActionTemplate {
             BrowserAction::PressKey { code } => {
                 ("PressKey", code).hash(hasher);
             }
-            BrowserAction::ScrollUp { .. } => {
-                "ScrollUp".hash(hasher);
-            }
-            BrowserAction::ScrollDown { .. } => {
-                "ScrollDown".hash(hasher);
+            BrowserAction::Scroll { delta, .. } => {
+                // Scrolls in different directions are different actions.
+                ("Scroll", direction(&delta.x), direction(&delta.y))
+                    .hash(hasher);
             }
             BrowserAction::Reload => {
                 "Reload".hash(hasher);
@@ -727,13 +706,9 @@ mod tests {
             PressKey {
                 code: tc.draw(integers().min_value(65).max_value(90)),
             },
-            ScrollUp {
+            Scroll {
                 origin: point(tc),
-                distance: coordinate_range(tc),
-            },
-            ScrollDown {
-                origin: point(tc),
-                distance: coordinate_range(tc),
+                delta: point(tc),
             },
             Reload,
             Wait,
@@ -925,13 +900,33 @@ mod tests {
                 text: StringGenerator::Email,
             },
             PressKey { code: 13 },
-            ScrollUp {
+            Scroll {
                 origin: point.clone(),
-                distance: 100.0..=200.0,
+                delta: Point {
+                    x: 0.0..=0.0,
+                    y: -200.0..=-100.0,
+                },
             },
-            ScrollDown {
+            Scroll {
                 origin: point.clone(),
-                distance: 100.0..=200.0,
+                delta: Point {
+                    x: 0.0..=0.0,
+                    y: 100.0..=200.0,
+                },
+            },
+            Scroll {
+                origin: point.clone(),
+                delta: Point {
+                    x: -200.0..=-100.0,
+                    y: 0.0..=0.0,
+                },
+            },
+            Scroll {
+                origin: point.clone(),
+                delta: Point {
+                    x: 100.0..=200.0,
+                    y: 0.0..=0.0,
+                },
             },
             Reload,
             Wait,
@@ -970,8 +965,10 @@ mod tests {
         TypeText 9432d62189972886
         TypeText 70ea82526866c7ea
         PressKey c93bc450d62fd98b
-        ScrollUp 85945a0874e9846a
-        ScrollDown e809786b3eb1b325
+        Scroll cdee8087f109c7d2
+        Scroll 9425dc150ef7ab26
+        Scroll 45059a51f4d853dc
+        Scroll 570d54fe23a67ab6
         Reload 5baacf2d68f01b69
         Wait 7a8f94b3770568cd
         SetFileInputFiles 13c1eaddc053ff99

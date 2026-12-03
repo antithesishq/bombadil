@@ -74,24 +74,27 @@ export const scroll: ActionGenerator<ActionTemplate> = actions(() => {
   if (scrollYMaxDiff >= 1) {
     return [
       {
-        ScrollDown: {
+        Scroll: {
           origin: {
             x: window.current.inner.width / 2,
             y: window.current.inner.height / 2,
           },
-          distance: Math.min(window.current.inner.height / 2, scrollYMaxDiff),
+          delta: {
+            x: 0,
+            y: Math.min(window.current.inner.height / 2, scrollYMaxDiff),
+          },
         },
       },
     ];
   } else if (window.current.scroll.y > 0) {
     return [
       {
-        ScrollUp: {
+        Scroll: {
           origin: {
             x: window.current.inner.width / 2,
             y: window.current.inner.height / 2,
           },
-          distance: window.current.scroll.y,
+          delta: { x: 0, y: -window.current.scroll.y },
         },
       },
     ];

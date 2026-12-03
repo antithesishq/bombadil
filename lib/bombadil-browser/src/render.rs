@@ -89,24 +89,15 @@ impl<U8: Format, U16: Format, U64: Format, F64: Format, Text: Format> Format
                     styled::maybe_blue(format!("{code}"))
                 )
             }
-            BrowserAction::ScrollUp { origin, distance } => {
+            BrowserAction::Scroll { origin, delta } => {
                 write!(
                     f,
-                    "{} (x: {}, y: {}, distance: {})",
-                    styled::maybe_bold("Scrolling up".to_string()),
+                    "{} (x: {}, y: {}, delta x: {}, delta y: {})",
+                    styled::maybe_bold("Scrolling".to_string()),
                     styled::maybe_blue(format!("{}", Formatted(&origin.x))),
                     styled::maybe_blue(format!("{}", Formatted(&origin.y))),
-                    styled::maybe_blue(format!("{}px", Formatted(distance)))
-                )
-            }
-            BrowserAction::ScrollDown { origin, distance } => {
-                write!(
-                    f,
-                    "{} (x: {}, y: {}, distance: {})",
-                    styled::maybe_bold("Scrolling down".to_string()),
-                    styled::maybe_blue(format!("{}", Formatted(&origin.x))),
-                    styled::maybe_blue(format!("{}", Formatted(&origin.y))),
-                    styled::maybe_blue(format!("{}px", Formatted(distance)))
+                    styled::maybe_blue(format!("{}px", Formatted(&delta.x))),
+                    styled::maybe_blue(format!("{}px", Formatted(&delta.y)))
                 )
             }
             BrowserAction::SetFileInputFiles { selector, files } => {

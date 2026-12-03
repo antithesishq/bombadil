@@ -925,7 +925,8 @@ const maxScrollY = extract(
 );
 
 // Only scroll down; wait once we've reached the bottom so the runner keeps
-// evaluating the property until the time limit fires.
+// evaluating the property until the time limit fires. This uses the
+// deprecated `ScrollDown`, which becomes a `Scroll`.
 export const scrollDown = actions(() => {
   const remaining = maxScrollY.current - scrollY.current;
   if (remaining < 1) return ["Wait"];
@@ -951,14 +952,8 @@ export const scrollSettlesBeforeNextState = always(() => {
   return next(() => {
     const action = lastAction.current;
     if (!action || typeof action !== "object") return true;
-    let expected;
-    if ("ScrollDown" in action) {
-      expected = previous + action.ScrollDown.distance;
-    } else if ("ScrollUp" in action) {
-      expected = previous - action.ScrollUp.distance;
-    } else {
-      return true;
-    }
+    if (!("Scroll" in action)) return true;
+    const expected = previous + action.Scroll.delta.y;
     return Math.abs(scrollY.current - expected) < 2;
   });
 });
