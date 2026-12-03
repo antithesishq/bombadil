@@ -138,6 +138,9 @@
         }
         // pkgs.lib.optionalAttrs (bombadil ? tests-browser-headless-shell) {
           inherit (bombadil) tests-browser-headless-shell;
+        }
+        // pkgs.lib.optionalAttrs (bombadil ? tests-bidi-chromium) {
+          inherit (bombadil) tests-bidi-chromium tests-bidi-firefox;
         };
 
         devShells = {

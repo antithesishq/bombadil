@@ -4,6 +4,7 @@ members = [
   "lib/bidi",
   "lib/bombadil",
   "lib/bombadil-bidi",
+  "lib/bombadil-bidi-integration-tests",
   "lib/bombadil-browser",
   "lib/bombadil-browser-integration-tests",
   "lib/bombadil-browser-keys",
