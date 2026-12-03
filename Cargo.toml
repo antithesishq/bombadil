@@ -5,6 +5,7 @@ members = [
   "lib/bombadil",
   "lib/bombadil-bidi",
   "lib/bombadil-bidi-integration-tests",
+  "lib/bombadil-bidi-bench",
   "lib/bombadil-bidi-oracle",
   "lib/bombadil-browser",
   "lib/bombadil-browser-integration-tests",

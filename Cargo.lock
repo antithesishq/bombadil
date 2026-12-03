@@ -537,6 +537,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "bombadil-bidi-bench"
+version = "0.8.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "url",
+]
+
+[[package]]
 name = "bombadil-bidi-integration-tests"
 version = "0.8.0"
 dependencies = [
