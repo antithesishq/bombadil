@@ -560,6 +560,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "bombadil-bidi-oracle"
+version = "0.8.0"
+dependencies = [
+ "anyhow",
+ "bombadil",
+ "bombadil-bidi",
+ "bombadil-browser",
+ "bombadil-schema",
+ "clap",
+ "env_logger",
+ "hegeltest",
+ "log",
+ "rand 0.10.2",
+ "serde_json",
+ "tempfile",
+ "url",
+]
+
+[[package]]
 name = "bombadil-browser"
 version = "0.8.1"
 dependencies = [

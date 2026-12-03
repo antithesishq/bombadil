@@ -1,0 +1,24 @@
+<!doctype html>
+<html>
+  <head>
+    <title>Oracle</title>
+    <style>
+      body { font: 16px sans-serif; margin: 16px; }
+      button, a, input { display: block; margin: 8px 0; padding: 8px; }
+      #tall { height: 2000px; background: linear-gradient(#eee, #ccc); }
+      /* With the default line height, glyphs from fallback fonts move the
+         caret, and with it how far typing scrolls. */
+      input { line-height: 20px; }
+    </style>
+  </head>
+  <body>
+    <button id="count">Count: <span id="value">0</span></button>
+    <input id="text" placeholder="type here">
+    <button id="push">Push state</button>
+    <button id="warn">Warn</button>
+    <a id="second" href="second.html">Second page</a>
+    <div id="tall"></div>
+    <input id="bottom" placeholder="type at the bottom">
+    <script src="app.js"></script>
+  </body>
+</html>
