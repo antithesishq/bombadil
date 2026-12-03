@@ -534,6 +534,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "bombadil-bidi-integration-tests"
+version = "0.8.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "bombadil",
+ "bombadil-bidi",
+ "bombadil-browser",
+ "bombadil-browser-integration-tests",
+ "bombadil-schema",
+ "crossbeam-channel",
+ "env_logger",
+ "futures-util",
+ "log",
+ "rand 0.10.2",
+ "tempfile",
+ "tokio",
+ "tokio-stream",
+ "tower-http",
+ "url",
+]
+
+[[package]]
 name = "bombadil-browser"
 version = "0.8.1"
 dependencies = [

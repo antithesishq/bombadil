@@ -10,6 +10,8 @@
   apple-sdk ? null,
   cctools ? null,
   chromium,
+  chromedriver,
+  firefox,
   google-chrome,
   freefont_ttf,
   makeFontsConf,
@@ -237,7 +239,7 @@ in
     // {
       inherit cargoArtifacts;
       pname = "bombadil-tests-unit";
-      cargoExtraArgs = "--workspace --exclude bombadil-inspect --exclude bombadil-browser-integration-tests";
+      cargoExtraArgs = "--workspace --exclude bombadil-inspect --exclude bombadil-browser-integration-tests --exclude bombadil-bidi-integration-tests";
       preCheck = testPreCheck;
     }
   );
@@ -270,6 +272,33 @@ in
 }
 // lib.optionalAttrs stdenv.isLinux {
   bin-dynamic = buildBinary { linkStatically = false; };
+
+  tests-bidi-chromium = craneLib.cargoTest (
+    commonArgs
+    // {
+      inherit cargoArtifacts;
+      nativeCheckInputs = [
+        chromium
+        chromedriver
+      ];
+      pname = "bombadil-tests-bidi-chromium";
+      cargoExtraArgs = "-p bombadil-bidi-integration-tests";
+      preCheck = testPreCheck;
+    }
+  );
+
+  tests-bidi-firefox = craneLib.cargoTest (
+    commonArgs
+    // {
+      inherit cargoArtifacts;
+      nativeCheckInputs = [ firefox ];
+      pname = "bombadil-tests-bidi-firefox";
+      cargoExtraArgs = "-p bombadil-bidi-integration-tests";
+      preCheck = testPreCheck + ''
+        export BOMBADIL_TEST_BIDI_BROWSER=firefox
+      '';
+    }
+  );
 }
 # chrome-headless-shell.nix only packages the linux64 build.
 // lib.optionalAttrs (stdenv.hostPlatform.system == "x86_64-linux") {
