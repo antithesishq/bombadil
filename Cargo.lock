@@ -612,6 +612,7 @@ dependencies = [
  "anyhow",
  "axum",
  "bombadil",
+ "bombadil-bidi",
  "bombadil-browser",
  "bombadil-browser-keys",
  "bombadil-ltl",
