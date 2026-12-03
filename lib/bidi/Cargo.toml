@@ -1,0 +1,19 @@
+[package]
+name = "bidi"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+crossbeam-channel.workspace = true
+libc.workspace = true
+log.workspace = true
+mio.workspace = true
+reqwest.workspace = true
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+tungstenite.workspace = true
+url.workspace = true
+
+[dev-dependencies]
+hegeltest.workspace = true
