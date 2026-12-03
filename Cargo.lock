@@ -508,6 +508,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "bombadil-bidi"
+version = "0.8.0"
+dependencies = [
+ "anyhow",
+ "base64 0.22.1",
+ "bidi",
+ "bombadil",
+ "bombadil-browser",
+ "bombadil-browser-keys",
+ "bombadil-schema",
+ "bombadil-trace",
+ "const_format",
+ "crossbeam-channel",
+ "hegeltest",
+ "libc",
+ "log",
+ "rand 0.10.2",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "stdx",
+ "tempfile",
+ "url",
+]
+
+[[package]]
 name = "bombadil-browser"
 version = "0.8.0"
 dependencies = [
