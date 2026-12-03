@@ -1,0 +1,24 @@
+[package]
+name = "bombadil-bidi-integration-tests"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[dev-dependencies]
+anyhow.workspace = true
+axum = { workspace = true, features = ["ws"] }
+bombadil = { path = "../bombadil" }
+bombadil-bidi = { path = "../bombadil-bidi" }
+bombadil-browser = { path = "../bombadil-browser" }
+bombadil-browser-integration-tests = { path = "../bombadil-browser-integration-tests" }
+bombadil-schema = { path = "../bombadil-schema" }
+crossbeam-channel.workspace = true
+env_logger.workspace = true
+futures-util = "0.3.34"
+log.workspace = true
+rand.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["rt", "rt-multi-thread", "time"] }
+tokio-stream = { workspace = true, features = ["time"] }
+tower-http = { workspace = true, features = ["fs"] }
+url.workspace = true
