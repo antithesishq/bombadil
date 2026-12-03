@@ -44,6 +44,7 @@ pub mod instrumentation;
 pub mod quiescence;
 pub mod screenshots;
 pub mod state;
+mod workers;
 
 #[derive(Debug)]
 #[allow(clippy::large_enum_variant)]
@@ -229,6 +230,7 @@ impl Browser {
         let terminated = Arc::new(AtomicBool::new(false));
         if let Some(frame_control) = &frame_control {
             frame_control.start_background_loop(terminated.clone());
+            workers::shim_animation_frames(&connection, &session_id)?;
         }
 
         let frame_id = connection
