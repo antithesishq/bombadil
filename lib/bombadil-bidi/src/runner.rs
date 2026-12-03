@@ -6,6 +6,7 @@ use bombadil::driver::{InterfaceDriver, RunId, TraceWriter};
 use bombadil::runner::{self, RunStrategy};
 use bombadil::specification::bundler::bundle;
 use bombadil::specification::verifier::Specification;
+use bombadil_browser::instrumentation::BlockRegistry;
 use url::Url;
 
 use crate::driver::{BidiDriver, BidiSession};
@@ -22,6 +23,7 @@ pub fn launch<
     specification: Specification,
     options: BidiOptions,
     connect_options: ConnectOptions,
+    blocks: BlockRegistry,
     mut trace_writer: Writer,
     interrupted: Arc<AtomicBool>,
     strategy: &mut Strategy,
@@ -33,6 +35,7 @@ pub fn launch<
         options,
         connect_options,
         specification_bundle,
+        blocks,
     };
     let (mut session, verifier) = driver.new_session(run_id)?;
     runner::run(
