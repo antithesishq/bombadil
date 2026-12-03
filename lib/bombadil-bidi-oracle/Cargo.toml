@@ -1,0 +1,20 @@
+[package]
+name = "bombadil-bidi-oracle"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[dependencies]
+anyhow.workspace = true
+bombadil = { path = "../bombadil" }
+bombadil-bidi = { path = "../bombadil-bidi" }
+bombadil-browser = { path = "../bombadil-browser" }
+bombadil-schema = { path = "../bombadil-schema" }
+clap.workspace = true
+env_logger.workspace = true
+hegeltest.workspace = true
+log.workspace = true
+rand.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true
+url.workspace = true
