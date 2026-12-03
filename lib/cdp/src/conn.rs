@@ -515,6 +515,18 @@ fn set_write_interest(
     Ok(())
 }
 
+/// The message with lone surrogates, which JavaScript strings may hold and
+/// serde_json cannot decode into a `String`, replaced by U+FFFD.
+fn replace_lone_surrogates(msg: WsMessage) -> WsMessage {
+    if let WsMessage::Text(text) = &msg
+        && let Some(replaced) =
+            stdx::json::replace_lone_surrogates(text.as_str())
+    {
+        return WsMessage::Text(replaced.into());
+    }
+    msg
+}
+
 #[hotpath::measure]
 fn handle_message(
     msg: WsMessage,
@@ -719,7 +731,7 @@ fn websocket_worker(
                         loop {
                             match ws.read() {
                                 Ok(msg) => handle_message(
-                                    msg,
+                                    replace_lone_surrogates(msg),
                                     &mut calls_in_flight,
                                     &subscribers,
                                 )?,
