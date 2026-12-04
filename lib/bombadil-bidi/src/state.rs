@@ -40,7 +40,8 @@ pub struct BidiState {
     pub navigation_history: NavigationHistory,
     pub exceptions: Vec<Exception>,
     pub coverage: Coverage,
-    pub screenshot: PendingScreenshot,
+    /// None when screenshots are turned off.
+    pub screenshot: Option<PendingScreenshot>,
     pub resources: Resources,
     /// The extractors run as part of the capture, as the page keeps running
     /// afterwards.
@@ -225,6 +226,7 @@ pub(crate) struct CaptureInput<'a> {
     pub last_action: &'a json::Value,
     pub specification_bundle: &'a str,
     pub cdp_session: Option<&'a str>,
+    pub screenshot: bool,
     pub history: &'a mut HistoryModel,
 }
 
@@ -236,17 +238,24 @@ impl BidiState {
     ) -> Result<Self> {
         // Asked for first, as it takes the longest and the next action has to
         // wait for it.
-        let screenshot = connection.request(
-            browsing_context::CaptureScreenshot {
-                context: context.to_string(),
-                origin: browsing_context::ScreenshotOrigin::Viewport,
-                format: browsing_context::ImageFormat {
-                    r#type: "image/jpeg",
-                    quality: Some(f64::from(SCREENSHOT_QUALITY) / 100.0),
-                },
-            },
-            SCREENSHOT_TIMEOUT,
-        )?;
+        let screenshot = input
+            .screenshot
+            .then(|| {
+                connection.request(
+                    browsing_context::CaptureScreenshot {
+                        context: context.to_string(),
+                        origin: browsing_context::ScreenshotOrigin::Viewport,
+                        format: browsing_context::ImageFormat {
+                            r#type: "image/jpeg",
+                            quality: Some(
+                                f64::from(SCREENSHOT_QUALITY) / 100.0,
+                            ),
+                        },
+                    },
+                    SCREENSHOT_TIMEOUT,
+                )
+            })
+            .transpose()?;
         // Read before the capture adds its own work to them.
         let metrics = input
             .cdp_session
@@ -314,13 +323,17 @@ impl BidiState {
         };
         *input.history = history_model;
 
-        let screenshot = PendingScreenshot::capturing(move || {
-            let data = base64::prelude::BASE64_STANDARD
-                .decode(screenshot.wait()?.data)
-                .map_err(|error| anyhow!("base64 decode failed: {error}"))?;
-            Ok(Screenshot {
-                format: SCREENSHOT_FORMAT,
-                data: Arc::new(data),
+        let screenshot = screenshot.map(|screenshot| {
+            PendingScreenshot::capturing(move || {
+                let data = base64::prelude::BASE64_STANDARD
+                    .decode(screenshot.wait()?.data)
+                    .map_err(|error| {
+                        anyhow!("base64 decode failed: {error}")
+                    })?;
+                Ok(Screenshot {
+                    format: SCREENSHOT_FORMAT,
+                    data: Arc::new(data),
+                })
             })
         });
 

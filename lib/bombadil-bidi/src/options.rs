@@ -15,4 +15,6 @@ pub struct BidiOptions {
     pub extra_headers: Vec<(String, HeaderValue)>,
     pub cookies: Vec<BrowserCookie>,
     pub instrumentation: InstrumentationConfig,
+    /// Whether to capture a screenshot of every state.
+    pub screenshots: bool,
 }
