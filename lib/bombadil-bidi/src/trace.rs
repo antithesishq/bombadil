@@ -41,6 +41,7 @@ pub struct FileTraceWriter {
 }
 
 impl FileTraceWriter {
+    #[hotpath::measure]
     pub fn initialize(run_path: PathBuf, overwrite: bool) -> Result<Self> {
         let trace = TraceFileWriter::create(
             &run_path,
@@ -52,6 +53,7 @@ impl FileTraceWriter {
 }
 
 impl TraceWriter<BidiSession> for FileTraceWriter {
+    #[hotpath::measure]
     fn write(
         &mut self,
         state: &BidiState,
@@ -88,6 +90,7 @@ impl TraceWriter<BidiSession> for FileTraceWriter {
         )
     }
 
+    #[hotpath::measure]
     fn write_error(
         &mut self,
         error: StepError,
@@ -100,6 +103,7 @@ impl TraceWriter<BidiSession> for FileTraceWriter {
         })
     }
 
+    #[hotpath::measure]
     fn finish(&mut self) -> Result<()> {
         self.trace.finish()
     }
