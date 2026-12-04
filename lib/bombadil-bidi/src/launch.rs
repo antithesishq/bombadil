@@ -157,6 +157,12 @@ fn launch_chromium(options: &LaunchOptions) -> Result<Launched> {
         format!("--window-size={},{}", options.width, options.height),
         // Scroll instantly, so a scroll is finished when we capture state.
         "--disable-smooth-scrolling".to_string(),
+        // State captures wait for a frame and screenshots for compositor
+        // frames, so uncap rendering instead of waiting for 60 Hz ticks.
+        // Removes the compositor's BeginFrame rate limit.
+        "--disable-frame-rate-limit".to_string(),
+        // Stops GPU buffer swaps from still blocking on display vsync.
+        "--disable-gpu-vsync".to_string(),
         "--disable-background-networking".to_string(),
         "--disable-component-update".to_string(),
         "--disable-domain-reliability".to_string(),
@@ -186,8 +192,12 @@ fn launch_chromium(options: &LaunchOptions) -> Result<Launched> {
     connect_web_driver(&web_driver, capabilities, vec![process])
 }
 
+/// `layout.frame_rate` runs Firefox's refresh driver at 1000 Hz instead of
+/// 60 Hz (0 or negative falls back to vsync), so the frame wait before each
+/// state capture does not stall for a 16 ms tick.
 const FIREFOX_PREFERENCES: &str = r#"
 user_pref("general.smoothScroll", false);
+user_pref("layout.frame_rate", 1000);
 user_pref("browser.shell.checkDefaultBrowser", false);
 user_pref("browser.startup.homepage_override.mstone", "ignore");
 user_pref("datareporting.policy.dataSubmissionEnabled", false);
