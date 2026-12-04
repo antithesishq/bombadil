@@ -157,6 +157,9 @@ fn launch_chromium(options: &LaunchOptions) -> Result<Launched> {
         format!("--window-size={},{}", options.width, options.height),
         // Scroll instantly, so a scroll is finished when we capture state.
         "--disable-smooth-scrolling".to_string(),
+        // Each capture waits for a frame and a screenshot, which would
+        // otherwise wait for the display's refresh. Also turns off vsync.
+        "--disable-frame-rate-limit".to_string(),
         "--disable-background-networking".to_string(),
         "--disable-component-update".to_string(),
         "--disable-domain-reliability".to_string(),
@@ -186,8 +189,13 @@ fn launch_chromium(options: &LaunchOptions) -> Result<Launched> {
     connect_web_driver(&web_driver, capabilities, vec![process])
 }
 
+/// `layout.frame_rate` runs Firefox's refresh driver at 1000 Hz rather than
+/// at the display's 60, so the frame each capture waits for comes sooner. 0
+/// would render as fast as possible, keeping a core busy while a page
+/// animates, and a negative value goes back to vsync.
 const FIREFOX_PREFERENCES: &str = r#"
 user_pref("general.smoothScroll", false);
+user_pref("layout.frame_rate", 1000);
 user_pref("browser.shell.checkDefaultBrowser", false);
 user_pref("browser.startup.homepage_override.mstone", "ignore");
 user_pref("datareporting.policy.dataSubmissionEnabled", false);
