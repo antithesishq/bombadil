@@ -385,7 +385,7 @@ pub mod events {
     }
     #[derive(Debug, Clone, PartialEq)]
     pub enum CdpEvent {
-        DebuggerPaused (Box < super :: js_protocol :: debugger :: EventPaused >) , DebuggerResumed (super :: js_protocol :: debugger :: EventResumed) , DebuggerScriptFailedToParse (Box < super :: js_protocol :: debugger :: EventScriptFailedToParse >) , DebuggerScriptParsed (Box < super :: js_protocol :: debugger :: EventScriptParsed >) , RuntimeBindingCalled (super :: js_protocol :: runtime :: EventBindingCalled) , RuntimeConsoleApiCalled (super :: js_protocol :: runtime :: EventConsoleApiCalled) , RuntimeExceptionRevoked (super :: js_protocol :: runtime :: EventExceptionRevoked) , RuntimeExceptionThrown (Box < super :: js_protocol :: runtime :: EventExceptionThrown >) , RuntimeExecutionContextCreated (super :: js_protocol :: runtime :: EventExecutionContextCreated) , RuntimeExecutionContextDestroyed (super :: js_protocol :: runtime :: EventExecutionContextDestroyed) , RuntimeExecutionContextsCleared (super :: js_protocol :: runtime :: EventExecutionContextsCleared) , RuntimeInspectRequested (Box < super :: js_protocol :: runtime :: EventInspectRequested >) , BrowserDownloadWillBegin (super :: browser_protocol :: browser :: EventDownloadWillBegin) , BrowserDownloadProgress (super :: browser_protocol :: browser :: EventDownloadProgress) , CssFontsUpdated (Box < super :: browser_protocol :: css :: EventFontsUpdated >) , CssMediaQueryResultChanged (super :: browser_protocol :: css :: EventMediaQueryResultChanged) , CssStyleSheetAdded (super :: browser_protocol :: css :: EventStyleSheetAdded) , CssStyleSheetChanged (super :: browser_protocol :: css :: EventStyleSheetChanged) , CssStyleSheetRemoved (super :: browser_protocol :: css :: EventStyleSheetRemoved) , CssComputedStyleUpdated (super :: browser_protocol :: css :: EventComputedStyleUpdated) , DomAttributeModified (super :: browser_protocol :: dom :: EventAttributeModified) , DomAdoptedStyleSheetsModified (super :: browser_protocol :: dom :: EventAdoptedStyleSheetsModified) , DomAttributeRemoved (super :: browser_protocol :: dom :: EventAttributeRemoved) , DomCharacterDataModified (super :: browser_protocol :: dom :: EventCharacterDataModified) , DomChildNodeCountUpdated (super :: browser_protocol :: dom :: EventChildNodeCountUpdated) , DomChildNodeInserted (Box < super :: browser_protocol :: dom :: EventChildNodeInserted >) , DomChildNodeRemoved (super :: browser_protocol :: dom :: EventChildNodeRemoved) , DomDistributedNodesUpdated (super :: browser_protocol :: dom :: EventDistributedNodesUpdated) , DomDocumentUpdated (super :: browser_protocol :: dom :: EventDocumentUpdated) , DomInlineStyleInvalidated (super :: browser_protocol :: dom :: EventInlineStyleInvalidated) , DomPseudoElementAdded (Box < super :: browser_protocol :: dom :: EventPseudoElementAdded >) , DomTopLayerElementsUpdated (super :: browser_protocol :: dom :: EventTopLayerElementsUpdated) , DomScrollableFlagUpdated (super :: browser_protocol :: dom :: EventScrollableFlagUpdated) , DomAdRelatedStateUpdated (super :: browser_protocol :: dom :: EventAdRelatedStateUpdated) , DomAffectedByStartingStylesFlagUpdated (super :: browser_protocol :: dom :: EventAffectedByStartingStylesFlagUpdated) , DomPseudoElementRemoved (super :: browser_protocol :: dom :: EventPseudoElementRemoved) , DomSetChildNodes (super :: browser_protocol :: dom :: EventSetChildNodes) , DomShadowRootPopped (super :: browser_protocol :: dom :: EventShadowRootPopped) , DomShadowRootPushed (Box < super :: browser_protocol :: dom :: EventShadowRootPushed >) , EmulationVirtualTimeBudgetExpired (super :: browser_protocol :: emulation :: EventVirtualTimeBudgetExpired) , EmulationScreenOrientationLockChanged (super :: browser_protocol :: emulation :: EventScreenOrientationLockChanged) , FetchRequestPaused (Box < super :: browser_protocol :: fetch :: EventRequestPaused >) , FetchAuthRequired (Box < super :: browser_protocol :: fetch :: EventAuthRequired >) , InputDragIntercepted (super :: browser_protocol :: input :: EventDragIntercepted) , NetworkDataReceived (super :: browser_protocol :: network :: EventDataReceived) , NetworkEventSourceMessageReceived (super :: browser_protocol :: network :: EventEventSourceMessageReceived) , NetworkLoadingFailed (super :: browser_protocol :: network :: EventLoadingFailed) , NetworkLoadingFinished (super :: browser_protocol :: network :: EventLoadingFinished) , NetworkRequestServedFromCache (super :: browser_protocol :: network :: EventRequestServedFromCache) , NetworkRequestWillBeSent (Box < super :: browser_protocol :: network :: EventRequestWillBeSent >) , NetworkResourceChangedPriority (super :: browser_protocol :: network :: EventResourceChangedPriority) , NetworkSignedExchangeReceived (Box < super :: browser_protocol :: network :: EventSignedExchangeReceived >) , NetworkResponseReceived (Box < super :: browser_protocol :: network :: EventResponseReceived >) , NetworkWebSocketClosed (super :: browser_protocol :: network :: EventWebSocketClosed) , NetworkWebSocketCreated (Box < super :: browser_protocol :: network :: EventWebSocketCreated >) , NetworkWebSocketFrameError (super :: browser_protocol :: network :: EventWebSocketFrameError) , NetworkWebSocketFrameReceived (super :: browser_protocol :: network :: EventWebSocketFrameReceived) , NetworkWebSocketFrameSent (super :: browser_protocol :: network :: EventWebSocketFrameSent) , NetworkWebSocketHandshakeResponseReceived (Box < super :: browser_protocol :: network :: EventWebSocketHandshakeResponseReceived >) , NetworkWebSocketWillSendHandshakeRequest (super :: browser_protocol :: network :: EventWebSocketWillSendHandshakeRequest) , NetworkWebTransportCreated (Box < super :: browser_protocol :: network :: EventWebTransportCreated >) , NetworkWebTransportConnectionEstablished (super :: browser_protocol :: network :: EventWebTransportConnectionEstablished) , NetworkWebTransportClosed (super :: browser_protocol :: network :: EventWebTransportClosed) , NetworkDirectTcpSocketCreated (Box < super :: browser_protocol :: network :: EventDirectTcpSocketCreated >) , NetworkDirectTcpSocketOpened (super :: browser_protocol :: network :: EventDirectTcpSocketOpened) , NetworkDirectTcpSocketAborted (super :: browser_protocol :: network :: EventDirectTcpSocketAborted) , NetworkDirectTcpSocketClosed (super :: browser_protocol :: network :: EventDirectTcpSocketClosed) , NetworkDirectTcpSocketChunkSent (super :: browser_protocol :: network :: EventDirectTcpSocketChunkSent) , NetworkDirectTcpSocketChunkReceived (super :: browser_protocol :: network :: EventDirectTcpSocketChunkReceived) , NetworkDirectUdpSocketJoinedMulticastGroup (super :: browser_protocol :: network :: EventDirectUdpSocketJoinedMulticastGroup) , NetworkDirectUdpSocketLeftMulticastGroup (super :: browser_protocol :: network :: EventDirectUdpSocketLeftMulticastGroup) , NetworkDirectUdpSocketCreated (Box < super :: browser_protocol :: network :: EventDirectUdpSocketCreated >) , NetworkDirectUdpSocketOpened (super :: browser_protocol :: network :: EventDirectUdpSocketOpened) , NetworkDirectUdpSocketAborted (super :: browser_protocol :: network :: EventDirectUdpSocketAborted) , NetworkDirectUdpSocketClosed (super :: browser_protocol :: network :: EventDirectUdpSocketClosed) , NetworkDirectUdpSocketChunkSent (super :: browser_protocol :: network :: EventDirectUdpSocketChunkSent) , NetworkDirectUdpSocketChunkReceived (super :: browser_protocol :: network :: EventDirectUdpSocketChunkReceived) , NetworkRequestWillBeSentExtraInfo (Box < super :: browser_protocol :: network :: EventRequestWillBeSentExtraInfo >) , NetworkResponseReceivedExtraInfo (Box < super :: browser_protocol :: network :: EventResponseReceivedExtraInfo >) , NetworkResponseReceivedEarlyHints (super :: browser_protocol :: network :: EventResponseReceivedEarlyHints) , NetworkTrustTokenOperationDone (super :: browser_protocol :: network :: EventTrustTokenOperationDone) , NetworkPolicyUpdated (super :: browser_protocol :: network :: EventPolicyUpdated) , NetworkReportingApiReportAdded (Box < super :: browser_protocol :: network :: EventReportingApiReportAdded >) , NetworkReportingApiReportUpdated (Box < super :: browser_protocol :: network :: EventReportingApiReportUpdated >) , NetworkReportingApiEndpointsChangedForOrigin (super :: browser_protocol :: network :: EventReportingApiEndpointsChangedForOrigin) , NetworkDeviceBoundSessionsAdded (super :: browser_protocol :: network :: EventDeviceBoundSessionsAdded) , NetworkDeviceBoundSessionEventOccurred (Box < super :: browser_protocol :: network :: EventDeviceBoundSessionEventOccurred >) , PageDomContentEventFired (super :: browser_protocol :: page :: EventDomContentEventFired) , PageFileChooserOpened (super :: browser_protocol :: page :: EventFileChooserOpened) , PageFrameAttached (super :: browser_protocol :: page :: EventFrameAttached) , PageFrameDetached (super :: browser_protocol :: page :: EventFrameDetached) , PageFrameSubtreeWillBeDetached (super :: browser_protocol :: page :: EventFrameSubtreeWillBeDetached) , PageFrameNavigated (Box < super :: browser_protocol :: page :: EventFrameNavigated >) , PageDocumentOpened (Box < super :: browser_protocol :: page :: EventDocumentOpened >) , PageFrameResized (super :: browser_protocol :: page :: EventFrameResized) , PageFrameStartedNavigating (super :: browser_protocol :: page :: EventFrameStartedNavigating) , PageFrameRequestedNavigation (super :: browser_protocol :: page :: EventFrameRequestedNavigation) , PageFrameStartedLoading (super :: browser_protocol :: page :: EventFrameStartedLoading) , PageFrameStoppedLoading (super :: browser_protocol :: page :: EventFrameStoppedLoading) , PageInterstitialHidden (super :: browser_protocol :: page :: EventInterstitialHidden) , PageInterstitialShown (super :: browser_protocol :: page :: EventInterstitialShown) , PageJavascriptDialogClosed (super :: browser_protocol :: page :: EventJavascriptDialogClosed) , PageJavascriptDialogOpening (super :: browser_protocol :: page :: EventJavascriptDialogOpening) , PageLifecycleEvent (super :: browser_protocol :: page :: EventLifecycleEvent) , PageBackForwardCacheNotUsed (super :: browser_protocol :: page :: EventBackForwardCacheNotUsed) , PageLoadEventFired (super :: browser_protocol :: page :: EventLoadEventFired) , PageNavigatedWithinDocument (super :: browser_protocol :: page :: EventNavigatedWithinDocument) , PageScreencastFrame (super :: browser_protocol :: page :: EventScreencastFrame) , PageScreencastVisibilityChanged (super :: browser_protocol :: page :: EventScreencastVisibilityChanged) , PageWindowOpen (super :: browser_protocol :: page :: EventWindowOpen) , PageCompilationCacheProduced (super :: browser_protocol :: page :: EventCompilationCacheProduced) , PerformanceMetrics (super :: browser_protocol :: performance :: EventMetrics) , SecurityVisibleSecurityStateChanged (Box < super :: browser_protocol :: security :: EventVisibleSecurityStateChanged >) , TargetAttachedToTarget (Box < super :: browser_protocol :: target :: EventAttachedToTarget >) , TargetDetachedFromTarget (super :: browser_protocol :: target :: EventDetachedFromTarget) , TargetReceivedMessageFromTarget (super :: browser_protocol :: target :: EventReceivedMessageFromTarget) , TargetTargetCreated (Box < super :: browser_protocol :: target :: EventTargetCreated >) , TargetTargetDestroyed (super :: browser_protocol :: target :: EventTargetDestroyed) , TargetTargetCrashed (super :: browser_protocol :: target :: EventTargetCrashed) , TargetTargetInfoChanged (Box < super :: browser_protocol :: target :: EventTargetInfoChanged >) , Other (serde_json :: Value) }
+        DebuggerPaused (super :: js_protocol :: debugger :: EventPaused) , DebuggerResumed (super :: js_protocol :: debugger :: EventResumed) , DebuggerScriptFailedToParse (Box < super :: js_protocol :: debugger :: EventScriptFailedToParse >) , DebuggerScriptParsed (Box < super :: js_protocol :: debugger :: EventScriptParsed >) , RuntimeBindingCalled (super :: js_protocol :: runtime :: EventBindingCalled) , RuntimeConsoleApiCalled (super :: js_protocol :: runtime :: EventConsoleApiCalled) , RuntimeExceptionRevoked (super :: js_protocol :: runtime :: EventExceptionRevoked) , RuntimeExceptionThrown (Box < super :: js_protocol :: runtime :: EventExceptionThrown >) , RuntimeExecutionContextCreated (super :: js_protocol :: runtime :: EventExecutionContextCreated) , RuntimeExecutionContextDestroyed (super :: js_protocol :: runtime :: EventExecutionContextDestroyed) , RuntimeExecutionContextsCleared (super :: js_protocol :: runtime :: EventExecutionContextsCleared) , RuntimeInspectRequested (Box < super :: js_protocol :: runtime :: EventInspectRequested >) , BrowserDownloadWillBegin (super :: browser_protocol :: browser :: EventDownloadWillBegin) , BrowserDownloadProgress (super :: browser_protocol :: browser :: EventDownloadProgress) , CssFontsUpdated (Box < super :: browser_protocol :: css :: EventFontsUpdated >) , CssMediaQueryResultChanged (super :: browser_protocol :: css :: EventMediaQueryResultChanged) , CssStyleSheetAdded (super :: browser_protocol :: css :: EventStyleSheetAdded) , CssStyleSheetChanged (super :: browser_protocol :: css :: EventStyleSheetChanged) , CssStyleSheetRemoved (super :: browser_protocol :: css :: EventStyleSheetRemoved) , CssComputedStyleUpdated (super :: browser_protocol :: css :: EventComputedStyleUpdated) , DomAttributeModified (super :: browser_protocol :: dom :: EventAttributeModified) , DomAdoptedStyleSheetsModified (super :: browser_protocol :: dom :: EventAdoptedStyleSheetsModified) , DomAttributeRemoved (super :: browser_protocol :: dom :: EventAttributeRemoved) , DomCharacterDataModified (super :: browser_protocol :: dom :: EventCharacterDataModified) , DomChildNodeCountUpdated (super :: browser_protocol :: dom :: EventChildNodeCountUpdated) , DomChildNodeInserted (Box < super :: browser_protocol :: dom :: EventChildNodeInserted >) , DomChildNodeRemoved (super :: browser_protocol :: dom :: EventChildNodeRemoved) , DomDistributedNodesUpdated (super :: browser_protocol :: dom :: EventDistributedNodesUpdated) , DomDocumentUpdated (super :: browser_protocol :: dom :: EventDocumentUpdated) , DomInlineStyleInvalidated (super :: browser_protocol :: dom :: EventInlineStyleInvalidated) , DomPseudoElementAdded (Box < super :: browser_protocol :: dom :: EventPseudoElementAdded >) , DomTopLayerElementsUpdated (super :: browser_protocol :: dom :: EventTopLayerElementsUpdated) , DomScrollableFlagUpdated (super :: browser_protocol :: dom :: EventScrollableFlagUpdated) , DomAdRelatedStateUpdated (super :: browser_protocol :: dom :: EventAdRelatedStateUpdated) , DomAffectedByStartingStylesFlagUpdated (super :: browser_protocol :: dom :: EventAffectedByStartingStylesFlagUpdated) , DomPseudoElementRemoved (super :: browser_protocol :: dom :: EventPseudoElementRemoved) , DomSetChildNodes (super :: browser_protocol :: dom :: EventSetChildNodes) , DomShadowRootPopped (super :: browser_protocol :: dom :: EventShadowRootPopped) , DomShadowRootPushed (Box < super :: browser_protocol :: dom :: EventShadowRootPushed >) , EmulationVirtualTimeBudgetExpired (super :: browser_protocol :: emulation :: EventVirtualTimeBudgetExpired) , EmulationScreenOrientationLockChanged (super :: browser_protocol :: emulation :: EventScreenOrientationLockChanged) , FetchRequestPaused (Box < super :: browser_protocol :: fetch :: EventRequestPaused >) , FetchAuthRequired (Box < super :: browser_protocol :: fetch :: EventAuthRequired >) , InputDragIntercepted (super :: browser_protocol :: input :: EventDragIntercepted) , NetworkDataReceived (super :: browser_protocol :: network :: EventDataReceived) , NetworkEventSourceMessageReceived (super :: browser_protocol :: network :: EventEventSourceMessageReceived) , NetworkLoadingFailed (super :: browser_protocol :: network :: EventLoadingFailed) , NetworkLoadingFinished (super :: browser_protocol :: network :: EventLoadingFinished) , NetworkRequestServedFromCache (super :: browser_protocol :: network :: EventRequestServedFromCache) , NetworkRequestWillBeSent (Box < super :: browser_protocol :: network :: EventRequestWillBeSent >) , NetworkResourceChangedPriority (super :: browser_protocol :: network :: EventResourceChangedPriority) , NetworkSignedExchangeReceived (Box < super :: browser_protocol :: network :: EventSignedExchangeReceived >) , NetworkResponseReceived (Box < super :: browser_protocol :: network :: EventResponseReceived >) , NetworkWebSocketClosed (super :: browser_protocol :: network :: EventWebSocketClosed) , NetworkWebSocketCreated (Box < super :: browser_protocol :: network :: EventWebSocketCreated >) , NetworkWebSocketFrameError (super :: browser_protocol :: network :: EventWebSocketFrameError) , NetworkWebSocketFrameReceived (super :: browser_protocol :: network :: EventWebSocketFrameReceived) , NetworkWebSocketFrameSent (super :: browser_protocol :: network :: EventWebSocketFrameSent) , NetworkWebSocketHandshakeResponseReceived (super :: browser_protocol :: network :: EventWebSocketHandshakeResponseReceived) , NetworkWebSocketWillSendHandshakeRequest (super :: browser_protocol :: network :: EventWebSocketWillSendHandshakeRequest) , NetworkWebTransportCreated (Box < super :: browser_protocol :: network :: EventWebTransportCreated >) , NetworkWebTransportConnectionEstablished (super :: browser_protocol :: network :: EventWebTransportConnectionEstablished) , NetworkWebTransportClosed (super :: browser_protocol :: network :: EventWebTransportClosed) , NetworkDirectTcpSocketCreated (Box < super :: browser_protocol :: network :: EventDirectTcpSocketCreated >) , NetworkDirectTcpSocketOpened (super :: browser_protocol :: network :: EventDirectTcpSocketOpened) , NetworkDirectTcpSocketAborted (super :: browser_protocol :: network :: EventDirectTcpSocketAborted) , NetworkDirectTcpSocketClosed (super :: browser_protocol :: network :: EventDirectTcpSocketClosed) , NetworkDirectTcpSocketChunkSent (super :: browser_protocol :: network :: EventDirectTcpSocketChunkSent) , NetworkDirectTcpSocketChunkReceived (super :: browser_protocol :: network :: EventDirectTcpSocketChunkReceived) , NetworkDirectUdpSocketJoinedMulticastGroup (super :: browser_protocol :: network :: EventDirectUdpSocketJoinedMulticastGroup) , NetworkDirectUdpSocketLeftMulticastGroup (super :: browser_protocol :: network :: EventDirectUdpSocketLeftMulticastGroup) , NetworkDirectUdpSocketCreated (Box < super :: browser_protocol :: network :: EventDirectUdpSocketCreated >) , NetworkDirectUdpSocketOpened (super :: browser_protocol :: network :: EventDirectUdpSocketOpened) , NetworkDirectUdpSocketAborted (super :: browser_protocol :: network :: EventDirectUdpSocketAborted) , NetworkDirectUdpSocketClosed (super :: browser_protocol :: network :: EventDirectUdpSocketClosed) , NetworkDirectUdpSocketChunkSent (super :: browser_protocol :: network :: EventDirectUdpSocketChunkSent) , NetworkDirectUdpSocketChunkReceived (super :: browser_protocol :: network :: EventDirectUdpSocketChunkReceived) , NetworkRequestWillBeSentExtraInfo (super :: browser_protocol :: network :: EventRequestWillBeSentExtraInfo) , NetworkResponseReceivedExtraInfo (Box < super :: browser_protocol :: network :: EventResponseReceivedExtraInfo >) , NetworkResponseReceivedEarlyHints (super :: browser_protocol :: network :: EventResponseReceivedEarlyHints) , NetworkTrustTokenOperationDone (super :: browser_protocol :: network :: EventTrustTokenOperationDone) , NetworkPolicyUpdated (super :: browser_protocol :: network :: EventPolicyUpdated) , NetworkReportingApiReportAdded (super :: browser_protocol :: network :: EventReportingApiReportAdded) , NetworkReportingApiReportUpdated (super :: browser_protocol :: network :: EventReportingApiReportUpdated) , NetworkReportingApiEndpointsChangedForOrigin (super :: browser_protocol :: network :: EventReportingApiEndpointsChangedForOrigin) , NetworkDeviceBoundSessionsAdded (super :: browser_protocol :: network :: EventDeviceBoundSessionsAdded) , NetworkDeviceBoundSessionEventOccurred (Box < super :: browser_protocol :: network :: EventDeviceBoundSessionEventOccurred >) , PageDomContentEventFired (super :: browser_protocol :: page :: EventDomContentEventFired) , PageFileChooserOpened (super :: browser_protocol :: page :: EventFileChooserOpened) , PageFrameAttached (super :: browser_protocol :: page :: EventFrameAttached) , PageFrameDetached (super :: browser_protocol :: page :: EventFrameDetached) , PageFrameSubtreeWillBeDetached (super :: browser_protocol :: page :: EventFrameSubtreeWillBeDetached) , PageFrameNavigated (Box < super :: browser_protocol :: page :: EventFrameNavigated >) , PageDocumentOpened (Box < super :: browser_protocol :: page :: EventDocumentOpened >) , PageFrameResized (super :: browser_protocol :: page :: EventFrameResized) , PageFrameStartedNavigating (super :: browser_protocol :: page :: EventFrameStartedNavigating) , PageFrameRequestedNavigation (super :: browser_protocol :: page :: EventFrameRequestedNavigation) , PageFrameStartedLoading (super :: browser_protocol :: page :: EventFrameStartedLoading) , PageFrameStoppedLoading (super :: browser_protocol :: page :: EventFrameStoppedLoading) , PageInterstitialHidden (super :: browser_protocol :: page :: EventInterstitialHidden) , PageInterstitialShown (super :: browser_protocol :: page :: EventInterstitialShown) , PageJavascriptDialogClosed (super :: browser_protocol :: page :: EventJavascriptDialogClosed) , PageJavascriptDialogOpening (super :: browser_protocol :: page :: EventJavascriptDialogOpening) , PageLifecycleEvent (super :: browser_protocol :: page :: EventLifecycleEvent) , PageBackForwardCacheNotUsed (super :: browser_protocol :: page :: EventBackForwardCacheNotUsed) , PageLoadEventFired (super :: browser_protocol :: page :: EventLoadEventFired) , PageNavigatedWithinDocument (super :: browser_protocol :: page :: EventNavigatedWithinDocument) , PageScreencastFrame (super :: browser_protocol :: page :: EventScreencastFrame) , PageScreencastVisibilityChanged (super :: browser_protocol :: page :: EventScreencastVisibilityChanged) , PageWindowOpen (super :: browser_protocol :: page :: EventWindowOpen) , PageCompilationCacheProduced (super :: browser_protocol :: page :: EventCompilationCacheProduced) , PerformanceMetrics (super :: browser_protocol :: performance :: EventMetrics) , SecurityVisibleSecurityStateChanged (Box < super :: browser_protocol :: security :: EventVisibleSecurityStateChanged >) , TargetAttachedToTarget (Box < super :: browser_protocol :: target :: EventAttachedToTarget >) , TargetDetachedFromTarget (super :: browser_protocol :: target :: EventDetachedFromTarget) , TargetReceivedMessageFromTarget (super :: browser_protocol :: target :: EventReceivedMessageFromTarget) , TargetTargetCreated (Box < super :: browser_protocol :: target :: EventTargetCreated >) , TargetTargetDestroyed (super :: browser_protocol :: target :: EventTargetDestroyed) , TargetTargetCrashed (super :: browser_protocol :: target :: EventTargetCrashed) , TargetTargetInfoChanged (Box < super :: browser_protocol :: target :: EventTargetInfoChanged >) , Other (serde_json :: Value) }
     impl CdpEvent {
         pub fn other(other: serde_json::Value) -> Self {
             CdpEvent::Other(other)
@@ -753,7 +753,7 @@ pub mod events {
         ) -> ::std::result::Result<Box<dyn super::Event>, serde_json::Value>
         {
             match self {
-                CdpEvent::DebuggerPaused(event) => Ok(Box::new(*event)),
+                CdpEvent::DebuggerPaused(event) => Ok(Box::new(event)),
                 CdpEvent::DebuggerResumed(event) => Ok(Box::new(event)),
                 CdpEvent::DebuggerScriptFailedToParse(event) => {
                     Ok(Box::new(*event))
@@ -868,7 +868,7 @@ pub mod events {
                     Ok(Box::new(event))
                 }
                 CdpEvent::NetworkWebSocketHandshakeResponseReceived(event) => {
-                    Ok(Box::new(*event))
+                    Ok(Box::new(event))
                 }
                 CdpEvent::NetworkWebSocketWillSendHandshakeRequest(event) => {
                     Ok(Box::new(event))
@@ -925,7 +925,7 @@ pub mod events {
                     Ok(Box::new(event))
                 }
                 CdpEvent::NetworkRequestWillBeSentExtraInfo(event) => {
-                    Ok(Box::new(*event))
+                    Ok(Box::new(event))
                 }
                 CdpEvent::NetworkResponseReceivedExtraInfo(event) => {
                     Ok(Box::new(*event))
@@ -938,10 +938,10 @@ pub mod events {
                 }
                 CdpEvent::NetworkPolicyUpdated(event) => Ok(Box::new(event)),
                 CdpEvent::NetworkReportingApiReportAdded(event) => {
-                    Ok(Box::new(*event))
+                    Ok(Box::new(event))
                 }
                 CdpEvent::NetworkReportingApiReportUpdated(event) => {
-                    Ok(Box::new(*event))
+                    Ok(Box::new(event))
                 }
                 CdpEvent::NetworkReportingApiEndpointsChangedForOrigin(
                     event,
@@ -1107,7 +1107,7 @@ pub mod events {
                                         "params",
                                     ));
                                 }
-                                params = Some (match method . as_ref () . ok_or_else (|| de :: Error :: missing_field ("params")) ? . as_str () { super :: js_protocol :: debugger :: EventPaused :: IDENTIFIER => CdpEvent :: DebuggerPaused (Box :: new (map . next_value :: < super :: js_protocol :: debugger :: EventPaused > () ?)) , super :: js_protocol :: debugger :: EventResumed :: IDENTIFIER => CdpEvent :: DebuggerResumed (map . next_value :: < super :: js_protocol :: debugger :: EventResumed > () ?) , super :: js_protocol :: debugger :: EventScriptFailedToParse :: IDENTIFIER => CdpEvent :: DebuggerScriptFailedToParse (Box :: new (map . next_value :: < super :: js_protocol :: debugger :: EventScriptFailedToParse > () ?)) , super :: js_protocol :: debugger :: EventScriptParsed :: IDENTIFIER => CdpEvent :: DebuggerScriptParsed (Box :: new (map . next_value :: < super :: js_protocol :: debugger :: EventScriptParsed > () ?)) , super :: js_protocol :: runtime :: EventBindingCalled :: IDENTIFIER => CdpEvent :: RuntimeBindingCalled (map . next_value :: < super :: js_protocol :: runtime :: EventBindingCalled > () ?) , super :: js_protocol :: runtime :: EventConsoleApiCalled :: IDENTIFIER => CdpEvent :: RuntimeConsoleApiCalled (map . next_value :: < super :: js_protocol :: runtime :: EventConsoleApiCalled > () ?) , super :: js_protocol :: runtime :: EventExceptionRevoked :: IDENTIFIER => CdpEvent :: RuntimeExceptionRevoked (map . next_value :: < super :: js_protocol :: runtime :: EventExceptionRevoked > () ?) , super :: js_protocol :: runtime :: EventExceptionThrown :: IDENTIFIER => CdpEvent :: RuntimeExceptionThrown (Box :: new (map . next_value :: < super :: js_protocol :: runtime :: EventExceptionThrown > () ?)) , super :: js_protocol :: runtime :: EventExecutionContextCreated :: IDENTIFIER => CdpEvent :: RuntimeExecutionContextCreated (map . next_value :: < super :: js_protocol :: runtime :: EventExecutionContextCreated > () ?) , super :: js_protocol :: runtime :: EventExecutionContextDestroyed :: IDENTIFIER => CdpEvent :: RuntimeExecutionContextDestroyed (map . next_value :: < super :: js_protocol :: runtime :: EventExecutionContextDestroyed > () ?) , super :: js_protocol :: runtime :: EventExecutionContextsCleared :: IDENTIFIER => CdpEvent :: RuntimeExecutionContextsCleared (map . next_value :: < super :: js_protocol :: runtime :: EventExecutionContextsCleared > () ?) , super :: js_protocol :: runtime :: EventInspectRequested :: IDENTIFIER => CdpEvent :: RuntimeInspectRequested (Box :: new (map . next_value :: < super :: js_protocol :: runtime :: EventInspectRequested > () ?)) , super :: browser_protocol :: browser :: EventDownloadWillBegin :: IDENTIFIER => CdpEvent :: BrowserDownloadWillBegin (map . next_value :: < super :: browser_protocol :: browser :: EventDownloadWillBegin > () ?) , super :: browser_protocol :: browser :: EventDownloadProgress :: IDENTIFIER => CdpEvent :: BrowserDownloadProgress (map . next_value :: < super :: browser_protocol :: browser :: EventDownloadProgress > () ?) , super :: browser_protocol :: css :: EventFontsUpdated :: IDENTIFIER => CdpEvent :: CssFontsUpdated (Box :: new (map . next_value :: < super :: browser_protocol :: css :: EventFontsUpdated > () ?)) , super :: browser_protocol :: css :: EventMediaQueryResultChanged :: IDENTIFIER => CdpEvent :: CssMediaQueryResultChanged (map . next_value :: < super :: browser_protocol :: css :: EventMediaQueryResultChanged > () ?) , super :: browser_protocol :: css :: EventStyleSheetAdded :: IDENTIFIER => CdpEvent :: CssStyleSheetAdded (map . next_value :: < super :: browser_protocol :: css :: EventStyleSheetAdded > () ?) , super :: browser_protocol :: css :: EventStyleSheetChanged :: IDENTIFIER => CdpEvent :: CssStyleSheetChanged (map . next_value :: < super :: browser_protocol :: css :: EventStyleSheetChanged > () ?) , super :: browser_protocol :: css :: EventStyleSheetRemoved :: IDENTIFIER => CdpEvent :: CssStyleSheetRemoved (map . next_value :: < super :: browser_protocol :: css :: EventStyleSheetRemoved > () ?) , super :: browser_protocol :: css :: EventComputedStyleUpdated :: IDENTIFIER => CdpEvent :: CssComputedStyleUpdated (map . next_value :: < super :: browser_protocol :: css :: EventComputedStyleUpdated > () ?) , super :: browser_protocol :: dom :: EventAttributeModified :: IDENTIFIER => CdpEvent :: DomAttributeModified (map . next_value :: < super :: browser_protocol :: dom :: EventAttributeModified > () ?) , super :: browser_protocol :: dom :: EventAdoptedStyleSheetsModified :: IDENTIFIER => CdpEvent :: DomAdoptedStyleSheetsModified (map . next_value :: < super :: browser_protocol :: dom :: EventAdoptedStyleSheetsModified > () ?) , super :: browser_protocol :: dom :: EventAttributeRemoved :: IDENTIFIER => CdpEvent :: DomAttributeRemoved (map . next_value :: < super :: browser_protocol :: dom :: EventAttributeRemoved > () ?) , super :: browser_protocol :: dom :: EventCharacterDataModified :: IDENTIFIER => CdpEvent :: DomCharacterDataModified (map . next_value :: < super :: browser_protocol :: dom :: EventCharacterDataModified > () ?) , super :: browser_protocol :: dom :: EventChildNodeCountUpdated :: IDENTIFIER => CdpEvent :: DomChildNodeCountUpdated (map . next_value :: < super :: browser_protocol :: dom :: EventChildNodeCountUpdated > () ?) , super :: browser_protocol :: dom :: EventChildNodeInserted :: IDENTIFIER => CdpEvent :: DomChildNodeInserted (Box :: new (map . next_value :: < super :: browser_protocol :: dom :: EventChildNodeInserted > () ?)) , super :: browser_protocol :: dom :: EventChildNodeRemoved :: IDENTIFIER => CdpEvent :: DomChildNodeRemoved (map . next_value :: < super :: browser_protocol :: dom :: EventChildNodeRemoved > () ?) , super :: browser_protocol :: dom :: EventDistributedNodesUpdated :: IDENTIFIER => CdpEvent :: DomDistributedNodesUpdated (map . next_value :: < super :: browser_protocol :: dom :: EventDistributedNodesUpdated > () ?) , super :: browser_protocol :: dom :: EventDocumentUpdated :: IDENTIFIER => CdpEvent :: DomDocumentUpdated (map . next_value :: < super :: browser_protocol :: dom :: EventDocumentUpdated > () ?) , super :: browser_protocol :: dom :: EventInlineStyleInvalidated :: IDENTIFIER => CdpEvent :: DomInlineStyleInvalidated (map . next_value :: < super :: browser_protocol :: dom :: EventInlineStyleInvalidated > () ?) , super :: browser_protocol :: dom :: EventPseudoElementAdded :: IDENTIFIER => CdpEvent :: DomPseudoElementAdded (Box :: new (map . next_value :: < super :: browser_protocol :: dom :: EventPseudoElementAdded > () ?)) , super :: browser_protocol :: dom :: EventTopLayerElementsUpdated :: IDENTIFIER => CdpEvent :: DomTopLayerElementsUpdated (map . next_value :: < super :: browser_protocol :: dom :: EventTopLayerElementsUpdated > () ?) , super :: browser_protocol :: dom :: EventScrollableFlagUpdated :: IDENTIFIER => CdpEvent :: DomScrollableFlagUpdated (map . next_value :: < super :: browser_protocol :: dom :: EventScrollableFlagUpdated > () ?) , super :: browser_protocol :: dom :: EventAdRelatedStateUpdated :: IDENTIFIER => CdpEvent :: DomAdRelatedStateUpdated (map . next_value :: < super :: browser_protocol :: dom :: EventAdRelatedStateUpdated > () ?) , super :: browser_protocol :: dom :: EventAffectedByStartingStylesFlagUpdated :: IDENTIFIER => CdpEvent :: DomAffectedByStartingStylesFlagUpdated (map . next_value :: < super :: browser_protocol :: dom :: EventAffectedByStartingStylesFlagUpdated > () ?) , super :: browser_protocol :: dom :: EventPseudoElementRemoved :: IDENTIFIER => CdpEvent :: DomPseudoElementRemoved (map . next_value :: < super :: browser_protocol :: dom :: EventPseudoElementRemoved > () ?) , super :: browser_protocol :: dom :: EventSetChildNodes :: IDENTIFIER => CdpEvent :: DomSetChildNodes (map . next_value :: < super :: browser_protocol :: dom :: EventSetChildNodes > () ?) , super :: browser_protocol :: dom :: EventShadowRootPopped :: IDENTIFIER => CdpEvent :: DomShadowRootPopped (map . next_value :: < super :: browser_protocol :: dom :: EventShadowRootPopped > () ?) , super :: browser_protocol :: dom :: EventShadowRootPushed :: IDENTIFIER => CdpEvent :: DomShadowRootPushed (Box :: new (map . next_value :: < super :: browser_protocol :: dom :: EventShadowRootPushed > () ?)) , super :: browser_protocol :: emulation :: EventVirtualTimeBudgetExpired :: IDENTIFIER => CdpEvent :: EmulationVirtualTimeBudgetExpired (map . next_value :: < super :: browser_protocol :: emulation :: EventVirtualTimeBudgetExpired > () ?) , super :: browser_protocol :: emulation :: EventScreenOrientationLockChanged :: IDENTIFIER => CdpEvent :: EmulationScreenOrientationLockChanged (map . next_value :: < super :: browser_protocol :: emulation :: EventScreenOrientationLockChanged > () ?) , super :: browser_protocol :: fetch :: EventRequestPaused :: IDENTIFIER => CdpEvent :: FetchRequestPaused (Box :: new (map . next_value :: < super :: browser_protocol :: fetch :: EventRequestPaused > () ?)) , super :: browser_protocol :: fetch :: EventAuthRequired :: IDENTIFIER => CdpEvent :: FetchAuthRequired (Box :: new (map . next_value :: < super :: browser_protocol :: fetch :: EventAuthRequired > () ?)) , super :: browser_protocol :: input :: EventDragIntercepted :: IDENTIFIER => CdpEvent :: InputDragIntercepted (map . next_value :: < super :: browser_protocol :: input :: EventDragIntercepted > () ?) , super :: browser_protocol :: network :: EventDataReceived :: IDENTIFIER => CdpEvent :: NetworkDataReceived (map . next_value :: < super :: browser_protocol :: network :: EventDataReceived > () ?) , super :: browser_protocol :: network :: EventEventSourceMessageReceived :: IDENTIFIER => CdpEvent :: NetworkEventSourceMessageReceived (map . next_value :: < super :: browser_protocol :: network :: EventEventSourceMessageReceived > () ?) , super :: browser_protocol :: network :: EventLoadingFailed :: IDENTIFIER => CdpEvent :: NetworkLoadingFailed (map . next_value :: < super :: browser_protocol :: network :: EventLoadingFailed > () ?) , super :: browser_protocol :: network :: EventLoadingFinished :: IDENTIFIER => CdpEvent :: NetworkLoadingFinished (map . next_value :: < super :: browser_protocol :: network :: EventLoadingFinished > () ?) , super :: browser_protocol :: network :: EventRequestServedFromCache :: IDENTIFIER => CdpEvent :: NetworkRequestServedFromCache (map . next_value :: < super :: browser_protocol :: network :: EventRequestServedFromCache > () ?) , super :: browser_protocol :: network :: EventRequestWillBeSent :: IDENTIFIER => CdpEvent :: NetworkRequestWillBeSent (Box :: new (map . next_value :: < super :: browser_protocol :: network :: EventRequestWillBeSent > () ?)) , super :: browser_protocol :: network :: EventResourceChangedPriority :: IDENTIFIER => CdpEvent :: NetworkResourceChangedPriority (map . next_value :: < super :: browser_protocol :: network :: EventResourceChangedPriority > () ?) , super :: browser_protocol :: network :: EventSignedExchangeReceived :: IDENTIFIER => CdpEvent :: NetworkSignedExchangeReceived (Box :: new (map . next_value :: < super :: browser_protocol :: network :: EventSignedExchangeReceived > () ?)) , super :: browser_protocol :: network :: EventResponseReceived :: IDENTIFIER => CdpEvent :: NetworkResponseReceived (Box :: new (map . next_value :: < super :: browser_protocol :: network :: EventResponseReceived > () ?)) , super :: browser_protocol :: network :: EventWebSocketClosed :: IDENTIFIER => CdpEvent :: NetworkWebSocketClosed (map . next_value :: < super :: browser_protocol :: network :: EventWebSocketClosed > () ?) , super :: browser_protocol :: network :: EventWebSocketCreated :: IDENTIFIER => CdpEvent :: NetworkWebSocketCreated (Box :: new (map . next_value :: < super :: browser_protocol :: network :: EventWebSocketCreated > () ?)) , super :: browser_protocol :: network :: EventWebSocketFrameError :: IDENTIFIER => CdpEvent :: NetworkWebSocketFrameError (map . next_value :: < super :: browser_protocol :: network :: EventWebSocketFrameError > () ?) , super :: browser_protocol :: network :: EventWebSocketFrameReceived :: IDENTIFIER => CdpEvent :: NetworkWebSocketFrameReceived (map . next_value :: < super :: browser_protocol :: network :: EventWebSocketFrameReceived > () ?) , super :: browser_protocol :: network :: EventWebSocketFrameSent :: IDENTIFIER => CdpEvent :: NetworkWebSocketFrameSent (map . next_value :: < super :: browser_protocol :: network :: EventWebSocketFrameSent > () ?) , super :: browser_protocol :: network :: EventWebSocketHandshakeResponseReceived :: IDENTIFIER => CdpEvent :: NetworkWebSocketHandshakeResponseReceived (Box :: new (map . next_value :: < super :: browser_protocol :: network :: EventWebSocketHandshakeResponseReceived > () ?)) , super :: browser_protocol :: network :: EventWebSocketWillSendHandshakeRequest :: IDENTIFIER => CdpEvent :: NetworkWebSocketWillSendHandshakeRequest (map . next_value :: < super :: browser_protocol :: network :: EventWebSocketWillSendHandshakeRequest > () ?) , super :: browser_protocol :: network :: EventWebTransportCreated :: IDENTIFIER => CdpEvent :: NetworkWebTransportCreated (Box :: new (map . next_value :: < super :: browser_protocol :: network :: EventWebTransportCreated > () ?)) , super :: browser_protocol :: network :: EventWebTransportConnectionEstablished :: IDENTIFIER => CdpEvent :: NetworkWebTransportConnectionEstablished (map . next_value :: < super :: browser_protocol :: network :: EventWebTransportConnectionEstablished > () ?) , super :: browser_protocol :: network :: EventWebTransportClosed :: IDENTIFIER => CdpEvent :: NetworkWebTransportClosed (map . next_value :: < super :: browser_protocol :: network :: EventWebTransportClosed > () ?) , super :: browser_protocol :: network :: EventDirectTcpSocketCreated :: IDENTIFIER => CdpEvent :: NetworkDirectTcpSocketCreated (Box :: new (map . next_value :: < super :: browser_protocol :: network :: EventDirectTcpSocketCreated > () ?)) , super :: browser_protocol :: network :: EventDirectTcpSocketOpened :: IDENTIFIER => CdpEvent :: NetworkDirectTcpSocketOpened (map . next_value :: < super :: browser_protocol :: network :: EventDirectTcpSocketOpened > () ?) , super :: browser_protocol :: network :: EventDirectTcpSocketAborted :: IDENTIFIER => CdpEvent :: NetworkDirectTcpSocketAborted (map . next_value :: < super :: browser_protocol :: network :: EventDirectTcpSocketAborted > () ?) , super :: browser_protocol :: network :: EventDirectTcpSocketClosed :: IDENTIFIER => CdpEvent :: NetworkDirectTcpSocketClosed (map . next_value :: < super :: browser_protocol :: network :: EventDirectTcpSocketClosed > () ?) , super :: browser_protocol :: network :: EventDirectTcpSocketChunkSent :: IDENTIFIER => CdpEvent :: NetworkDirectTcpSocketChunkSent (map . next_value :: < super :: browser_protocol :: network :: EventDirectTcpSocketChunkSent > () ?) , super :: browser_protocol :: network :: EventDirectTcpSocketChunkReceived :: IDENTIFIER => CdpEvent :: NetworkDirectTcpSocketChunkReceived (map . next_value :: < super :: browser_protocol :: network :: EventDirectTcpSocketChunkReceived > () ?) , super :: browser_protocol :: network :: EventDirectUdpSocketJoinedMulticastGroup :: IDENTIFIER => CdpEvent :: NetworkDirectUdpSocketJoinedMulticastGroup (map . next_value :: < super :: browser_protocol :: network :: EventDirectUdpSocketJoinedMulticastGroup > () ?) , super :: browser_protocol :: network :: EventDirectUdpSocketLeftMulticastGroup :: IDENTIFIER => CdpEvent :: NetworkDirectUdpSocketLeftMulticastGroup (map . next_value :: < super :: browser_protocol :: network :: EventDirectUdpSocketLeftMulticastGroup > () ?) , super :: browser_protocol :: network :: EventDirectUdpSocketCreated :: IDENTIFIER => CdpEvent :: NetworkDirectUdpSocketCreated (Box :: new (map . next_value :: < super :: browser_protocol :: network :: EventDirectUdpSocketCreated > () ?)) , super :: browser_protocol :: network :: EventDirectUdpSocketOpened :: IDENTIFIER => CdpEvent :: NetworkDirectUdpSocketOpened (map . next_value :: < super :: browser_protocol :: network :: EventDirectUdpSocketOpened > () ?) , super :: browser_protocol :: network :: EventDirectUdpSocketAborted :: IDENTIFIER => CdpEvent :: NetworkDirectUdpSocketAborted (map . next_value :: < super :: browser_protocol :: network :: EventDirectUdpSocketAborted > () ?) , super :: browser_protocol :: network :: EventDirectUdpSocketClosed :: IDENTIFIER => CdpEvent :: NetworkDirectUdpSocketClosed (map . next_value :: < super :: browser_protocol :: network :: EventDirectUdpSocketClosed > () ?) , super :: browser_protocol :: network :: EventDirectUdpSocketChunkSent :: IDENTIFIER => CdpEvent :: NetworkDirectUdpSocketChunkSent (map . next_value :: < super :: browser_protocol :: network :: EventDirectUdpSocketChunkSent > () ?) , super :: browser_protocol :: network :: EventDirectUdpSocketChunkReceived :: IDENTIFIER => CdpEvent :: NetworkDirectUdpSocketChunkReceived (map . next_value :: < super :: browser_protocol :: network :: EventDirectUdpSocketChunkReceived > () ?) , super :: browser_protocol :: network :: EventRequestWillBeSentExtraInfo :: IDENTIFIER => CdpEvent :: NetworkRequestWillBeSentExtraInfo (Box :: new (map . next_value :: < super :: browser_protocol :: network :: EventRequestWillBeSentExtraInfo > () ?)) , super :: browser_protocol :: network :: EventResponseReceivedExtraInfo :: IDENTIFIER => CdpEvent :: NetworkResponseReceivedExtraInfo (Box :: new (map . next_value :: < super :: browser_protocol :: network :: EventResponseReceivedExtraInfo > () ?)) , super :: browser_protocol :: network :: EventResponseReceivedEarlyHints :: IDENTIFIER => CdpEvent :: NetworkResponseReceivedEarlyHints (map . next_value :: < super :: browser_protocol :: network :: EventResponseReceivedEarlyHints > () ?) , super :: browser_protocol :: network :: EventTrustTokenOperationDone :: IDENTIFIER => CdpEvent :: NetworkTrustTokenOperationDone (map . next_value :: < super :: browser_protocol :: network :: EventTrustTokenOperationDone > () ?) , super :: browser_protocol :: network :: EventPolicyUpdated :: IDENTIFIER => CdpEvent :: NetworkPolicyUpdated (map . next_value :: < super :: browser_protocol :: network :: EventPolicyUpdated > () ?) , super :: browser_protocol :: network :: EventReportingApiReportAdded :: IDENTIFIER => CdpEvent :: NetworkReportingApiReportAdded (Box :: new (map . next_value :: < super :: browser_protocol :: network :: EventReportingApiReportAdded > () ?)) , super :: browser_protocol :: network :: EventReportingApiReportUpdated :: IDENTIFIER => CdpEvent :: NetworkReportingApiReportUpdated (Box :: new (map . next_value :: < super :: browser_protocol :: network :: EventReportingApiReportUpdated > () ?)) , super :: browser_protocol :: network :: EventReportingApiEndpointsChangedForOrigin :: IDENTIFIER => CdpEvent :: NetworkReportingApiEndpointsChangedForOrigin (map . next_value :: < super :: browser_protocol :: network :: EventReportingApiEndpointsChangedForOrigin > () ?) , super :: browser_protocol :: network :: EventDeviceBoundSessionsAdded :: IDENTIFIER => CdpEvent :: NetworkDeviceBoundSessionsAdded (map . next_value :: < super :: browser_protocol :: network :: EventDeviceBoundSessionsAdded > () ?) , super :: browser_protocol :: network :: EventDeviceBoundSessionEventOccurred :: IDENTIFIER => CdpEvent :: NetworkDeviceBoundSessionEventOccurred (Box :: new (map . next_value :: < super :: browser_protocol :: network :: EventDeviceBoundSessionEventOccurred > () ?)) , super :: browser_protocol :: page :: EventDomContentEventFired :: IDENTIFIER => CdpEvent :: PageDomContentEventFired (map . next_value :: < super :: browser_protocol :: page :: EventDomContentEventFired > () ?) , super :: browser_protocol :: page :: EventFileChooserOpened :: IDENTIFIER => CdpEvent :: PageFileChooserOpened (map . next_value :: < super :: browser_protocol :: page :: EventFileChooserOpened > () ?) , super :: browser_protocol :: page :: EventFrameAttached :: IDENTIFIER => CdpEvent :: PageFrameAttached (map . next_value :: < super :: browser_protocol :: page :: EventFrameAttached > () ?) , super :: browser_protocol :: page :: EventFrameDetached :: IDENTIFIER => CdpEvent :: PageFrameDetached (map . next_value :: < super :: browser_protocol :: page :: EventFrameDetached > () ?) , super :: browser_protocol :: page :: EventFrameSubtreeWillBeDetached :: IDENTIFIER => CdpEvent :: PageFrameSubtreeWillBeDetached (map . next_value :: < super :: browser_protocol :: page :: EventFrameSubtreeWillBeDetached > () ?) , super :: browser_protocol :: page :: EventFrameNavigated :: IDENTIFIER => CdpEvent :: PageFrameNavigated (Box :: new (map . next_value :: < super :: browser_protocol :: page :: EventFrameNavigated > () ?)) , super :: browser_protocol :: page :: EventDocumentOpened :: IDENTIFIER => CdpEvent :: PageDocumentOpened (Box :: new (map . next_value :: < super :: browser_protocol :: page :: EventDocumentOpened > () ?)) , super :: browser_protocol :: page :: EventFrameResized :: IDENTIFIER => CdpEvent :: PageFrameResized (map . next_value :: < super :: browser_protocol :: page :: EventFrameResized > () ?) , super :: browser_protocol :: page :: EventFrameStartedNavigating :: IDENTIFIER => CdpEvent :: PageFrameStartedNavigating (map . next_value :: < super :: browser_protocol :: page :: EventFrameStartedNavigating > () ?) , super :: browser_protocol :: page :: EventFrameRequestedNavigation :: IDENTIFIER => CdpEvent :: PageFrameRequestedNavigation (map . next_value :: < super :: browser_protocol :: page :: EventFrameRequestedNavigation > () ?) , super :: browser_protocol :: page :: EventFrameStartedLoading :: IDENTIFIER => CdpEvent :: PageFrameStartedLoading (map . next_value :: < super :: browser_protocol :: page :: EventFrameStartedLoading > () ?) , super :: browser_protocol :: page :: EventFrameStoppedLoading :: IDENTIFIER => CdpEvent :: PageFrameStoppedLoading (map . next_value :: < super :: browser_protocol :: page :: EventFrameStoppedLoading > () ?) , super :: browser_protocol :: page :: EventInterstitialHidden :: IDENTIFIER => CdpEvent :: PageInterstitialHidden (map . next_value :: < super :: browser_protocol :: page :: EventInterstitialHidden > () ?) , super :: browser_protocol :: page :: EventInterstitialShown :: IDENTIFIER => CdpEvent :: PageInterstitialShown (map . next_value :: < super :: browser_protocol :: page :: EventInterstitialShown > () ?) , super :: browser_protocol :: page :: EventJavascriptDialogClosed :: IDENTIFIER => CdpEvent :: PageJavascriptDialogClosed (map . next_value :: < super :: browser_protocol :: page :: EventJavascriptDialogClosed > () ?) , super :: browser_protocol :: page :: EventJavascriptDialogOpening :: IDENTIFIER => CdpEvent :: PageJavascriptDialogOpening (map . next_value :: < super :: browser_protocol :: page :: EventJavascriptDialogOpening > () ?) , super :: browser_protocol :: page :: EventLifecycleEvent :: IDENTIFIER => CdpEvent :: PageLifecycleEvent (map . next_value :: < super :: browser_protocol :: page :: EventLifecycleEvent > () ?) , super :: browser_protocol :: page :: EventBackForwardCacheNotUsed :: IDENTIFIER => CdpEvent :: PageBackForwardCacheNotUsed (map . next_value :: < super :: browser_protocol :: page :: EventBackForwardCacheNotUsed > () ?) , super :: browser_protocol :: page :: EventLoadEventFired :: IDENTIFIER => CdpEvent :: PageLoadEventFired (map . next_value :: < super :: browser_protocol :: page :: EventLoadEventFired > () ?) , super :: browser_protocol :: page :: EventNavigatedWithinDocument :: IDENTIFIER => CdpEvent :: PageNavigatedWithinDocument (map . next_value :: < super :: browser_protocol :: page :: EventNavigatedWithinDocument > () ?) , super :: browser_protocol :: page :: EventScreencastFrame :: IDENTIFIER => CdpEvent :: PageScreencastFrame (map . next_value :: < super :: browser_protocol :: page :: EventScreencastFrame > () ?) , super :: browser_protocol :: page :: EventScreencastVisibilityChanged :: IDENTIFIER => CdpEvent :: PageScreencastVisibilityChanged (map . next_value :: < super :: browser_protocol :: page :: EventScreencastVisibilityChanged > () ?) , super :: browser_protocol :: page :: EventWindowOpen :: IDENTIFIER => CdpEvent :: PageWindowOpen (map . next_value :: < super :: browser_protocol :: page :: EventWindowOpen > () ?) , super :: browser_protocol :: page :: EventCompilationCacheProduced :: IDENTIFIER => CdpEvent :: PageCompilationCacheProduced (map . next_value :: < super :: browser_protocol :: page :: EventCompilationCacheProduced > () ?) , super :: browser_protocol :: performance :: EventMetrics :: IDENTIFIER => CdpEvent :: PerformanceMetrics (map . next_value :: < super :: browser_protocol :: performance :: EventMetrics > () ?) , super :: browser_protocol :: security :: EventVisibleSecurityStateChanged :: IDENTIFIER => CdpEvent :: SecurityVisibleSecurityStateChanged (Box :: new (map . next_value :: < super :: browser_protocol :: security :: EventVisibleSecurityStateChanged > () ?)) , super :: browser_protocol :: target :: EventAttachedToTarget :: IDENTIFIER => CdpEvent :: TargetAttachedToTarget (Box :: new (map . next_value :: < super :: browser_protocol :: target :: EventAttachedToTarget > () ?)) , super :: browser_protocol :: target :: EventDetachedFromTarget :: IDENTIFIER => CdpEvent :: TargetDetachedFromTarget (map . next_value :: < super :: browser_protocol :: target :: EventDetachedFromTarget > () ?) , super :: browser_protocol :: target :: EventReceivedMessageFromTarget :: IDENTIFIER => CdpEvent :: TargetReceivedMessageFromTarget (map . next_value :: < super :: browser_protocol :: target :: EventReceivedMessageFromTarget > () ?) , super :: browser_protocol :: target :: EventTargetCreated :: IDENTIFIER => CdpEvent :: TargetTargetCreated (Box :: new (map . next_value :: < super :: browser_protocol :: target :: EventTargetCreated > () ?)) , super :: browser_protocol :: target :: EventTargetDestroyed :: IDENTIFIER => CdpEvent :: TargetTargetDestroyed (map . next_value :: < super :: browser_protocol :: target :: EventTargetDestroyed > () ?) , super :: browser_protocol :: target :: EventTargetCrashed :: IDENTIFIER => CdpEvent :: TargetTargetCrashed (map . next_value :: < super :: browser_protocol :: target :: EventTargetCrashed > () ?) , super :: browser_protocol :: target :: EventTargetInfoChanged :: IDENTIFIER => CdpEvent :: TargetTargetInfoChanged (Box :: new (map . next_value :: < super :: browser_protocol :: target :: EventTargetInfoChanged > () ?)) , _ => CdpEvent :: Other (map . next_value :: < serde_json :: Value > () ?) }) ;
+                                params = Some (match method . as_ref () . ok_or_else (|| de :: Error :: missing_field ("params")) ? . as_str () { super :: js_protocol :: debugger :: EventPaused :: IDENTIFIER => CdpEvent :: DebuggerPaused (map . next_value :: < super :: js_protocol :: debugger :: EventPaused > () ?) , super :: js_protocol :: debugger :: EventResumed :: IDENTIFIER => CdpEvent :: DebuggerResumed (map . next_value :: < super :: js_protocol :: debugger :: EventResumed > () ?) , super :: js_protocol :: debugger :: EventScriptFailedToParse :: IDENTIFIER => CdpEvent :: DebuggerScriptFailedToParse (Box :: new (map . next_value :: < super :: js_protocol :: debugger :: EventScriptFailedToParse > () ?)) , super :: js_protocol :: debugger :: EventScriptParsed :: IDENTIFIER => CdpEvent :: DebuggerScriptParsed (Box :: new (map . next_value :: < super :: js_protocol :: debugger :: EventScriptParsed > () ?)) , super :: js_protocol :: runtime :: EventBindingCalled :: IDENTIFIER => CdpEvent :: RuntimeBindingCalled (map . next_value :: < super :: js_protocol :: runtime :: EventBindingCalled > () ?) , super :: js_protocol :: runtime :: EventConsoleApiCalled :: IDENTIFIER => CdpEvent :: RuntimeConsoleApiCalled (map . next_value :: < super :: js_protocol :: runtime :: EventConsoleApiCalled > () ?) , super :: js_protocol :: runtime :: EventExceptionRevoked :: IDENTIFIER => CdpEvent :: RuntimeExceptionRevoked (map . next_value :: < super :: js_protocol :: runtime :: EventExceptionRevoked > () ?) , super :: js_protocol :: runtime :: EventExceptionThrown :: IDENTIFIER => CdpEvent :: RuntimeExceptionThrown (Box :: new (map . next_value :: < super :: js_protocol :: runtime :: EventExceptionThrown > () ?)) , super :: js_protocol :: runtime :: EventExecutionContextCreated :: IDENTIFIER => CdpEvent :: RuntimeExecutionContextCreated (map . next_value :: < super :: js_protocol :: runtime :: EventExecutionContextCreated > () ?) , super :: js_protocol :: runtime :: EventExecutionContextDestroyed :: IDENTIFIER => CdpEvent :: RuntimeExecutionContextDestroyed (map . next_value :: < super :: js_protocol :: runtime :: EventExecutionContextDestroyed > () ?) , super :: js_protocol :: runtime :: EventExecutionContextsCleared :: IDENTIFIER => CdpEvent :: RuntimeExecutionContextsCleared (map . next_value :: < super :: js_protocol :: runtime :: EventExecutionContextsCleared > () ?) , super :: js_protocol :: runtime :: EventInspectRequested :: IDENTIFIER => CdpEvent :: RuntimeInspectRequested (Box :: new (map . next_value :: < super :: js_protocol :: runtime :: EventInspectRequested > () ?)) , super :: browser_protocol :: browser :: EventDownloadWillBegin :: IDENTIFIER => CdpEvent :: BrowserDownloadWillBegin (map . next_value :: < super :: browser_protocol :: browser :: EventDownloadWillBegin > () ?) , super :: browser_protocol :: browser :: EventDownloadProgress :: IDENTIFIER => CdpEvent :: BrowserDownloadProgress (map . next_value :: < super :: browser_protocol :: browser :: EventDownloadProgress > () ?) , super :: browser_protocol :: css :: EventFontsUpdated :: IDENTIFIER => CdpEvent :: CssFontsUpdated (Box :: new (map . next_value :: < super :: browser_protocol :: css :: EventFontsUpdated > () ?)) , super :: browser_protocol :: css :: EventMediaQueryResultChanged :: IDENTIFIER => CdpEvent :: CssMediaQueryResultChanged (map . next_value :: < super :: browser_protocol :: css :: EventMediaQueryResultChanged > () ?) , super :: browser_protocol :: css :: EventStyleSheetAdded :: IDENTIFIER => CdpEvent :: CssStyleSheetAdded (map . next_value :: < super :: browser_protocol :: css :: EventStyleSheetAdded > () ?) , super :: browser_protocol :: css :: EventStyleSheetChanged :: IDENTIFIER => CdpEvent :: CssStyleSheetChanged (map . next_value :: < super :: browser_protocol :: css :: EventStyleSheetChanged > () ?) , super :: browser_protocol :: css :: EventStyleSheetRemoved :: IDENTIFIER => CdpEvent :: CssStyleSheetRemoved (map . next_value :: < super :: browser_protocol :: css :: EventStyleSheetRemoved > () ?) , super :: browser_protocol :: css :: EventComputedStyleUpdated :: IDENTIFIER => CdpEvent :: CssComputedStyleUpdated (map . next_value :: < super :: browser_protocol :: css :: EventComputedStyleUpdated > () ?) , super :: browser_protocol :: dom :: EventAttributeModified :: IDENTIFIER => CdpEvent :: DomAttributeModified (map . next_value :: < super :: browser_protocol :: dom :: EventAttributeModified > () ?) , super :: browser_protocol :: dom :: EventAdoptedStyleSheetsModified :: IDENTIFIER => CdpEvent :: DomAdoptedStyleSheetsModified (map . next_value :: < super :: browser_protocol :: dom :: EventAdoptedStyleSheetsModified > () ?) , super :: browser_protocol :: dom :: EventAttributeRemoved :: IDENTIFIER => CdpEvent :: DomAttributeRemoved (map . next_value :: < super :: browser_protocol :: dom :: EventAttributeRemoved > () ?) , super :: browser_protocol :: dom :: EventCharacterDataModified :: IDENTIFIER => CdpEvent :: DomCharacterDataModified (map . next_value :: < super :: browser_protocol :: dom :: EventCharacterDataModified > () ?) , super :: browser_protocol :: dom :: EventChildNodeCountUpdated :: IDENTIFIER => CdpEvent :: DomChildNodeCountUpdated (map . next_value :: < super :: browser_protocol :: dom :: EventChildNodeCountUpdated > () ?) , super :: browser_protocol :: dom :: EventChildNodeInserted :: IDENTIFIER => CdpEvent :: DomChildNodeInserted (Box :: new (map . next_value :: < super :: browser_protocol :: dom :: EventChildNodeInserted > () ?)) , super :: browser_protocol :: dom :: EventChildNodeRemoved :: IDENTIFIER => CdpEvent :: DomChildNodeRemoved (map . next_value :: < super :: browser_protocol :: dom :: EventChildNodeRemoved > () ?) , super :: browser_protocol :: dom :: EventDistributedNodesUpdated :: IDENTIFIER => CdpEvent :: DomDistributedNodesUpdated (map . next_value :: < super :: browser_protocol :: dom :: EventDistributedNodesUpdated > () ?) , super :: browser_protocol :: dom :: EventDocumentUpdated :: IDENTIFIER => CdpEvent :: DomDocumentUpdated (map . next_value :: < super :: browser_protocol :: dom :: EventDocumentUpdated > () ?) , super :: browser_protocol :: dom :: EventInlineStyleInvalidated :: IDENTIFIER => CdpEvent :: DomInlineStyleInvalidated (map . next_value :: < super :: browser_protocol :: dom :: EventInlineStyleInvalidated > () ?) , super :: browser_protocol :: dom :: EventPseudoElementAdded :: IDENTIFIER => CdpEvent :: DomPseudoElementAdded (Box :: new (map . next_value :: < super :: browser_protocol :: dom :: EventPseudoElementAdded > () ?)) , super :: browser_protocol :: dom :: EventTopLayerElementsUpdated :: IDENTIFIER => CdpEvent :: DomTopLayerElementsUpdated (map . next_value :: < super :: browser_protocol :: dom :: EventTopLayerElementsUpdated > () ?) , super :: browser_protocol :: dom :: EventScrollableFlagUpdated :: IDENTIFIER => CdpEvent :: DomScrollableFlagUpdated (map . next_value :: < super :: browser_protocol :: dom :: EventScrollableFlagUpdated > () ?) , super :: browser_protocol :: dom :: EventAdRelatedStateUpdated :: IDENTIFIER => CdpEvent :: DomAdRelatedStateUpdated (map . next_value :: < super :: browser_protocol :: dom :: EventAdRelatedStateUpdated > () ?) , super :: browser_protocol :: dom :: EventAffectedByStartingStylesFlagUpdated :: IDENTIFIER => CdpEvent :: DomAffectedByStartingStylesFlagUpdated (map . next_value :: < super :: browser_protocol :: dom :: EventAffectedByStartingStylesFlagUpdated > () ?) , super :: browser_protocol :: dom :: EventPseudoElementRemoved :: IDENTIFIER => CdpEvent :: DomPseudoElementRemoved (map . next_value :: < super :: browser_protocol :: dom :: EventPseudoElementRemoved > () ?) , super :: browser_protocol :: dom :: EventSetChildNodes :: IDENTIFIER => CdpEvent :: DomSetChildNodes (map . next_value :: < super :: browser_protocol :: dom :: EventSetChildNodes > () ?) , super :: browser_protocol :: dom :: EventShadowRootPopped :: IDENTIFIER => CdpEvent :: DomShadowRootPopped (map . next_value :: < super :: browser_protocol :: dom :: EventShadowRootPopped > () ?) , super :: browser_protocol :: dom :: EventShadowRootPushed :: IDENTIFIER => CdpEvent :: DomShadowRootPushed (Box :: new (map . next_value :: < super :: browser_protocol :: dom :: EventShadowRootPushed > () ?)) , super :: browser_protocol :: emulation :: EventVirtualTimeBudgetExpired :: IDENTIFIER => CdpEvent :: EmulationVirtualTimeBudgetExpired (map . next_value :: < super :: browser_protocol :: emulation :: EventVirtualTimeBudgetExpired > () ?) , super :: browser_protocol :: emulation :: EventScreenOrientationLockChanged :: IDENTIFIER => CdpEvent :: EmulationScreenOrientationLockChanged (map . next_value :: < super :: browser_protocol :: emulation :: EventScreenOrientationLockChanged > () ?) , super :: browser_protocol :: fetch :: EventRequestPaused :: IDENTIFIER => CdpEvent :: FetchRequestPaused (Box :: new (map . next_value :: < super :: browser_protocol :: fetch :: EventRequestPaused > () ?)) , super :: browser_protocol :: fetch :: EventAuthRequired :: IDENTIFIER => CdpEvent :: FetchAuthRequired (Box :: new (map . next_value :: < super :: browser_protocol :: fetch :: EventAuthRequired > () ?)) , super :: browser_protocol :: input :: EventDragIntercepted :: IDENTIFIER => CdpEvent :: InputDragIntercepted (map . next_value :: < super :: browser_protocol :: input :: EventDragIntercepted > () ?) , super :: browser_protocol :: network :: EventDataReceived :: IDENTIFIER => CdpEvent :: NetworkDataReceived (map . next_value :: < super :: browser_protocol :: network :: EventDataReceived > () ?) , super :: browser_protocol :: network :: EventEventSourceMessageReceived :: IDENTIFIER => CdpEvent :: NetworkEventSourceMessageReceived (map . next_value :: < super :: browser_protocol :: network :: EventEventSourceMessageReceived > () ?) , super :: browser_protocol :: network :: EventLoadingFailed :: IDENTIFIER => CdpEvent :: NetworkLoadingFailed (map . next_value :: < super :: browser_protocol :: network :: EventLoadingFailed > () ?) , super :: browser_protocol :: network :: EventLoadingFinished :: IDENTIFIER => CdpEvent :: NetworkLoadingFinished (map . next_value :: < super :: browser_protocol :: network :: EventLoadingFinished > () ?) , super :: browser_protocol :: network :: EventRequestServedFromCache :: IDENTIFIER => CdpEvent :: NetworkRequestServedFromCache (map . next_value :: < super :: browser_protocol :: network :: EventRequestServedFromCache > () ?) , super :: browser_protocol :: network :: EventRequestWillBeSent :: IDENTIFIER => CdpEvent :: NetworkRequestWillBeSent (Box :: new (map . next_value :: < super :: browser_protocol :: network :: EventRequestWillBeSent > () ?)) , super :: browser_protocol :: network :: EventResourceChangedPriority :: IDENTIFIER => CdpEvent :: NetworkResourceChangedPriority (map . next_value :: < super :: browser_protocol :: network :: EventResourceChangedPriority > () ?) , super :: browser_protocol :: network :: EventSignedExchangeReceived :: IDENTIFIER => CdpEvent :: NetworkSignedExchangeReceived (Box :: new (map . next_value :: < super :: browser_protocol :: network :: EventSignedExchangeReceived > () ?)) , super :: browser_protocol :: network :: EventResponseReceived :: IDENTIFIER => CdpEvent :: NetworkResponseReceived (Box :: new (map . next_value :: < super :: browser_protocol :: network :: EventResponseReceived > () ?)) , super :: browser_protocol :: network :: EventWebSocketClosed :: IDENTIFIER => CdpEvent :: NetworkWebSocketClosed (map . next_value :: < super :: browser_protocol :: network :: EventWebSocketClosed > () ?) , super :: browser_protocol :: network :: EventWebSocketCreated :: IDENTIFIER => CdpEvent :: NetworkWebSocketCreated (Box :: new (map . next_value :: < super :: browser_protocol :: network :: EventWebSocketCreated > () ?)) , super :: browser_protocol :: network :: EventWebSocketFrameError :: IDENTIFIER => CdpEvent :: NetworkWebSocketFrameError (map . next_value :: < super :: browser_protocol :: network :: EventWebSocketFrameError > () ?) , super :: browser_protocol :: network :: EventWebSocketFrameReceived :: IDENTIFIER => CdpEvent :: NetworkWebSocketFrameReceived (map . next_value :: < super :: browser_protocol :: network :: EventWebSocketFrameReceived > () ?) , super :: browser_protocol :: network :: EventWebSocketFrameSent :: IDENTIFIER => CdpEvent :: NetworkWebSocketFrameSent (map . next_value :: < super :: browser_protocol :: network :: EventWebSocketFrameSent > () ?) , super :: browser_protocol :: network :: EventWebSocketHandshakeResponseReceived :: IDENTIFIER => CdpEvent :: NetworkWebSocketHandshakeResponseReceived (map . next_value :: < super :: browser_protocol :: network :: EventWebSocketHandshakeResponseReceived > () ?) , super :: browser_protocol :: network :: EventWebSocketWillSendHandshakeRequest :: IDENTIFIER => CdpEvent :: NetworkWebSocketWillSendHandshakeRequest (map . next_value :: < super :: browser_protocol :: network :: EventWebSocketWillSendHandshakeRequest > () ?) , super :: browser_protocol :: network :: EventWebTransportCreated :: IDENTIFIER => CdpEvent :: NetworkWebTransportCreated (Box :: new (map . next_value :: < super :: browser_protocol :: network :: EventWebTransportCreated > () ?)) , super :: browser_protocol :: network :: EventWebTransportConnectionEstablished :: IDENTIFIER => CdpEvent :: NetworkWebTransportConnectionEstablished (map . next_value :: < super :: browser_protocol :: network :: EventWebTransportConnectionEstablished > () ?) , super :: browser_protocol :: network :: EventWebTransportClosed :: IDENTIFIER => CdpEvent :: NetworkWebTransportClosed (map . next_value :: < super :: browser_protocol :: network :: EventWebTransportClosed > () ?) , super :: browser_protocol :: network :: EventDirectTcpSocketCreated :: IDENTIFIER => CdpEvent :: NetworkDirectTcpSocketCreated (Box :: new (map . next_value :: < super :: browser_protocol :: network :: EventDirectTcpSocketCreated > () ?)) , super :: browser_protocol :: network :: EventDirectTcpSocketOpened :: IDENTIFIER => CdpEvent :: NetworkDirectTcpSocketOpened (map . next_value :: < super :: browser_protocol :: network :: EventDirectTcpSocketOpened > () ?) , super :: browser_protocol :: network :: EventDirectTcpSocketAborted :: IDENTIFIER => CdpEvent :: NetworkDirectTcpSocketAborted (map . next_value :: < super :: browser_protocol :: network :: EventDirectTcpSocketAborted > () ?) , super :: browser_protocol :: network :: EventDirectTcpSocketClosed :: IDENTIFIER => CdpEvent :: NetworkDirectTcpSocketClosed (map . next_value :: < super :: browser_protocol :: network :: EventDirectTcpSocketClosed > () ?) , super :: browser_protocol :: network :: EventDirectTcpSocketChunkSent :: IDENTIFIER => CdpEvent :: NetworkDirectTcpSocketChunkSent (map . next_value :: < super :: browser_protocol :: network :: EventDirectTcpSocketChunkSent > () ?) , super :: browser_protocol :: network :: EventDirectTcpSocketChunkReceived :: IDENTIFIER => CdpEvent :: NetworkDirectTcpSocketChunkReceived (map . next_value :: < super :: browser_protocol :: network :: EventDirectTcpSocketChunkReceived > () ?) , super :: browser_protocol :: network :: EventDirectUdpSocketJoinedMulticastGroup :: IDENTIFIER => CdpEvent :: NetworkDirectUdpSocketJoinedMulticastGroup (map . next_value :: < super :: browser_protocol :: network :: EventDirectUdpSocketJoinedMulticastGroup > () ?) , super :: browser_protocol :: network :: EventDirectUdpSocketLeftMulticastGroup :: IDENTIFIER => CdpEvent :: NetworkDirectUdpSocketLeftMulticastGroup (map . next_value :: < super :: browser_protocol :: network :: EventDirectUdpSocketLeftMulticastGroup > () ?) , super :: browser_protocol :: network :: EventDirectUdpSocketCreated :: IDENTIFIER => CdpEvent :: NetworkDirectUdpSocketCreated (Box :: new (map . next_value :: < super :: browser_protocol :: network :: EventDirectUdpSocketCreated > () ?)) , super :: browser_protocol :: network :: EventDirectUdpSocketOpened :: IDENTIFIER => CdpEvent :: NetworkDirectUdpSocketOpened (map . next_value :: < super :: browser_protocol :: network :: EventDirectUdpSocketOpened > () ?) , super :: browser_protocol :: network :: EventDirectUdpSocketAborted :: IDENTIFIER => CdpEvent :: NetworkDirectUdpSocketAborted (map . next_value :: < super :: browser_protocol :: network :: EventDirectUdpSocketAborted > () ?) , super :: browser_protocol :: network :: EventDirectUdpSocketClosed :: IDENTIFIER => CdpEvent :: NetworkDirectUdpSocketClosed (map . next_value :: < super :: browser_protocol :: network :: EventDirectUdpSocketClosed > () ?) , super :: browser_protocol :: network :: EventDirectUdpSocketChunkSent :: IDENTIFIER => CdpEvent :: NetworkDirectUdpSocketChunkSent (map . next_value :: < super :: browser_protocol :: network :: EventDirectUdpSocketChunkSent > () ?) , super :: browser_protocol :: network :: EventDirectUdpSocketChunkReceived :: IDENTIFIER => CdpEvent :: NetworkDirectUdpSocketChunkReceived (map . next_value :: < super :: browser_protocol :: network :: EventDirectUdpSocketChunkReceived > () ?) , super :: browser_protocol :: network :: EventRequestWillBeSentExtraInfo :: IDENTIFIER => CdpEvent :: NetworkRequestWillBeSentExtraInfo (map . next_value :: < super :: browser_protocol :: network :: EventRequestWillBeSentExtraInfo > () ?) , super :: browser_protocol :: network :: EventResponseReceivedExtraInfo :: IDENTIFIER => CdpEvent :: NetworkResponseReceivedExtraInfo (Box :: new (map . next_value :: < super :: browser_protocol :: network :: EventResponseReceivedExtraInfo > () ?)) , super :: browser_protocol :: network :: EventResponseReceivedEarlyHints :: IDENTIFIER => CdpEvent :: NetworkResponseReceivedEarlyHints (map . next_value :: < super :: browser_protocol :: network :: EventResponseReceivedEarlyHints > () ?) , super :: browser_protocol :: network :: EventTrustTokenOperationDone :: IDENTIFIER => CdpEvent :: NetworkTrustTokenOperationDone (map . next_value :: < super :: browser_protocol :: network :: EventTrustTokenOperationDone > () ?) , super :: browser_protocol :: network :: EventPolicyUpdated :: IDENTIFIER => CdpEvent :: NetworkPolicyUpdated (map . next_value :: < super :: browser_protocol :: network :: EventPolicyUpdated > () ?) , super :: browser_protocol :: network :: EventReportingApiReportAdded :: IDENTIFIER => CdpEvent :: NetworkReportingApiReportAdded (map . next_value :: < super :: browser_protocol :: network :: EventReportingApiReportAdded > () ?) , super :: browser_protocol :: network :: EventReportingApiReportUpdated :: IDENTIFIER => CdpEvent :: NetworkReportingApiReportUpdated (map . next_value :: < super :: browser_protocol :: network :: EventReportingApiReportUpdated > () ?) , super :: browser_protocol :: network :: EventReportingApiEndpointsChangedForOrigin :: IDENTIFIER => CdpEvent :: NetworkReportingApiEndpointsChangedForOrigin (map . next_value :: < super :: browser_protocol :: network :: EventReportingApiEndpointsChangedForOrigin > () ?) , super :: browser_protocol :: network :: EventDeviceBoundSessionsAdded :: IDENTIFIER => CdpEvent :: NetworkDeviceBoundSessionsAdded (map . next_value :: < super :: browser_protocol :: network :: EventDeviceBoundSessionsAdded > () ?) , super :: browser_protocol :: network :: EventDeviceBoundSessionEventOccurred :: IDENTIFIER => CdpEvent :: NetworkDeviceBoundSessionEventOccurred (Box :: new (map . next_value :: < super :: browser_protocol :: network :: EventDeviceBoundSessionEventOccurred > () ?)) , super :: browser_protocol :: page :: EventDomContentEventFired :: IDENTIFIER => CdpEvent :: PageDomContentEventFired (map . next_value :: < super :: browser_protocol :: page :: EventDomContentEventFired > () ?) , super :: browser_protocol :: page :: EventFileChooserOpened :: IDENTIFIER => CdpEvent :: PageFileChooserOpened (map . next_value :: < super :: browser_protocol :: page :: EventFileChooserOpened > () ?) , super :: browser_protocol :: page :: EventFrameAttached :: IDENTIFIER => CdpEvent :: PageFrameAttached (map . next_value :: < super :: browser_protocol :: page :: EventFrameAttached > () ?) , super :: browser_protocol :: page :: EventFrameDetached :: IDENTIFIER => CdpEvent :: PageFrameDetached (map . next_value :: < super :: browser_protocol :: page :: EventFrameDetached > () ?) , super :: browser_protocol :: page :: EventFrameSubtreeWillBeDetached :: IDENTIFIER => CdpEvent :: PageFrameSubtreeWillBeDetached (map . next_value :: < super :: browser_protocol :: page :: EventFrameSubtreeWillBeDetached > () ?) , super :: browser_protocol :: page :: EventFrameNavigated :: IDENTIFIER => CdpEvent :: PageFrameNavigated (Box :: new (map . next_value :: < super :: browser_protocol :: page :: EventFrameNavigated > () ?)) , super :: browser_protocol :: page :: EventDocumentOpened :: IDENTIFIER => CdpEvent :: PageDocumentOpened (Box :: new (map . next_value :: < super :: browser_protocol :: page :: EventDocumentOpened > () ?)) , super :: browser_protocol :: page :: EventFrameResized :: IDENTIFIER => CdpEvent :: PageFrameResized (map . next_value :: < super :: browser_protocol :: page :: EventFrameResized > () ?) , super :: browser_protocol :: page :: EventFrameStartedNavigating :: IDENTIFIER => CdpEvent :: PageFrameStartedNavigating (map . next_value :: < super :: browser_protocol :: page :: EventFrameStartedNavigating > () ?) , super :: browser_protocol :: page :: EventFrameRequestedNavigation :: IDENTIFIER => CdpEvent :: PageFrameRequestedNavigation (map . next_value :: < super :: browser_protocol :: page :: EventFrameRequestedNavigation > () ?) , super :: browser_protocol :: page :: EventFrameStartedLoading :: IDENTIFIER => CdpEvent :: PageFrameStartedLoading (map . next_value :: < super :: browser_protocol :: page :: EventFrameStartedLoading > () ?) , super :: browser_protocol :: page :: EventFrameStoppedLoading :: IDENTIFIER => CdpEvent :: PageFrameStoppedLoading (map . next_value :: < super :: browser_protocol :: page :: EventFrameStoppedLoading > () ?) , super :: browser_protocol :: page :: EventInterstitialHidden :: IDENTIFIER => CdpEvent :: PageInterstitialHidden (map . next_value :: < super :: browser_protocol :: page :: EventInterstitialHidden > () ?) , super :: browser_protocol :: page :: EventInterstitialShown :: IDENTIFIER => CdpEvent :: PageInterstitialShown (map . next_value :: < super :: browser_protocol :: page :: EventInterstitialShown > () ?) , super :: browser_protocol :: page :: EventJavascriptDialogClosed :: IDENTIFIER => CdpEvent :: PageJavascriptDialogClosed (map . next_value :: < super :: browser_protocol :: page :: EventJavascriptDialogClosed > () ?) , super :: browser_protocol :: page :: EventJavascriptDialogOpening :: IDENTIFIER => CdpEvent :: PageJavascriptDialogOpening (map . next_value :: < super :: browser_protocol :: page :: EventJavascriptDialogOpening > () ?) , super :: browser_protocol :: page :: EventLifecycleEvent :: IDENTIFIER => CdpEvent :: PageLifecycleEvent (map . next_value :: < super :: browser_protocol :: page :: EventLifecycleEvent > () ?) , super :: browser_protocol :: page :: EventBackForwardCacheNotUsed :: IDENTIFIER => CdpEvent :: PageBackForwardCacheNotUsed (map . next_value :: < super :: browser_protocol :: page :: EventBackForwardCacheNotUsed > () ?) , super :: browser_protocol :: page :: EventLoadEventFired :: IDENTIFIER => CdpEvent :: PageLoadEventFired (map . next_value :: < super :: browser_protocol :: page :: EventLoadEventFired > () ?) , super :: browser_protocol :: page :: EventNavigatedWithinDocument :: IDENTIFIER => CdpEvent :: PageNavigatedWithinDocument (map . next_value :: < super :: browser_protocol :: page :: EventNavigatedWithinDocument > () ?) , super :: browser_protocol :: page :: EventScreencastFrame :: IDENTIFIER => CdpEvent :: PageScreencastFrame (map . next_value :: < super :: browser_protocol :: page :: EventScreencastFrame > () ?) , super :: browser_protocol :: page :: EventScreencastVisibilityChanged :: IDENTIFIER => CdpEvent :: PageScreencastVisibilityChanged (map . next_value :: < super :: browser_protocol :: page :: EventScreencastVisibilityChanged > () ?) , super :: browser_protocol :: page :: EventWindowOpen :: IDENTIFIER => CdpEvent :: PageWindowOpen (map . next_value :: < super :: browser_protocol :: page :: EventWindowOpen > () ?) , super :: browser_protocol :: page :: EventCompilationCacheProduced :: IDENTIFIER => CdpEvent :: PageCompilationCacheProduced (map . next_value :: < super :: browser_protocol :: page :: EventCompilationCacheProduced > () ?) , super :: browser_protocol :: performance :: EventMetrics :: IDENTIFIER => CdpEvent :: PerformanceMetrics (map . next_value :: < super :: browser_protocol :: performance :: EventMetrics > () ?) , super :: browser_protocol :: security :: EventVisibleSecurityStateChanged :: IDENTIFIER => CdpEvent :: SecurityVisibleSecurityStateChanged (Box :: new (map . next_value :: < super :: browser_protocol :: security :: EventVisibleSecurityStateChanged > () ?)) , super :: browser_protocol :: target :: EventAttachedToTarget :: IDENTIFIER => CdpEvent :: TargetAttachedToTarget (Box :: new (map . next_value :: < super :: browser_protocol :: target :: EventAttachedToTarget > () ?)) , super :: browser_protocol :: target :: EventDetachedFromTarget :: IDENTIFIER => CdpEvent :: TargetDetachedFromTarget (map . next_value :: < super :: browser_protocol :: target :: EventDetachedFromTarget > () ?) , super :: browser_protocol :: target :: EventReceivedMessageFromTarget :: IDENTIFIER => CdpEvent :: TargetReceivedMessageFromTarget (map . next_value :: < super :: browser_protocol :: target :: EventReceivedMessageFromTarget > () ?) , super :: browser_protocol :: target :: EventTargetCreated :: IDENTIFIER => CdpEvent :: TargetTargetCreated (Box :: new (map . next_value :: < super :: browser_protocol :: target :: EventTargetCreated > () ?)) , super :: browser_protocol :: target :: EventTargetDestroyed :: IDENTIFIER => CdpEvent :: TargetTargetDestroyed (map . next_value :: < super :: browser_protocol :: target :: EventTargetDestroyed > () ?) , super :: browser_protocol :: target :: EventTargetCrashed :: IDENTIFIER => CdpEvent :: TargetTargetCrashed (map . next_value :: < super :: browser_protocol :: target :: EventTargetCrashed > () ?) , super :: browser_protocol :: target :: EventTargetInfoChanged :: IDENTIFIER => CdpEvent :: TargetTargetInfoChanged (Box :: new (map . next_value :: < super :: browser_protocol :: target :: EventTargetInfoChanged > () ?)) , _ => CdpEvent :: Other (map . next_value :: < serde_json :: Value > () ?) }) ;
                             }
                         }
                     }
@@ -1151,14 +1151,14 @@ pub mod events {
         type Error = CdpEvent;
         fn try_from(event: CdpEvent) -> Result<Self, Self::Error> {
             match event {
-                CdpEvent::DebuggerPaused(val) => Ok(*val),
+                CdpEvent::DebuggerPaused(val) => Ok(val),
                 _ => Err(event),
             }
         }
     }
     impl From<super::js_protocol::debugger::EventPaused> for CdpEvent {
         fn from(el: super::js_protocol::debugger::EventPaused) -> CdpEvent {
-            CdpEvent::DebuggerPaused(Box::new(el))
+            CdpEvent::DebuggerPaused(el)
         }
     }
     impl std::convert::TryFrom<CdpEvent>
@@ -2207,8 +2207,8 @@ pub mod events {
             CdpEvent::NetworkWebSocketFrameSent(el)
         }
     }
-    impl std :: convert :: TryFrom < CdpEvent > for super :: browser_protocol :: network :: EventWebSocketHandshakeResponseReceived { type Error = CdpEvent ; fn try_from (event : CdpEvent) -> Result < Self , Self :: Error > { match event { CdpEvent :: NetworkWebSocketHandshakeResponseReceived (val) => Ok (* val) , _ => Err (event) } } }
-    impl From < super :: browser_protocol :: network :: EventWebSocketHandshakeResponseReceived > for CdpEvent { fn from (el : super :: browser_protocol :: network :: EventWebSocketHandshakeResponseReceived) -> CdpEvent { CdpEvent :: NetworkWebSocketHandshakeResponseReceived (Box :: new (el)) } }
+    impl std :: convert :: TryFrom < CdpEvent > for super :: browser_protocol :: network :: EventWebSocketHandshakeResponseReceived { type Error = CdpEvent ; fn try_from (event : CdpEvent) -> Result < Self , Self :: Error > { match event { CdpEvent :: NetworkWebSocketHandshakeResponseReceived (val) => Ok (val) , _ => Err (event) } } }
+    impl From < super :: browser_protocol :: network :: EventWebSocketHandshakeResponseReceived > for CdpEvent { fn from (el : super :: browser_protocol :: network :: EventWebSocketHandshakeResponseReceived) -> CdpEvent { CdpEvent :: NetworkWebSocketHandshakeResponseReceived (el) } }
     impl std :: convert :: TryFrom < CdpEvent > for super :: browser_protocol :: network :: EventWebSocketWillSendHandshakeRequest { type Error = CdpEvent ; fn try_from (event : CdpEvent) -> Result < Self , Self :: Error > { match event { CdpEvent :: NetworkWebSocketWillSendHandshakeRequest (val) => Ok (val) , _ => Err (event) } } }
     impl From < super :: browser_protocol :: network :: EventWebSocketWillSendHandshakeRequest > for CdpEvent { fn from (el : super :: browser_protocol :: network :: EventWebSocketWillSendHandshakeRequest) -> CdpEvent { CdpEvent :: NetworkWebSocketWillSendHandshakeRequest (el) } }
     impl std::convert::TryFrom<CdpEvent>
@@ -2507,7 +2507,7 @@ pub mod events {
         type Error = CdpEvent;
         fn try_from(event: CdpEvent) -> Result<Self, Self::Error> {
             match event {
-                CdpEvent::NetworkRequestWillBeSentExtraInfo(val) => Ok(*val),
+                CdpEvent::NetworkRequestWillBeSentExtraInfo(val) => Ok(val),
                 _ => Err(event),
             }
         }
@@ -2518,7 +2518,7 @@ pub mod events {
         fn from(
             el : super :: browser_protocol :: network :: EventRequestWillBeSentExtraInfo,
         ) -> CdpEvent {
-            CdpEvent::NetworkRequestWillBeSentExtraInfo(Box::new(el))
+            CdpEvent::NetworkRequestWillBeSentExtraInfo(el)
         }
     }
     impl std::convert::TryFrom<CdpEvent>
@@ -2605,7 +2605,7 @@ pub mod events {
         type Error = CdpEvent;
         fn try_from(event: CdpEvent) -> Result<Self, Self::Error> {
             match event {
-                CdpEvent::NetworkReportingApiReportAdded(val) => Ok(*val),
+                CdpEvent::NetworkReportingApiReportAdded(val) => Ok(val),
                 _ => Err(event),
             }
         }
@@ -2616,7 +2616,7 @@ pub mod events {
         fn from(
             el: super::browser_protocol::network::EventReportingApiReportAdded,
         ) -> CdpEvent {
-            CdpEvent::NetworkReportingApiReportAdded(Box::new(el))
+            CdpEvent::NetworkReportingApiReportAdded(el)
         }
     }
     impl std::convert::TryFrom<CdpEvent>
@@ -2625,7 +2625,7 @@ pub mod events {
         type Error = CdpEvent;
         fn try_from(event: CdpEvent) -> Result<Self, Self::Error> {
             match event {
-                CdpEvent::NetworkReportingApiReportUpdated(val) => Ok(*val),
+                CdpEvent::NetworkReportingApiReportUpdated(val) => Ok(val),
                 _ => Err(event),
             }
         }
@@ -2636,7 +2636,7 @@ pub mod events {
         fn from(
             el : super :: browser_protocol :: network :: EventReportingApiReportUpdated,
         ) -> CdpEvent {
-            CdpEvent::NetworkReportingApiReportUpdated(Box::new(el))
+            CdpEvent::NetworkReportingApiReportUpdated(el)
         }
     }
     impl std :: convert :: TryFrom < CdpEvent > for super :: browser_protocol :: network :: EventReportingApiEndpointsChangedForOrigin { type Error = CdpEvent ; fn try_from (event : CdpEvent) -> Result < Self , Self :: Error > { match event { CdpEvent :: NetworkReportingApiEndpointsChangedForOrigin (val) => Ok (val) , _ => Err (event) } } }
@@ -5182,7 +5182,7 @@ pub mod events {
         (match $ ev : ident { $ builtin : expr , $ custom : expr }) => {{
             match $ev {
                 CdpEvent::DebuggerPaused(event) => {
-                    $builtin(*event);
+                    $builtin(event);
                 }
                 CdpEvent::DebuggerResumed(event) => {
                     $builtin(event);
@@ -5356,7 +5356,7 @@ pub mod events {
                     $builtin(event);
                 }
                 CdpEvent::NetworkWebSocketHandshakeResponseReceived(event) => {
-                    $builtin(*event);
+                    $builtin(event);
                 }
                 CdpEvent::NetworkWebSocketWillSendHandshakeRequest(event) => {
                     $builtin(event);
@@ -5413,7 +5413,7 @@ pub mod events {
                     $builtin(event);
                 }
                 CdpEvent::NetworkRequestWillBeSentExtraInfo(event) => {
-                    $builtin(*event);
+                    $builtin(event);
                 }
                 CdpEvent::NetworkResponseReceivedExtraInfo(event) => {
                     $builtin(*event);
@@ -5428,10 +5428,10 @@ pub mod events {
                     $builtin(event);
                 }
                 CdpEvent::NetworkReportingApiReportAdded(event) => {
-                    $builtin(*event);
+                    $builtin(event);
                 }
                 CdpEvent::NetworkReportingApiReportUpdated(event) => {
-                    $builtin(*event);
+                    $builtin(event);
                 }
                 CdpEvent::NetworkReportingApiEndpointsChangedForOrigin(
                     event,
@@ -6021,6 +6021,14 @@ pub mod js_protocol {
             #[serde(rename = "endLocation")]
             #[serde(skip_serializing_if = "Option::is_none")]
             pub end_location: Option<Location>,
+            #[doc = "Present if the scope has no variable values to show. Absent means that\nthe scope declares at least one variable with an available value.\nEmpty scopes are retained in the scope chain because\nthey can be targeted via `evaluateOnCallFrame` (using `scopeNumber`) or\nmatched against scopes in source maps."]
+            #[serde(rename = "emptyReason")]
+            #[serde(skip_serializing_if = "Option::is_none")]
+            #[serde(default)]
+            #[serde(
+                deserialize_with = "super::super::de::deserialize_from_str_optional"
+            )]
+            pub empty_reason: Option<ScopeEmptyReason>,
         }
         #[doc = "Scope type."]
         #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -6082,6 +6090,38 @@ pub mod js_protocol {
                 }
             }
         }
+        #[doc = "Present if the scope has no variable values to show. Absent means that\nthe scope declares at least one variable with an available value.\nEmpty scopes are retained in the scope chain because\nthey can be targeted via `evaluateOnCallFrame` (using `scopeNumber`) or\nmatched against scopes in source maps."]
+        #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+        pub enum ScopeEmptyReason {
+            #[doc = "The scope does not declare any variables."]
+            #[serde(rename = "no-variables")]
+            NoVariables,
+            #[doc = "The scope declares variables, but none of their values are available\n(e.g. because they were optimized out or are in their TDZ)."]
+            #[serde(rename = "all-unavailable")]
+            AllUnavailable,
+        }
+        impl AsRef<str> for ScopeEmptyReason {
+            fn as_ref(&self) -> &str {
+                match self {
+                    ScopeEmptyReason::NoVariables => "no-variables",
+                    ScopeEmptyReason::AllUnavailable => "all-unavailable",
+                }
+            }
+        }
+        impl ::std::str::FromStr for ScopeEmptyReason {
+            type Err = String;
+            fn from_str(s: &str) -> Result<Self, Self::Err> {
+                match s {
+                    "no-variables" | "NoVariables" => {
+                        Ok(ScopeEmptyReason::NoVariables)
+                    }
+                    "all-unavailable" | "AllUnavailable" => {
+                        Ok(ScopeEmptyReason::AllUnavailable)
+                    }
+                    _ => Err(s.to_string()),
+                }
+            }
+        }
         impl Scope {
             pub fn new(
                 r#type: impl Into<ScopeType>,
@@ -6093,6 +6133,7 @@ pub mod js_protocol {
                     name: None,
                     start_location: None,
                     end_location: None,
+                    empty_reason: None,
                 }
             }
         }
@@ -6108,6 +6149,7 @@ pub mod js_protocol {
             name: Option<String>,
             start_location: Option<Location>,
             end_location: Option<Location>,
+            empty_reason: Option<ScopeEmptyReason>,
         }
         impl ScopeBuilder {
             pub fn r#type(mut self, r#type: impl Into<ScopeType>) -> Self {
@@ -6139,6 +6181,13 @@ pub mod js_protocol {
                 self.end_location = Some(end_location.into());
                 self
             }
+            pub fn empty_reason(
+                mut self,
+                empty_reason: impl Into<ScopeEmptyReason>,
+            ) -> Self {
+                self.empty_reason = Some(empty_reason.into());
+                self
+            }
             pub fn build(self) -> Result<Scope, String> {
                 Ok(Scope {
                     r#type: self.r#type.ok_or_else(|| {
@@ -6156,6 +6205,7 @@ pub mod js_protocol {
                     name: self.name,
                     start_location: self.start_location,
                     end_location: self.end_location,
+                    empty_reason: self.empty_reason,
                 })
             }
         }
@@ -9581,6 +9631,10 @@ pub mod js_protocol {
             #[serde(rename = "skipList")]
             #[serde(skip_serializing_if = "Option::is_none")]
             pub skip_list: Option<Vec<LocationRange>>,
+            #[doc = "Functions whose source range lies within one of the enterRanges are\nentered as if by stepInto, even when they are called (directly or\nindirectly) from a call that is stepped over."]
+            #[serde(rename = "enterRanges")]
+            #[serde(skip_serializing_if = "Option::is_none")]
+            pub enter_ranges: Option<Vec<LocationRange>>,
         }
         impl StepOverParams {
             pub fn builder() -> StepOverParamsBuilder {
@@ -9590,6 +9644,7 @@ pub mod js_protocol {
         #[derive(Default, Clone)]
         pub struct StepOverParamsBuilder {
             skip_list: Option<Vec<LocationRange>>,
+            enter_ranges: Option<Vec<LocationRange>>,
         }
         impl StepOverParamsBuilder {
             pub fn skip_list(
@@ -9611,9 +9666,29 @@ pub mod js_protocol {
                 }
                 self
             }
+            pub fn enter_range(
+                mut self,
+                enter_range: impl Into<LocationRange>,
+            ) -> Self {
+                let v = self.enter_ranges.get_or_insert(Vec::new());
+                v.push(enter_range.into());
+                self
+            }
+            pub fn enter_ranges<I, S>(mut self, enter_ranges: I) -> Self
+            where
+                I: IntoIterator<Item = S>,
+                S: Into<LocationRange>,
+            {
+                let v = self.enter_ranges.get_or_insert(Vec::new());
+                for val in enter_ranges {
+                    v.push(val.into());
+                }
+                self
+            }
             pub fn build(self) -> StepOverParams {
                 StepOverParams {
                     skip_list: self.skip_list,
+                    enter_ranges: self.enter_ranges,
                 }
             }
         }
@@ -10547,6 +10622,8 @@ pub mod js_protocol {
             Webassemblymemory,
             #[serde(rename = "wasmvalue")]
             Wasmvalue,
+            #[serde(rename = "deferredmodule")]
+            Deferredmodule,
             #[doc = "blink's subtypes."]
             #[serde(rename = "trustedtype")]
             Trustedtype,
@@ -10575,6 +10652,7 @@ pub mod js_protocol {
                         "webassemblymemory"
                     }
                     RemoteObjectSubtype::Wasmvalue => "wasmvalue",
+                    RemoteObjectSubtype::Deferredmodule => "deferredmodule",
                     RemoteObjectSubtype::Trustedtype => "trustedtype",
                 }
             }
@@ -10615,6 +10693,9 @@ pub mod js_protocol {
                     }
                     "wasmvalue" | "Wasmvalue" => {
                         Ok(RemoteObjectSubtype::Wasmvalue)
+                    }
+                    "deferredmodule" | "Deferredmodule" => {
+                        Ok(RemoteObjectSubtype::Deferredmodule)
                     }
                     "trustedtype" | "Trustedtype" => {
                         Ok(RemoteObjectSubtype::Trustedtype)
@@ -10934,6 +11015,8 @@ pub mod js_protocol {
             Webassemblymemory,
             #[serde(rename = "wasmvalue")]
             Wasmvalue,
+            #[serde(rename = "deferredmodule")]
+            Deferredmodule,
             #[doc = "blink's subtypes."]
             #[serde(rename = "trustedtype")]
             Trustedtype,
@@ -10962,6 +11045,7 @@ pub mod js_protocol {
                         "webassemblymemory"
                     }
                     ObjectPreviewSubtype::Wasmvalue => "wasmvalue",
+                    ObjectPreviewSubtype::Deferredmodule => "deferredmodule",
                     ObjectPreviewSubtype::Trustedtype => "trustedtype",
                 }
             }
@@ -11002,6 +11086,9 @@ pub mod js_protocol {
                     }
                     "wasmvalue" | "Wasmvalue" => {
                         Ok(ObjectPreviewSubtype::Wasmvalue)
+                    }
+                    "deferredmodule" | "Deferredmodule" => {
+                        Ok(ObjectPreviewSubtype::Deferredmodule)
                     }
                     "trustedtype" | "Trustedtype" => {
                         Ok(ObjectPreviewSubtype::Trustedtype)
@@ -11259,6 +11346,8 @@ pub mod js_protocol {
             Webassemblymemory,
             #[serde(rename = "wasmvalue")]
             Wasmvalue,
+            #[serde(rename = "deferredmodule")]
+            Deferredmodule,
             #[doc = "blink's subtypes."]
             #[serde(rename = "trustedtype")]
             Trustedtype,
@@ -11287,6 +11376,7 @@ pub mod js_protocol {
                         "webassemblymemory"
                     }
                     PropertyPreviewSubtype::Wasmvalue => "wasmvalue",
+                    PropertyPreviewSubtype::Deferredmodule => "deferredmodule",
                     PropertyPreviewSubtype::Trustedtype => "trustedtype",
                 }
             }
@@ -11333,6 +11423,9 @@ pub mod js_protocol {
                     }
                     "wasmvalue" | "Wasmvalue" => {
                         Ok(PropertyPreviewSubtype::Wasmvalue)
+                    }
+                    "deferredmodule" | "Deferredmodule" => {
+                        Ok(PropertyPreviewSubtype::Deferredmodule)
                     }
                     "trustedtype" | "Trustedtype" => {
                         Ok(PropertyPreviewSubtype::Trustedtype)
@@ -16728,7 +16821,7 @@ pub mod browser_protocol {
         #[doc = "Adds or updates a mock camera in the shared video capture device list for\ntest automation. The mock camera is not scoped to a particular page or\nframe and is removed when the DevTools session that created it disconnects.\n[addMockCamera](https://chromedevtools.github.io/devtools-protocol/tot/Browser/#method-addMockCamera)"]
         #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
         pub struct AddMockCameraParams {
-            #[doc = "Required non-empty identifier for the mock camera. This is mapped to an\ninternal virtual-device identifier and is not the MediaDeviceInfo.deviceId\nexposed to the page."]
+            #[doc = "Required non-empty identifier for the mock camera within the current\nDevTools session. Different sessions can use the same identifier\nwithout replacing each other's cameras. This is not the\nMediaDeviceInfo.deviceId exposed to the page."]
             #[serde(rename = "deviceId")]
             pub device_id: String,
         }
@@ -23168,6 +23261,81 @@ pub mod browser_protocol {
         pub struct ForceStartingStyleReturns {}
         impl cdp_types::Command for ForceStartingStyleParams {
             type Response = ForceStartingStyleReturns;
+        }
+        #[doc = "Forces a position-try option for the given node.\n[forcePositionTryOption](https://chromedevtools.github.io/devtools-protocol/tot/CSS/#method-forcePositionTryOption)"]
+        #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+        pub struct ForcePositionTryOptionParams {
+            #[doc = "The element id for which to force the position-try option."]
+            #[serde(rename = "nodeId")]
+            pub node_id: super::dom::NodeId,
+            #[doc = "The 1-based index of the position-try fallback option, 0 for base position (no fallback),\nor omitted to clear the forced state."]
+            #[serde(rename = "index")]
+            #[serde(skip_serializing_if = "Option::is_none")]
+            pub index: Option<i64>,
+        }
+        impl ForcePositionTryOptionParams {
+            pub fn new(node_id: impl Into<super::dom::NodeId>) -> Self {
+                Self {
+                    node_id: node_id.into(),
+                    index: None,
+                }
+            }
+        }
+        impl ForcePositionTryOptionParams {
+            pub fn builder() -> ForcePositionTryOptionParamsBuilder {
+                ForcePositionTryOptionParamsBuilder::default()
+            }
+        }
+        #[derive(Default, Clone)]
+        pub struct ForcePositionTryOptionParamsBuilder {
+            node_id: Option<super::dom::NodeId>,
+            index: Option<i64>,
+        }
+        impl ForcePositionTryOptionParamsBuilder {
+            pub fn node_id(
+                mut self,
+                node_id: impl Into<super::dom::NodeId>,
+            ) -> Self {
+                self.node_id = Some(node_id.into());
+                self
+            }
+            pub fn index(mut self, index: impl Into<i64>) -> Self {
+                self.index = Some(index.into());
+                self
+            }
+            pub fn build(self) -> Result<ForcePositionTryOptionParams, String> {
+                Ok(ForcePositionTryOptionParams {
+                    node_id: self.node_id.ok_or_else(|| {
+                        format!(
+                            "Field `{}` is mandatory.",
+                            std::stringify!(node_id)
+                        )
+                    })?,
+                    index: self.index,
+                })
+            }
+        }
+        impl ForcePositionTryOptionParams {
+            pub const IDENTIFIER: &'static str = "CSS.forcePositionTryOption";
+        }
+        impl cdp_types::Method for ForcePositionTryOptionParams {
+            fn identifier(&self) -> cdp_types::MethodId {
+                Self::IDENTIFIER.into()
+            }
+        }
+        impl cdp_types::MethodType for ForcePositionTryOptionParams {
+            fn method_id() -> cdp_types::MethodId
+            where
+                Self: Sized,
+            {
+                Self::IDENTIFIER.into()
+            }
+        }
+        #[doc = "Forces a position-try option for the given node.\n[forcePositionTryOption](https://chromedevtools.github.io/devtools-protocol/tot/CSS/#method-forcePositionTryOption)"]
+        #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+        pub struct ForcePositionTryOptionReturns {}
+        impl cdp_types::Command for ForcePositionTryOptionParams {
+            type Response = ForcePositionTryOptionReturns;
         }
         #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
         pub struct GetBackgroundColorsParams {
@@ -33768,6 +33936,125 @@ pub mod browser_protocol {
         impl cdp_types::Command for ForceShowPopoverParams {
             type Response = ForceShowPopoverReturns;
         }
+        #[doc = "Returns candidate nodes that are configured as triggers for the given popover.\n[getImplicitAnchorCandidates](https://chromedevtools.github.io/devtools-protocol/tot/DOM/#method-getImplicitAnchorCandidates)"]
+        #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+        pub struct GetImplicitAnchorCandidatesParams {
+            #[doc = "Id of the popover HTMLElement."]
+            #[serde(rename = "nodeId")]
+            pub node_id: NodeId,
+        }
+        impl GetImplicitAnchorCandidatesParams {
+            pub fn new(node_id: impl Into<NodeId>) -> Self {
+                Self {
+                    node_id: node_id.into(),
+                }
+            }
+        }
+        impl GetImplicitAnchorCandidatesParams {
+            pub fn builder() -> GetImplicitAnchorCandidatesParamsBuilder {
+                GetImplicitAnchorCandidatesParamsBuilder::default()
+            }
+        }
+        #[derive(Default, Clone)]
+        pub struct GetImplicitAnchorCandidatesParamsBuilder {
+            node_id: Option<NodeId>,
+        }
+        impl GetImplicitAnchorCandidatesParamsBuilder {
+            pub fn node_id(mut self, node_id: impl Into<NodeId>) -> Self {
+                self.node_id = Some(node_id.into());
+                self
+            }
+            pub fn build(
+                self,
+            ) -> Result<GetImplicitAnchorCandidatesParams, String> {
+                Ok(GetImplicitAnchorCandidatesParams {
+                    node_id: self.node_id.ok_or_else(|| {
+                        format!(
+                            "Field `{}` is mandatory.",
+                            std::stringify!(node_id)
+                        )
+                    })?,
+                })
+            }
+        }
+        impl GetImplicitAnchorCandidatesParams {
+            pub const IDENTIFIER: &'static str =
+                "DOM.getImplicitAnchorCandidates";
+        }
+        impl cdp_types::Method for GetImplicitAnchorCandidatesParams {
+            fn identifier(&self) -> cdp_types::MethodId {
+                Self::IDENTIFIER.into()
+            }
+        }
+        impl cdp_types::MethodType for GetImplicitAnchorCandidatesParams {
+            fn method_id() -> cdp_types::MethodId
+            where
+                Self: Sized,
+            {
+                Self::IDENTIFIER.into()
+            }
+        }
+        #[doc = "Returns candidate nodes that are configured as triggers for the given popover.\n[getImplicitAnchorCandidates](https://chromedevtools.github.io/devtools-protocol/tot/DOM/#method-getImplicitAnchorCandidates)"]
+        #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+        pub struct GetImplicitAnchorCandidatesReturns {
+            #[doc = "Candidate elements that can invoke this popover."]
+            #[serde(rename = "backendNodeIds")]
+            #[serde(skip_serializing_if = "Vec::is_empty")]
+            pub backend_node_ids: Vec<BackendNodeId>,
+        }
+        impl GetImplicitAnchorCandidatesReturns {
+            pub fn new(backend_node_ids: Vec<BackendNodeId>) -> Self {
+                Self { backend_node_ids }
+            }
+        }
+        impl GetImplicitAnchorCandidatesReturns {
+            pub fn builder() -> GetImplicitAnchorCandidatesReturnsBuilder {
+                GetImplicitAnchorCandidatesReturnsBuilder::default()
+            }
+        }
+        #[derive(Default, Clone)]
+        pub struct GetImplicitAnchorCandidatesReturnsBuilder {
+            backend_node_ids: Option<Vec<BackendNodeId>>,
+        }
+        impl GetImplicitAnchorCandidatesReturnsBuilder {
+            pub fn backend_node_id(
+                mut self,
+                backend_node_id: impl Into<BackendNodeId>,
+            ) -> Self {
+                let v = self.backend_node_ids.get_or_insert(Vec::new());
+                v.push(backend_node_id.into());
+                self
+            }
+            pub fn backend_node_ids<I, S>(mut self, backend_node_ids: I) -> Self
+            where
+                I: IntoIterator<Item = S>,
+                S: Into<BackendNodeId>,
+            {
+                let v = self.backend_node_ids.get_or_insert(Vec::new());
+                for val in backend_node_ids {
+                    v.push(val.into());
+                }
+                self
+            }
+            pub fn build(
+                self,
+            ) -> Result<GetImplicitAnchorCandidatesReturns, String>
+            {
+                Ok(GetImplicitAnchorCandidatesReturns {
+                    backend_node_ids: self.backend_node_ids.ok_or_else(
+                        || {
+                            format!(
+                                "Field `{}` is mandatory.",
+                                std::stringify!(backend_node_ids)
+                            )
+                        },
+                    )?,
+                })
+            }
+        }
+        impl cdp_types::Command for GetImplicitAnchorCandidatesParams {
+            type Response = GetImplicitAnchorCandidatesReturns;
+        }
         #[doc = "When enabling, this API forces an element to gain interest in its target,\nkeeping interest active until disabled.\n[forceShowInterest](https://chromedevtools.github.io/devtools-protocol/tot/DOM/#method-forceShowInterest)"]
         #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
         pub struct ForceShowInterestParams {
@@ -33846,6 +34133,203 @@ pub mod browser_protocol {
         pub struct ForceShowInterestReturns {}
         impl cdp_types::Command for ForceShowInterestParams {
             type Response = ForceShowInterestReturns;
+        }
+        #[doc = "Sets a spelling or grammar error marker on the given range of text.\nSee https://github.com/Igalia/explainers/blob/main/force-spelling-grammar-markers/README.md\nNote: exactly one between nodeId, backendNodeId and objectId should be passed\nto identify the node.\n[setTextMarker](https://chromedevtools.github.io/devtools-protocol/tot/DOM/#method-setTextMarker)"]
+        #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+        pub struct SetTextMarkerParams {
+            #[doc = "Identifier of the node."]
+            #[serde(rename = "nodeId")]
+            #[serde(skip_serializing_if = "Option::is_none")]
+            pub node_id: Option<NodeId>,
+            #[doc = "Identifier of the backend node."]
+            #[serde(rename = "backendNodeId")]
+            #[serde(skip_serializing_if = "Option::is_none")]
+            pub backend_node_id: Option<BackendNodeId>,
+            #[doc = "JavaScript object id of the node wrapper."]
+            #[serde(rename = "objectId")]
+            #[serde(skip_serializing_if = "Option::is_none")]
+            pub object_id:
+                Option<super::super::js_protocol::runtime::RemoteObjectId>,
+            #[doc = "The type of marker to set on the given range of text."]
+            #[serde(rename = "type")]
+            #[serde(
+                deserialize_with = "super::super::de::deserialize_from_str"
+            )]
+            pub r#type: SetTextMarkerType,
+            #[doc = "Start offset into the element's rendered text in UTF-16 code units.\nFor a text control, an offset into the control's value.\nOffsets count text in DOM order and do not enter shadow trees.\nTo mark text inside a shadow tree, pass the element inside the shadow tree."]
+            #[serde(rename = "start")]
+            pub start: i64,
+            #[doc = "End offset (exclusive) in the same units and space as start."]
+            #[serde(rename = "end")]
+            pub end: i64,
+        }
+        #[doc = "The type of marker to set on the given range of text."]
+        #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+        pub enum SetTextMarkerType {
+            #[doc = "A spelling error marker, rendered as ::spelling-error"]
+            #[serde(rename = "spelling")]
+            Spelling,
+            #[doc = "A grammar error marker, rendered as ::grammar-error"]
+            #[serde(rename = "grammar")]
+            Grammar,
+        }
+        impl AsRef<str> for SetTextMarkerType {
+            fn as_ref(&self) -> &str {
+                match self {
+                    SetTextMarkerType::Spelling => "spelling",
+                    SetTextMarkerType::Grammar => "grammar",
+                }
+            }
+        }
+        impl ::std::str::FromStr for SetTextMarkerType {
+            type Err = String;
+            fn from_str(s: &str) -> Result<Self, Self::Err> {
+                match s {
+                    "spelling" | "Spelling" => Ok(SetTextMarkerType::Spelling),
+                    "grammar" | "Grammar" => Ok(SetTextMarkerType::Grammar),
+                    _ => Err(s.to_string()),
+                }
+            }
+        }
+        impl SetTextMarkerParams {
+            pub fn new(
+                r#type: impl Into<SetTextMarkerType>,
+                start: impl Into<i64>,
+                end: impl Into<i64>,
+            ) -> Self {
+                Self {
+                    r#type: r#type.into(),
+                    start: start.into(),
+                    end: end.into(),
+                    node_id: None,
+                    backend_node_id: None,
+                    object_id: None,
+                }
+            }
+        }
+        impl SetTextMarkerParams {
+            pub fn builder() -> SetTextMarkerParamsBuilder {
+                SetTextMarkerParamsBuilder::default()
+            }
+        }
+        #[derive(Default, Clone)]
+        pub struct SetTextMarkerParamsBuilder {
+            node_id: Option<NodeId>,
+            backend_node_id: Option<BackendNodeId>,
+            object_id:
+                Option<super::super::js_protocol::runtime::RemoteObjectId>,
+            r#type: Option<SetTextMarkerType>,
+            start: Option<i64>,
+            end: Option<i64>,
+        }
+        impl SetTextMarkerParamsBuilder {
+            pub fn node_id(mut self, node_id: impl Into<NodeId>) -> Self {
+                self.node_id = Some(node_id.into());
+                self
+            }
+            pub fn backend_node_id(
+                mut self,
+                backend_node_id: impl Into<BackendNodeId>,
+            ) -> Self {
+                self.backend_node_id = Some(backend_node_id.into());
+                self
+            }
+            pub fn object_id(
+                mut self,
+                object_id: impl Into<
+                    super::super::js_protocol::runtime::RemoteObjectId,
+                >,
+            ) -> Self {
+                self.object_id = Some(object_id.into());
+                self
+            }
+            pub fn r#type(
+                mut self,
+                r#type: impl Into<SetTextMarkerType>,
+            ) -> Self {
+                self.r#type = Some(r#type.into());
+                self
+            }
+            pub fn start(mut self, start: impl Into<i64>) -> Self {
+                self.start = Some(start.into());
+                self
+            }
+            pub fn end(mut self, end: impl Into<i64>) -> Self {
+                self.end = Some(end.into());
+                self
+            }
+            pub fn build(self) -> Result<SetTextMarkerParams, String> {
+                Ok(SetTextMarkerParams {
+                    node_id: self.node_id,
+                    backend_node_id: self.backend_node_id,
+                    object_id: self.object_id,
+                    r#type: self.r#type.ok_or_else(|| {
+                        format!(
+                            "Field `{}` is mandatory.",
+                            std::stringify!(r#type)
+                        )
+                    })?,
+                    start: self.start.ok_or_else(|| {
+                        format!(
+                            "Field `{}` is mandatory.",
+                            std::stringify!(start)
+                        )
+                    })?,
+                    end: self.end.ok_or_else(|| {
+                        format!(
+                            "Field `{}` is mandatory.",
+                            std::stringify!(end)
+                        )
+                    })?,
+                })
+            }
+        }
+        impl SetTextMarkerParams {
+            pub const IDENTIFIER: &'static str = "DOM.setTextMarker";
+        }
+        impl cdp_types::Method for SetTextMarkerParams {
+            fn identifier(&self) -> cdp_types::MethodId {
+                Self::IDENTIFIER.into()
+            }
+        }
+        impl cdp_types::MethodType for SetTextMarkerParams {
+            fn method_id() -> cdp_types::MethodId
+            where
+                Self: Sized,
+            {
+                Self::IDENTIFIER.into()
+            }
+        }
+        #[doc = "Sets a spelling or grammar error marker on the given range of text.\nSee https://github.com/Igalia/explainers/blob/main/force-spelling-grammar-markers/README.md\nNote: exactly one between nodeId, backendNodeId and objectId should be passed\nto identify the node.\n[setTextMarker](https://chromedevtools.github.io/devtools-protocol/tot/DOM/#method-setTextMarker)"]
+        #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+        pub struct SetTextMarkerReturns {}
+        impl cdp_types::Command for SetTextMarkerParams {
+            type Response = SetTextMarkerReturns;
+        }
+        #[doc = "Clears the spelling and grammar error text markers overlapping the ranges\nset by setTextMarker in this session. These markers are also removed when\nthe DOM domain is disabled or the session ends.\n[clearTextMarkers](https://chromedevtools.github.io/devtools-protocol/tot/DOM/#method-clearTextMarkers)"]
+        #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+        pub struct ClearTextMarkersParams {}
+        impl ClearTextMarkersParams {
+            pub const IDENTIFIER: &'static str = "DOM.clearTextMarkers";
+        }
+        impl cdp_types::Method for ClearTextMarkersParams {
+            fn identifier(&self) -> cdp_types::MethodId {
+                Self::IDENTIFIER.into()
+            }
+        }
+        impl cdp_types::MethodType for ClearTextMarkersParams {
+            fn method_id() -> cdp_types::MethodId
+            where
+                Self: Sized,
+            {
+                Self::IDENTIFIER.into()
+            }
+        }
+        #[doc = "Clears the spelling and grammar error text markers overlapping the ranges\nset by setTextMarker in this session. These markers are also removed when\nthe DOM domain is disabled or the session ends.\n[clearTextMarkers](https://chromedevtools.github.io/devtools-protocol/tot/DOM/#method-clearTextMarkers)"]
+        #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+        pub struct ClearTextMarkersReturns {}
+        impl cdp_types::Command for ClearTextMarkersParams {
+            type Response = ClearTextMarkersReturns;
         }
         #[doc = "Fired when `Element`'s attribute is modified.\n[attributeModified](https://chromedevtools.github.io/devtools-protocol/tot/DOM/#event-attributeModified)"]
         #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -36374,6 +36858,23 @@ pub mod browser_protocol {
             #[serde(rename = "screenOrientationLockEmulation")]
             #[serde(skip_serializing_if = "Option::is_none")]
             pub screen_orientation_lock_emulation: Option<bool>,
+            #[doc = "Viewport meta tag behavior. Default: `default`. Note: if `mobile` is `true`,\nthe viewport meta tag is always enabled."]
+            #[serde(rename = "viewportMeta")]
+            #[serde(skip_serializing_if = "Option::is_none")]
+            #[serde(default)]
+            #[serde(
+                deserialize_with = "super::super::de::deserialize_from_str_optional"
+            )]
+            pub viewport_meta: Option<SetDeviceMetricsOverrideViewportMeta>,
+            #[doc = "Text layout mode. Default: `default`. Note: if `mobile` is `true`,\nmobile text layout mode (text autosizing) is always enabled."]
+            #[serde(rename = "textLayoutMode")]
+            #[serde(skip_serializing_if = "Option::is_none")]
+            #[serde(default)]
+            #[serde(
+                deserialize_with = "super::super::de::deserialize_from_str_optional"
+            )]
+            pub text_layout_mode:
+                Option<SetDeviceMetricsOverrideTextLayoutMode>,
         }
         #[doc = "Scrollbar type. Default: `default`."]
         #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -36407,6 +36908,72 @@ pub mod browser_protocol {
                 }
             }
         }
+        #[doc = "Viewport meta tag behavior. Default: `default`. Note: if `mobile` is `true`,\nthe viewport meta tag is always enabled."]
+        #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+        pub enum SetDeviceMetricsOverrideViewportMeta {
+            #[doc = "Enables viewport meta tag processing."]
+            #[serde(rename = "enable")]
+            Enable,
+            #[doc = "Restores the default viewport meta behavior (disabled on desktop,\nenabled on mobile)."]
+            #[serde(rename = "default")]
+            Default,
+        }
+        impl AsRef<str> for SetDeviceMetricsOverrideViewportMeta {
+            fn as_ref(&self) -> &str {
+                match self {
+                    SetDeviceMetricsOverrideViewportMeta::Enable => "enable",
+                    SetDeviceMetricsOverrideViewportMeta::Default => "default",
+                }
+            }
+        }
+        impl ::std::str::FromStr for SetDeviceMetricsOverrideViewportMeta {
+            type Err = String;
+            fn from_str(s: &str) -> Result<Self, Self::Err> {
+                match s {
+                    "enable" | "Enable" => {
+                        Ok(SetDeviceMetricsOverrideViewportMeta::Enable)
+                    }
+                    "default" | "Default" => {
+                        Ok(SetDeviceMetricsOverrideViewportMeta::Default)
+                    }
+                    _ => Err(s.to_string()),
+                }
+            }
+        }
+        #[doc = "Text layout mode. Default: `default`. Note: if `mobile` is `true`,\nmobile text layout mode (text autosizing) is always enabled."]
+        #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+        pub enum SetDeviceMetricsOverrideTextLayoutMode {
+            #[doc = "Enables mobile text layout mode (text autosizing / CSS text-size-adjust)."]
+            #[serde(rename = "mobile")]
+            Mobile,
+            #[doc = "Restores the default text layout mode behavior (disabled on desktop,\nenabled on mobile)."]
+            #[serde(rename = "default")]
+            Default,
+        }
+        impl AsRef<str> for SetDeviceMetricsOverrideTextLayoutMode {
+            fn as_ref(&self) -> &str {
+                match self {
+                    SetDeviceMetricsOverrideTextLayoutMode::Mobile => "mobile",
+                    SetDeviceMetricsOverrideTextLayoutMode::Default => {
+                        "default"
+                    }
+                }
+            }
+        }
+        impl ::std::str::FromStr for SetDeviceMetricsOverrideTextLayoutMode {
+            type Err = String;
+            fn from_str(s: &str) -> Result<Self, Self::Err> {
+                match s {
+                    "mobile" | "Mobile" => {
+                        Ok(SetDeviceMetricsOverrideTextLayoutMode::Mobile)
+                    }
+                    "default" | "Default" => {
+                        Ok(SetDeviceMetricsOverrideTextLayoutMode::Default)
+                    }
+                    _ => Err(s.to_string()),
+                }
+            }
+        }
         impl SetDeviceMetricsOverrideParams {
             pub fn new(
                 width: impl Into<i64>,
@@ -36429,6 +36996,8 @@ pub mod browser_protocol {
                     viewport: None,
                     scrollbar_type: None,
                     screen_orientation_lock_emulation: None,
+                    viewport_meta: None,
+                    text_layout_mode: None,
                 }
             }
         }
@@ -36453,6 +37022,8 @@ pub mod browser_protocol {
             viewport: Option<super::page::Viewport>,
             scrollbar_type: Option<SetDeviceMetricsOverrideScrollbarType>,
             screen_orientation_lock_emulation: Option<bool>,
+            viewport_meta: Option<SetDeviceMetricsOverrideViewportMeta>,
+            text_layout_mode: Option<SetDeviceMetricsOverrideTextLayoutMode>,
         }
         impl SetDeviceMetricsOverrideParamsBuilder {
             pub fn width(mut self, width: impl Into<i64>) -> Self {
@@ -36536,6 +37107,20 @@ pub mod browser_protocol {
                     Some(screen_orientation_lock_emulation.into());
                 self
             }
+            pub fn viewport_meta(
+                mut self,
+                viewport_meta: impl Into<SetDeviceMetricsOverrideViewportMeta>,
+            ) -> Self {
+                self.viewport_meta = Some(viewport_meta.into());
+                self
+            }
+            pub fn text_layout_mode(
+                mut self,
+                text_layout_mode: impl Into<SetDeviceMetricsOverrideTextLayoutMode>,
+            ) -> Self {
+                self.text_layout_mode = Some(text_layout_mode.into());
+                self
+            }
             pub fn build(
                 self,
             ) -> Result<SetDeviceMetricsOverrideParams, String> {
@@ -36577,6 +37162,8 @@ pub mod browser_protocol {
                     scrollbar_type: self.scrollbar_type,
                     screen_orientation_lock_emulation: self
                         .screen_orientation_lock_emulation,
+                    viewport_meta: self.viewport_meta,
+                    text_layout_mode: self.text_layout_mode,
                 })
             }
         }
@@ -41625,116 +42212,6 @@ pub mod browser_protocol {
         }
         impl cdp_types::Command for ReadParams {
             type Response = ReadReturns;
-        }
-        #[doc = "Return UUID of Blob object specified by a remote object id.\n[resolveBlob](https://chromedevtools.github.io/devtools-protocol/tot/IO/#method-resolveBlob)"]
-        #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-        pub struct ResolveBlobParams {
-            #[doc = "Object id of a Blob object wrapper."]
-            #[serde(rename = "objectId")]
-            pub object_id: super::super::js_protocol::runtime::RemoteObjectId,
-        }
-        impl ResolveBlobParams {
-            pub fn new(
-                object_id: impl Into<
-                    super::super::js_protocol::runtime::RemoteObjectId,
-                >,
-            ) -> Self {
-                Self {
-                    object_id: object_id.into(),
-                }
-            }
-        }
-        impl ResolveBlobParams {
-            pub fn builder() -> ResolveBlobParamsBuilder {
-                ResolveBlobParamsBuilder::default()
-            }
-        }
-        #[derive(Default, Clone)]
-        pub struct ResolveBlobParamsBuilder {
-            object_id:
-                Option<super::super::js_protocol::runtime::RemoteObjectId>,
-        }
-        impl ResolveBlobParamsBuilder {
-            pub fn object_id(
-                mut self,
-                object_id: impl Into<
-                    super::super::js_protocol::runtime::RemoteObjectId,
-                >,
-            ) -> Self {
-                self.object_id = Some(object_id.into());
-                self
-            }
-            pub fn build(self) -> Result<ResolveBlobParams, String> {
-                Ok(ResolveBlobParams {
-                    object_id: self.object_id.ok_or_else(|| {
-                        format!(
-                            "Field `{}` is mandatory.",
-                            std::stringify!(object_id)
-                        )
-                    })?,
-                })
-            }
-        }
-        impl ResolveBlobParams {
-            pub const IDENTIFIER: &'static str = "IO.resolveBlob";
-        }
-        impl cdp_types::Method for ResolveBlobParams {
-            fn identifier(&self) -> cdp_types::MethodId {
-                Self::IDENTIFIER.into()
-            }
-        }
-        impl cdp_types::MethodType for ResolveBlobParams {
-            fn method_id() -> cdp_types::MethodId
-            where
-                Self: Sized,
-            {
-                Self::IDENTIFIER.into()
-            }
-        }
-        #[doc = "Return UUID of Blob object specified by a remote object id.\n[resolveBlob](https://chromedevtools.github.io/devtools-protocol/tot/IO/#method-resolveBlob)"]
-        #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-        pub struct ResolveBlobReturns {
-            #[doc = "UUID of the specified Blob."]
-            #[serde(rename = "uuid")]
-            pub uuid: String,
-        }
-        impl ResolveBlobReturns {
-            pub fn new(uuid: impl Into<String>) -> Self {
-                Self { uuid: uuid.into() }
-            }
-        }
-        impl<T: Into<String>> From<T> for ResolveBlobReturns {
-            fn from(url: T) -> Self {
-                ResolveBlobReturns::new(url)
-            }
-        }
-        impl ResolveBlobReturns {
-            pub fn builder() -> ResolveBlobReturnsBuilder {
-                ResolveBlobReturnsBuilder::default()
-            }
-        }
-        #[derive(Default, Clone)]
-        pub struct ResolveBlobReturnsBuilder {
-            uuid: Option<String>,
-        }
-        impl ResolveBlobReturnsBuilder {
-            pub fn uuid(mut self, uuid: impl Into<String>) -> Self {
-                self.uuid = Some(uuid.into());
-                self
-            }
-            pub fn build(self) -> Result<ResolveBlobReturns, String> {
-                Ok(ResolveBlobReturns {
-                    uuid: self.uuid.ok_or_else(|| {
-                        format!(
-                            "Field `{}` is mandatory.",
-                            std::stringify!(uuid)
-                        )
-                    })?,
-                })
-            }
-        }
-        impl cdp_types::Command for ResolveBlobParams {
-            type Response = ResolveBlobReturns;
         }
     }
     pub mod input {
@@ -47868,9 +48345,6 @@ pub mod browser_protocol {
             #[doc = "The cookie was blocked due to third-party cookie phaseout."]
             #[serde(rename = "ThirdPartyPhaseout")]
             ThirdPartyPhaseout,
-            #[doc = "The cookie was blocked by third-party cookie blocking between sites in\nthe same First-Party Set."]
-            #[serde(rename = "ThirdPartyBlockedInFirstPartySet")]
-            ThirdPartyBlockedInFirstPartySet,
             #[doc = "The syntax of the Set-Cookie header of the response was invalid."]
             #[serde(rename = "SyntaxError")]
             SyntaxError,
@@ -47910,13 +48384,13 @@ pub mod browser_protocol {
         }
         impl AsRef<str> for SetCookieBlockedReason {
             fn as_ref(&self) -> &str {
-                match self { SetCookieBlockedReason :: SecureOnly => "SecureOnly" , SetCookieBlockedReason :: SameSiteStrict => "SameSiteStrict" , SetCookieBlockedReason :: SameSiteLax => "SameSiteLax" , SetCookieBlockedReason :: SameSiteUnspecifiedTreatedAsLax => "SameSiteUnspecifiedTreatedAsLax" , SetCookieBlockedReason :: SameSiteNoneInsecure => "SameSiteNoneInsecure" , SetCookieBlockedReason :: UserPreferences => "UserPreferences" , SetCookieBlockedReason :: ThirdPartyPhaseout => "ThirdPartyPhaseout" , SetCookieBlockedReason :: ThirdPartyBlockedInFirstPartySet => "ThirdPartyBlockedInFirstPartySet" , SetCookieBlockedReason :: SyntaxError => "SyntaxError" , SetCookieBlockedReason :: SchemeNotSupported => "SchemeNotSupported" , SetCookieBlockedReason :: OverwriteSecure => "OverwriteSecure" , SetCookieBlockedReason :: InvalidDomain => "InvalidDomain" , SetCookieBlockedReason :: InvalidPrefix => "InvalidPrefix" , SetCookieBlockedReason :: UnknownError => "UnknownError" , SetCookieBlockedReason :: SchemefulSameSiteStrict => "SchemefulSameSiteStrict" , SetCookieBlockedReason :: SchemefulSameSiteLax => "SchemefulSameSiteLax" , SetCookieBlockedReason :: SchemefulSameSiteUnspecifiedTreatedAsLax => "SchemefulSameSiteUnspecifiedTreatedAsLax" , SetCookieBlockedReason :: NameValuePairExceedsMaxSize => "NameValuePairExceedsMaxSize" , SetCookieBlockedReason :: DisallowedCharacter => "DisallowedCharacter" , SetCookieBlockedReason :: NoCookieContent => "NoCookieContent" }
+                match self { SetCookieBlockedReason :: SecureOnly => "SecureOnly" , SetCookieBlockedReason :: SameSiteStrict => "SameSiteStrict" , SetCookieBlockedReason :: SameSiteLax => "SameSiteLax" , SetCookieBlockedReason :: SameSiteUnspecifiedTreatedAsLax => "SameSiteUnspecifiedTreatedAsLax" , SetCookieBlockedReason :: SameSiteNoneInsecure => "SameSiteNoneInsecure" , SetCookieBlockedReason :: UserPreferences => "UserPreferences" , SetCookieBlockedReason :: ThirdPartyPhaseout => "ThirdPartyPhaseout" , SetCookieBlockedReason :: SyntaxError => "SyntaxError" , SetCookieBlockedReason :: SchemeNotSupported => "SchemeNotSupported" , SetCookieBlockedReason :: OverwriteSecure => "OverwriteSecure" , SetCookieBlockedReason :: InvalidDomain => "InvalidDomain" , SetCookieBlockedReason :: InvalidPrefix => "InvalidPrefix" , SetCookieBlockedReason :: UnknownError => "UnknownError" , SetCookieBlockedReason :: SchemefulSameSiteStrict => "SchemefulSameSiteStrict" , SetCookieBlockedReason :: SchemefulSameSiteLax => "SchemefulSameSiteLax" , SetCookieBlockedReason :: SchemefulSameSiteUnspecifiedTreatedAsLax => "SchemefulSameSiteUnspecifiedTreatedAsLax" , SetCookieBlockedReason :: NameValuePairExceedsMaxSize => "NameValuePairExceedsMaxSize" , SetCookieBlockedReason :: DisallowedCharacter => "DisallowedCharacter" , SetCookieBlockedReason :: NoCookieContent => "NoCookieContent" }
             }
         }
         impl ::std::str::FromStr for SetCookieBlockedReason {
             type Err = String;
             fn from_str(s: &str) -> Result<Self, Self::Err> {
-                match s { "SecureOnly" | "secureonly" => Ok (SetCookieBlockedReason :: SecureOnly) , "SameSiteStrict" | "samesitestrict" => Ok (SetCookieBlockedReason :: SameSiteStrict) , "SameSiteLax" | "samesitelax" => Ok (SetCookieBlockedReason :: SameSiteLax) , "SameSiteUnspecifiedTreatedAsLax" | "samesiteunspecifiedtreatedaslax" => Ok (SetCookieBlockedReason :: SameSiteUnspecifiedTreatedAsLax) , "SameSiteNoneInsecure" | "samesitenoneinsecure" => Ok (SetCookieBlockedReason :: SameSiteNoneInsecure) , "UserPreferences" | "userpreferences" => Ok (SetCookieBlockedReason :: UserPreferences) , "ThirdPartyPhaseout" | "thirdpartyphaseout" => Ok (SetCookieBlockedReason :: ThirdPartyPhaseout) , "ThirdPartyBlockedInFirstPartySet" | "thirdpartyblockedinfirstpartyset" => Ok (SetCookieBlockedReason :: ThirdPartyBlockedInFirstPartySet) , "SyntaxError" | "syntaxerror" => Ok (SetCookieBlockedReason :: SyntaxError) , "SchemeNotSupported" | "schemenotsupported" => Ok (SetCookieBlockedReason :: SchemeNotSupported) , "OverwriteSecure" | "overwritesecure" => Ok (SetCookieBlockedReason :: OverwriteSecure) , "InvalidDomain" | "invaliddomain" => Ok (SetCookieBlockedReason :: InvalidDomain) , "InvalidPrefix" | "invalidprefix" => Ok (SetCookieBlockedReason :: InvalidPrefix) , "UnknownError" | "unknownerror" => Ok (SetCookieBlockedReason :: UnknownError) , "SchemefulSameSiteStrict" | "schemefulsamesitestrict" => Ok (SetCookieBlockedReason :: SchemefulSameSiteStrict) , "SchemefulSameSiteLax" | "schemefulsamesitelax" => Ok (SetCookieBlockedReason :: SchemefulSameSiteLax) , "SchemefulSameSiteUnspecifiedTreatedAsLax" | "schemefulsamesiteunspecifiedtreatedaslax" => Ok (SetCookieBlockedReason :: SchemefulSameSiteUnspecifiedTreatedAsLax) , "NameValuePairExceedsMaxSize" | "namevaluepairexceedsmaxsize" => Ok (SetCookieBlockedReason :: NameValuePairExceedsMaxSize) , "DisallowedCharacter" | "disallowedcharacter" => Ok (SetCookieBlockedReason :: DisallowedCharacter) , "NoCookieContent" | "nocookiecontent" => Ok (SetCookieBlockedReason :: NoCookieContent) , _ => Err (s . to_string ()) }
+                match s { "SecureOnly" | "secureonly" => Ok (SetCookieBlockedReason :: SecureOnly) , "SameSiteStrict" | "samesitestrict" => Ok (SetCookieBlockedReason :: SameSiteStrict) , "SameSiteLax" | "samesitelax" => Ok (SetCookieBlockedReason :: SameSiteLax) , "SameSiteUnspecifiedTreatedAsLax" | "samesiteunspecifiedtreatedaslax" => Ok (SetCookieBlockedReason :: SameSiteUnspecifiedTreatedAsLax) , "SameSiteNoneInsecure" | "samesitenoneinsecure" => Ok (SetCookieBlockedReason :: SameSiteNoneInsecure) , "UserPreferences" | "userpreferences" => Ok (SetCookieBlockedReason :: UserPreferences) , "ThirdPartyPhaseout" | "thirdpartyphaseout" => Ok (SetCookieBlockedReason :: ThirdPartyPhaseout) , "SyntaxError" | "syntaxerror" => Ok (SetCookieBlockedReason :: SyntaxError) , "SchemeNotSupported" | "schemenotsupported" => Ok (SetCookieBlockedReason :: SchemeNotSupported) , "OverwriteSecure" | "overwritesecure" => Ok (SetCookieBlockedReason :: OverwriteSecure) , "InvalidDomain" | "invaliddomain" => Ok (SetCookieBlockedReason :: InvalidDomain) , "InvalidPrefix" | "invalidprefix" => Ok (SetCookieBlockedReason :: InvalidPrefix) , "UnknownError" | "unknownerror" => Ok (SetCookieBlockedReason :: UnknownError) , "SchemefulSameSiteStrict" | "schemefulsamesitestrict" => Ok (SetCookieBlockedReason :: SchemefulSameSiteStrict) , "SchemefulSameSiteLax" | "schemefulsamesitelax" => Ok (SetCookieBlockedReason :: SchemefulSameSiteLax) , "SchemefulSameSiteUnspecifiedTreatedAsLax" | "schemefulsamesiteunspecifiedtreatedaslax" => Ok (SetCookieBlockedReason :: SchemefulSameSiteUnspecifiedTreatedAsLax) , "NameValuePairExceedsMaxSize" | "namevaluepairexceedsmaxsize" => Ok (SetCookieBlockedReason :: NameValuePairExceedsMaxSize) , "DisallowedCharacter" | "disallowedcharacter" => Ok (SetCookieBlockedReason :: DisallowedCharacter) , "NoCookieContent" | "nocookiecontent" => Ok (SetCookieBlockedReason :: NoCookieContent) , _ => Err (s . to_string ()) }
             }
         }
         #[doc = "Types of reasons why a cookie may not be sent with a request."]
@@ -47949,9 +48423,6 @@ pub mod browser_protocol {
             #[doc = "The cookie was blocked due to third-party cookie phaseout."]
             #[serde(rename = "ThirdPartyPhaseout")]
             ThirdPartyPhaseout,
-            #[doc = "The cookie was blocked by third-party cookie blocking between sites in\nthe same First-Party Set."]
-            #[serde(rename = "ThirdPartyBlockedInFirstPartySet")]
-            ThirdPartyBlockedInFirstPartySet,
             #[doc = "An unknown error was encountered when trying to send this cookie."]
             #[serde(rename = "UnknownError")]
             UnknownError,
@@ -47979,13 +48450,13 @@ pub mod browser_protocol {
         }
         impl AsRef<str> for CookieBlockedReason {
             fn as_ref(&self) -> &str {
-                match self { CookieBlockedReason :: SecureOnly => "SecureOnly" , CookieBlockedReason :: NotOnPath => "NotOnPath" , CookieBlockedReason :: DomainMismatch => "DomainMismatch" , CookieBlockedReason :: SameSiteStrict => "SameSiteStrict" , CookieBlockedReason :: SameSiteLax => "SameSiteLax" , CookieBlockedReason :: SameSiteUnspecifiedTreatedAsLax => "SameSiteUnspecifiedTreatedAsLax" , CookieBlockedReason :: SameSiteNoneInsecure => "SameSiteNoneInsecure" , CookieBlockedReason :: UserPreferences => "UserPreferences" , CookieBlockedReason :: ThirdPartyPhaseout => "ThirdPartyPhaseout" , CookieBlockedReason :: ThirdPartyBlockedInFirstPartySet => "ThirdPartyBlockedInFirstPartySet" , CookieBlockedReason :: UnknownError => "UnknownError" , CookieBlockedReason :: SchemefulSameSiteStrict => "SchemefulSameSiteStrict" , CookieBlockedReason :: SchemefulSameSiteLax => "SchemefulSameSiteLax" , CookieBlockedReason :: SchemefulSameSiteUnspecifiedTreatedAsLax => "SchemefulSameSiteUnspecifiedTreatedAsLax" , CookieBlockedReason :: NameValuePairExceedsMaxSize => "NameValuePairExceedsMaxSize" , CookieBlockedReason :: PortMismatch => "PortMismatch" , CookieBlockedReason :: SchemeMismatch => "SchemeMismatch" , CookieBlockedReason :: AnonymousContext => "AnonymousContext" }
+                match self { CookieBlockedReason :: SecureOnly => "SecureOnly" , CookieBlockedReason :: NotOnPath => "NotOnPath" , CookieBlockedReason :: DomainMismatch => "DomainMismatch" , CookieBlockedReason :: SameSiteStrict => "SameSiteStrict" , CookieBlockedReason :: SameSiteLax => "SameSiteLax" , CookieBlockedReason :: SameSiteUnspecifiedTreatedAsLax => "SameSiteUnspecifiedTreatedAsLax" , CookieBlockedReason :: SameSiteNoneInsecure => "SameSiteNoneInsecure" , CookieBlockedReason :: UserPreferences => "UserPreferences" , CookieBlockedReason :: ThirdPartyPhaseout => "ThirdPartyPhaseout" , CookieBlockedReason :: UnknownError => "UnknownError" , CookieBlockedReason :: SchemefulSameSiteStrict => "SchemefulSameSiteStrict" , CookieBlockedReason :: SchemefulSameSiteLax => "SchemefulSameSiteLax" , CookieBlockedReason :: SchemefulSameSiteUnspecifiedTreatedAsLax => "SchemefulSameSiteUnspecifiedTreatedAsLax" , CookieBlockedReason :: NameValuePairExceedsMaxSize => "NameValuePairExceedsMaxSize" , CookieBlockedReason :: PortMismatch => "PortMismatch" , CookieBlockedReason :: SchemeMismatch => "SchemeMismatch" , CookieBlockedReason :: AnonymousContext => "AnonymousContext" }
             }
         }
         impl ::std::str::FromStr for CookieBlockedReason {
             type Err = String;
             fn from_str(s: &str) -> Result<Self, Self::Err> {
-                match s { "SecureOnly" | "secureonly" => Ok (CookieBlockedReason :: SecureOnly) , "NotOnPath" | "notonpath" => Ok (CookieBlockedReason :: NotOnPath) , "DomainMismatch" | "domainmismatch" => Ok (CookieBlockedReason :: DomainMismatch) , "SameSiteStrict" | "samesitestrict" => Ok (CookieBlockedReason :: SameSiteStrict) , "SameSiteLax" | "samesitelax" => Ok (CookieBlockedReason :: SameSiteLax) , "SameSiteUnspecifiedTreatedAsLax" | "samesiteunspecifiedtreatedaslax" => Ok (CookieBlockedReason :: SameSiteUnspecifiedTreatedAsLax) , "SameSiteNoneInsecure" | "samesitenoneinsecure" => Ok (CookieBlockedReason :: SameSiteNoneInsecure) , "UserPreferences" | "userpreferences" => Ok (CookieBlockedReason :: UserPreferences) , "ThirdPartyPhaseout" | "thirdpartyphaseout" => Ok (CookieBlockedReason :: ThirdPartyPhaseout) , "ThirdPartyBlockedInFirstPartySet" | "thirdpartyblockedinfirstpartyset" => Ok (CookieBlockedReason :: ThirdPartyBlockedInFirstPartySet) , "UnknownError" | "unknownerror" => Ok (CookieBlockedReason :: UnknownError) , "SchemefulSameSiteStrict" | "schemefulsamesitestrict" => Ok (CookieBlockedReason :: SchemefulSameSiteStrict) , "SchemefulSameSiteLax" | "schemefulsamesitelax" => Ok (CookieBlockedReason :: SchemefulSameSiteLax) , "SchemefulSameSiteUnspecifiedTreatedAsLax" | "schemefulsamesiteunspecifiedtreatedaslax" => Ok (CookieBlockedReason :: SchemefulSameSiteUnspecifiedTreatedAsLax) , "NameValuePairExceedsMaxSize" | "namevaluepairexceedsmaxsize" => Ok (CookieBlockedReason :: NameValuePairExceedsMaxSize) , "PortMismatch" | "portmismatch" => Ok (CookieBlockedReason :: PortMismatch) , "SchemeMismatch" | "schememismatch" => Ok (CookieBlockedReason :: SchemeMismatch) , "AnonymousContext" | "anonymouscontext" => Ok (CookieBlockedReason :: AnonymousContext) , _ => Err (s . to_string ()) }
+                match s { "SecureOnly" | "secureonly" => Ok (CookieBlockedReason :: SecureOnly) , "NotOnPath" | "notonpath" => Ok (CookieBlockedReason :: NotOnPath) , "DomainMismatch" | "domainmismatch" => Ok (CookieBlockedReason :: DomainMismatch) , "SameSiteStrict" | "samesitestrict" => Ok (CookieBlockedReason :: SameSiteStrict) , "SameSiteLax" | "samesitelax" => Ok (CookieBlockedReason :: SameSiteLax) , "SameSiteUnspecifiedTreatedAsLax" | "samesiteunspecifiedtreatedaslax" => Ok (CookieBlockedReason :: SameSiteUnspecifiedTreatedAsLax) , "SameSiteNoneInsecure" | "samesitenoneinsecure" => Ok (CookieBlockedReason :: SameSiteNoneInsecure) , "UserPreferences" | "userpreferences" => Ok (CookieBlockedReason :: UserPreferences) , "ThirdPartyPhaseout" | "thirdpartyphaseout" => Ok (CookieBlockedReason :: ThirdPartyPhaseout) , "UnknownError" | "unknownerror" => Ok (CookieBlockedReason :: UnknownError) , "SchemefulSameSiteStrict" | "schemefulsamesitestrict" => Ok (CookieBlockedReason :: SchemefulSameSiteStrict) , "SchemefulSameSiteLax" | "schemefulsamesitelax" => Ok (CookieBlockedReason :: SchemefulSameSiteLax) , "SchemefulSameSiteUnspecifiedTreatedAsLax" | "schemefulsamesiteunspecifiedtreatedaslax" => Ok (CookieBlockedReason :: SchemefulSameSiteUnspecifiedTreatedAsLax) , "NameValuePairExceedsMaxSize" | "namevaluepairexceedsmaxsize" => Ok (CookieBlockedReason :: NameValuePairExceedsMaxSize) , "PortMismatch" | "portmismatch" => Ok (CookieBlockedReason :: PortMismatch) , "SchemeMismatch" | "schememismatch" => Ok (CookieBlockedReason :: SchemeMismatch) , "AnonymousContext" | "anonymouscontext" => Ok (CookieBlockedReason :: AnonymousContext) , _ => Err (s . to_string ()) }
             }
         }
         #[doc = "Types of reasons why a cookie should have been blocked by 3PCD but is exempted for the request."]
@@ -51891,16 +52362,18 @@ pub mod browser_protocol {
             AttestationCertificationError,
             #[serde(rename = "AttestationSigningError")]
             AttestationSigningError,
+            #[serde(rename = "FederatedRegistrationRedirected")]
+            FederatedRegistrationRedirected,
         }
         impl AsRef<str> for DeviceBoundSessionFetchResult {
             fn as_ref(&self) -> &str {
-                match self { DeviceBoundSessionFetchResult :: Success => "Success" , DeviceBoundSessionFetchResult :: SigningKeyGenerationError => "SigningKeyGenerationError" , DeviceBoundSessionFetchResult :: AttestationKeyGenerationError => "AttestationKeyGenerationError" , DeviceBoundSessionFetchResult :: SigningError => "SigningError" , DeviceBoundSessionFetchResult :: TransientSigningError => "TransientSigningError" , DeviceBoundSessionFetchResult :: ServerRequestedTermination => "ServerRequestedTermination" , DeviceBoundSessionFetchResult :: InvalidSessionId => "InvalidSessionId" , DeviceBoundSessionFetchResult :: InvalidChallenge => "InvalidChallenge" , DeviceBoundSessionFetchResult :: TooManyChallenges => "TooManyChallenges" , DeviceBoundSessionFetchResult :: InvalidFetcherUrl => "InvalidFetcherUrl" , DeviceBoundSessionFetchResult :: InvalidRefreshUrl => "InvalidRefreshUrl" , DeviceBoundSessionFetchResult :: TransientHttpError => "TransientHttpError" , DeviceBoundSessionFetchResult :: ScopeOriginSameSiteMismatch => "ScopeOriginSameSiteMismatch" , DeviceBoundSessionFetchResult :: RefreshUrlSameSiteMismatch => "RefreshUrlSameSiteMismatch" , DeviceBoundSessionFetchResult :: MismatchedSessionId => "MismatchedSessionId" , DeviceBoundSessionFetchResult :: MissingScope => "MissingScope" , DeviceBoundSessionFetchResult :: NoCredentials => "NoCredentials" , DeviceBoundSessionFetchResult :: SubdomainRegistrationWellKnownUnavailable => "SubdomainRegistrationWellKnownUnavailable" , DeviceBoundSessionFetchResult :: SubdomainRegistrationUnauthorized => "SubdomainRegistrationUnauthorized" , DeviceBoundSessionFetchResult :: SubdomainRegistrationWellKnownMalformed => "SubdomainRegistrationWellKnownMalformed" , DeviceBoundSessionFetchResult :: SessionProviderWellKnownUnavailable => "SessionProviderWellKnownUnavailable" , DeviceBoundSessionFetchResult :: RelyingPartyWellKnownUnavailable => "RelyingPartyWellKnownUnavailable" , DeviceBoundSessionFetchResult :: FederatedKeyThumbprintMismatch => "FederatedKeyThumbprintMismatch" , DeviceBoundSessionFetchResult :: InvalidFederatedSessionUrl => "InvalidFederatedSessionUrl" , DeviceBoundSessionFetchResult :: InvalidFederatedKey => "InvalidFederatedKey" , DeviceBoundSessionFetchResult :: TooManyRelyingOriginLabels => "TooManyRelyingOriginLabels" , DeviceBoundSessionFetchResult :: BoundCookieSetForbidden => "BoundCookieSetForbidden" , DeviceBoundSessionFetchResult :: NetError => "NetError" , DeviceBoundSessionFetchResult :: ProxyError => "ProxyError" , DeviceBoundSessionFetchResult :: EmptySessionConfig => "EmptySessionConfig" , DeviceBoundSessionFetchResult :: InvalidCredentialsConfig => "InvalidCredentialsConfig" , DeviceBoundSessionFetchResult :: InvalidCredentialsType => "InvalidCredentialsType" , DeviceBoundSessionFetchResult :: InvalidCredentialsEmptyName => "InvalidCredentialsEmptyName" , DeviceBoundSessionFetchResult :: InvalidCredentialsCookie => "InvalidCredentialsCookie" , DeviceBoundSessionFetchResult :: PersistentHttpError => "PersistentHttpError" , DeviceBoundSessionFetchResult :: RegistrationAttemptedChallenge => "RegistrationAttemptedChallenge" , DeviceBoundSessionFetchResult :: InvalidScopeOrigin => "InvalidScopeOrigin" , DeviceBoundSessionFetchResult :: ScopeOriginContainsPath => "ScopeOriginContainsPath" , DeviceBoundSessionFetchResult :: RefreshInitiatorNotString => "RefreshInitiatorNotString" , DeviceBoundSessionFetchResult :: RefreshInitiatorInvalidHostPattern => "RefreshInitiatorInvalidHostPattern" , DeviceBoundSessionFetchResult :: InvalidScopeSpecification => "InvalidScopeSpecification" , DeviceBoundSessionFetchResult :: MissingScopeSpecificationType => "MissingScopeSpecificationType" , DeviceBoundSessionFetchResult :: EmptyScopeSpecificationDomain => "EmptyScopeSpecificationDomain" , DeviceBoundSessionFetchResult :: EmptyScopeSpecificationPath => "EmptyScopeSpecificationPath" , DeviceBoundSessionFetchResult :: InvalidScopeSpecificationType => "InvalidScopeSpecificationType" , DeviceBoundSessionFetchResult :: InvalidScopeIncludeSite => "InvalidScopeIncludeSite" , DeviceBoundSessionFetchResult :: MissingScopeIncludeSite => "MissingScopeIncludeSite" , DeviceBoundSessionFetchResult :: FederatedNotAuthorizedByProvider => "FederatedNotAuthorizedByProvider" , DeviceBoundSessionFetchResult :: FederatedNotAuthorizedByRelyingParty => "FederatedNotAuthorizedByRelyingParty" , DeviceBoundSessionFetchResult :: SessionProviderWellKnownMalformed => "SessionProviderWellKnownMalformed" , DeviceBoundSessionFetchResult :: SessionProviderWellKnownHasProviderOrigin => "SessionProviderWellKnownHasProviderOrigin" , DeviceBoundSessionFetchResult :: RelyingPartyWellKnownMalformed => "RelyingPartyWellKnownMalformed" , DeviceBoundSessionFetchResult :: RelyingPartyWellKnownHasRelyingOrigins => "RelyingPartyWellKnownHasRelyingOrigins" , DeviceBoundSessionFetchResult :: InvalidFederatedSessionProviderSessionMissing => "InvalidFederatedSessionProviderSessionMissing" , DeviceBoundSessionFetchResult :: InvalidFederatedSessionWrongProviderOrigin => "InvalidFederatedSessionWrongProviderOrigin" , DeviceBoundSessionFetchResult :: InvalidCredentialsCookieCreationTime => "InvalidCredentialsCookieCreationTime" , DeviceBoundSessionFetchResult :: InvalidCredentialsCookieName => "InvalidCredentialsCookieName" , DeviceBoundSessionFetchResult :: InvalidCredentialsCookieParsing => "InvalidCredentialsCookieParsing" , DeviceBoundSessionFetchResult :: InvalidCredentialsCookieUnpermittedAttribute => "InvalidCredentialsCookieUnpermittedAttribute" , DeviceBoundSessionFetchResult :: InvalidCredentialsCookieInvalidDomain => "InvalidCredentialsCookieInvalidDomain" , DeviceBoundSessionFetchResult :: InvalidCredentialsCookiePrefix => "InvalidCredentialsCookiePrefix" , DeviceBoundSessionFetchResult :: InvalidScopeRulePath => "InvalidScopeRulePath" , DeviceBoundSessionFetchResult :: InvalidScopeRuleHostPattern => "InvalidScopeRuleHostPattern" , DeviceBoundSessionFetchResult :: ScopeRuleOriginScopedHostPatternMismatch => "ScopeRuleOriginScopedHostPatternMismatch" , DeviceBoundSessionFetchResult :: ScopeRuleSiteScopedHostPatternMismatch => "ScopeRuleSiteScopedHostPatternMismatch" , DeviceBoundSessionFetchResult :: SigningQuotaExceeded => "SigningQuotaExceeded" , DeviceBoundSessionFetchResult :: InvalidConfigJson => "InvalidConfigJson" , DeviceBoundSessionFetchResult :: InvalidFederatedSessionProviderFailedToRestoreKey => "InvalidFederatedSessionProviderFailedToRestoreKey" , DeviceBoundSessionFetchResult :: FailedToUnwrapKey => "FailedToUnwrapKey" , DeviceBoundSessionFetchResult :: SessionDeletedDuringRefresh => "SessionDeletedDuringRefresh" , DeviceBoundSessionFetchResult :: CrossOriginRegistrationSiteNotIncluded => "CrossOriginRegistrationSiteNotIncluded" , DeviceBoundSessionFetchResult :: InvalidPreProvisionedKeyInitiatorMissing => "InvalidPreProvisionedKeyInitiatorMissing" , DeviceBoundSessionFetchResult :: PreProvisionedKeyAccessNotGranted => "PreProvisionedKeyAccessNotGranted" , DeviceBoundSessionFetchResult :: PreProvisionedKeyNotFound => "PreProvisionedKeyNotFound" , DeviceBoundSessionFetchResult :: AttestationCertificationError => "AttestationCertificationError" , DeviceBoundSessionFetchResult :: AttestationSigningError => "AttestationSigningError" }
+                match self { DeviceBoundSessionFetchResult :: Success => "Success" , DeviceBoundSessionFetchResult :: SigningKeyGenerationError => "SigningKeyGenerationError" , DeviceBoundSessionFetchResult :: AttestationKeyGenerationError => "AttestationKeyGenerationError" , DeviceBoundSessionFetchResult :: SigningError => "SigningError" , DeviceBoundSessionFetchResult :: TransientSigningError => "TransientSigningError" , DeviceBoundSessionFetchResult :: ServerRequestedTermination => "ServerRequestedTermination" , DeviceBoundSessionFetchResult :: InvalidSessionId => "InvalidSessionId" , DeviceBoundSessionFetchResult :: InvalidChallenge => "InvalidChallenge" , DeviceBoundSessionFetchResult :: TooManyChallenges => "TooManyChallenges" , DeviceBoundSessionFetchResult :: InvalidFetcherUrl => "InvalidFetcherUrl" , DeviceBoundSessionFetchResult :: InvalidRefreshUrl => "InvalidRefreshUrl" , DeviceBoundSessionFetchResult :: TransientHttpError => "TransientHttpError" , DeviceBoundSessionFetchResult :: ScopeOriginSameSiteMismatch => "ScopeOriginSameSiteMismatch" , DeviceBoundSessionFetchResult :: RefreshUrlSameSiteMismatch => "RefreshUrlSameSiteMismatch" , DeviceBoundSessionFetchResult :: MismatchedSessionId => "MismatchedSessionId" , DeviceBoundSessionFetchResult :: MissingScope => "MissingScope" , DeviceBoundSessionFetchResult :: NoCredentials => "NoCredentials" , DeviceBoundSessionFetchResult :: SubdomainRegistrationWellKnownUnavailable => "SubdomainRegistrationWellKnownUnavailable" , DeviceBoundSessionFetchResult :: SubdomainRegistrationUnauthorized => "SubdomainRegistrationUnauthorized" , DeviceBoundSessionFetchResult :: SubdomainRegistrationWellKnownMalformed => "SubdomainRegistrationWellKnownMalformed" , DeviceBoundSessionFetchResult :: SessionProviderWellKnownUnavailable => "SessionProviderWellKnownUnavailable" , DeviceBoundSessionFetchResult :: RelyingPartyWellKnownUnavailable => "RelyingPartyWellKnownUnavailable" , DeviceBoundSessionFetchResult :: FederatedKeyThumbprintMismatch => "FederatedKeyThumbprintMismatch" , DeviceBoundSessionFetchResult :: InvalidFederatedSessionUrl => "InvalidFederatedSessionUrl" , DeviceBoundSessionFetchResult :: InvalidFederatedKey => "InvalidFederatedKey" , DeviceBoundSessionFetchResult :: TooManyRelyingOriginLabels => "TooManyRelyingOriginLabels" , DeviceBoundSessionFetchResult :: BoundCookieSetForbidden => "BoundCookieSetForbidden" , DeviceBoundSessionFetchResult :: NetError => "NetError" , DeviceBoundSessionFetchResult :: ProxyError => "ProxyError" , DeviceBoundSessionFetchResult :: EmptySessionConfig => "EmptySessionConfig" , DeviceBoundSessionFetchResult :: InvalidCredentialsConfig => "InvalidCredentialsConfig" , DeviceBoundSessionFetchResult :: InvalidCredentialsType => "InvalidCredentialsType" , DeviceBoundSessionFetchResult :: InvalidCredentialsEmptyName => "InvalidCredentialsEmptyName" , DeviceBoundSessionFetchResult :: InvalidCredentialsCookie => "InvalidCredentialsCookie" , DeviceBoundSessionFetchResult :: PersistentHttpError => "PersistentHttpError" , DeviceBoundSessionFetchResult :: RegistrationAttemptedChallenge => "RegistrationAttemptedChallenge" , DeviceBoundSessionFetchResult :: InvalidScopeOrigin => "InvalidScopeOrigin" , DeviceBoundSessionFetchResult :: ScopeOriginContainsPath => "ScopeOriginContainsPath" , DeviceBoundSessionFetchResult :: RefreshInitiatorNotString => "RefreshInitiatorNotString" , DeviceBoundSessionFetchResult :: RefreshInitiatorInvalidHostPattern => "RefreshInitiatorInvalidHostPattern" , DeviceBoundSessionFetchResult :: InvalidScopeSpecification => "InvalidScopeSpecification" , DeviceBoundSessionFetchResult :: MissingScopeSpecificationType => "MissingScopeSpecificationType" , DeviceBoundSessionFetchResult :: EmptyScopeSpecificationDomain => "EmptyScopeSpecificationDomain" , DeviceBoundSessionFetchResult :: EmptyScopeSpecificationPath => "EmptyScopeSpecificationPath" , DeviceBoundSessionFetchResult :: InvalidScopeSpecificationType => "InvalidScopeSpecificationType" , DeviceBoundSessionFetchResult :: InvalidScopeIncludeSite => "InvalidScopeIncludeSite" , DeviceBoundSessionFetchResult :: MissingScopeIncludeSite => "MissingScopeIncludeSite" , DeviceBoundSessionFetchResult :: FederatedNotAuthorizedByProvider => "FederatedNotAuthorizedByProvider" , DeviceBoundSessionFetchResult :: FederatedNotAuthorizedByRelyingParty => "FederatedNotAuthorizedByRelyingParty" , DeviceBoundSessionFetchResult :: SessionProviderWellKnownMalformed => "SessionProviderWellKnownMalformed" , DeviceBoundSessionFetchResult :: SessionProviderWellKnownHasProviderOrigin => "SessionProviderWellKnownHasProviderOrigin" , DeviceBoundSessionFetchResult :: RelyingPartyWellKnownMalformed => "RelyingPartyWellKnownMalformed" , DeviceBoundSessionFetchResult :: RelyingPartyWellKnownHasRelyingOrigins => "RelyingPartyWellKnownHasRelyingOrigins" , DeviceBoundSessionFetchResult :: InvalidFederatedSessionProviderSessionMissing => "InvalidFederatedSessionProviderSessionMissing" , DeviceBoundSessionFetchResult :: InvalidFederatedSessionWrongProviderOrigin => "InvalidFederatedSessionWrongProviderOrigin" , DeviceBoundSessionFetchResult :: InvalidCredentialsCookieCreationTime => "InvalidCredentialsCookieCreationTime" , DeviceBoundSessionFetchResult :: InvalidCredentialsCookieName => "InvalidCredentialsCookieName" , DeviceBoundSessionFetchResult :: InvalidCredentialsCookieParsing => "InvalidCredentialsCookieParsing" , DeviceBoundSessionFetchResult :: InvalidCredentialsCookieUnpermittedAttribute => "InvalidCredentialsCookieUnpermittedAttribute" , DeviceBoundSessionFetchResult :: InvalidCredentialsCookieInvalidDomain => "InvalidCredentialsCookieInvalidDomain" , DeviceBoundSessionFetchResult :: InvalidCredentialsCookiePrefix => "InvalidCredentialsCookiePrefix" , DeviceBoundSessionFetchResult :: InvalidScopeRulePath => "InvalidScopeRulePath" , DeviceBoundSessionFetchResult :: InvalidScopeRuleHostPattern => "InvalidScopeRuleHostPattern" , DeviceBoundSessionFetchResult :: ScopeRuleOriginScopedHostPatternMismatch => "ScopeRuleOriginScopedHostPatternMismatch" , DeviceBoundSessionFetchResult :: ScopeRuleSiteScopedHostPatternMismatch => "ScopeRuleSiteScopedHostPatternMismatch" , DeviceBoundSessionFetchResult :: SigningQuotaExceeded => "SigningQuotaExceeded" , DeviceBoundSessionFetchResult :: InvalidConfigJson => "InvalidConfigJson" , DeviceBoundSessionFetchResult :: InvalidFederatedSessionProviderFailedToRestoreKey => "InvalidFederatedSessionProviderFailedToRestoreKey" , DeviceBoundSessionFetchResult :: FailedToUnwrapKey => "FailedToUnwrapKey" , DeviceBoundSessionFetchResult :: SessionDeletedDuringRefresh => "SessionDeletedDuringRefresh" , DeviceBoundSessionFetchResult :: CrossOriginRegistrationSiteNotIncluded => "CrossOriginRegistrationSiteNotIncluded" , DeviceBoundSessionFetchResult :: InvalidPreProvisionedKeyInitiatorMissing => "InvalidPreProvisionedKeyInitiatorMissing" , DeviceBoundSessionFetchResult :: PreProvisionedKeyAccessNotGranted => "PreProvisionedKeyAccessNotGranted" , DeviceBoundSessionFetchResult :: PreProvisionedKeyNotFound => "PreProvisionedKeyNotFound" , DeviceBoundSessionFetchResult :: AttestationCertificationError => "AttestationCertificationError" , DeviceBoundSessionFetchResult :: AttestationSigningError => "AttestationSigningError" , DeviceBoundSessionFetchResult :: FederatedRegistrationRedirected => "FederatedRegistrationRedirected" }
             }
         }
         impl ::std::str::FromStr for DeviceBoundSessionFetchResult {
             type Err = String;
             fn from_str(s: &str) -> Result<Self, Self::Err> {
-                match s { "Success" | "success" => Ok (DeviceBoundSessionFetchResult :: Success) , "SigningKeyGenerationError" | "signingkeygenerationerror" => Ok (DeviceBoundSessionFetchResult :: SigningKeyGenerationError) , "AttestationKeyGenerationError" | "attestationkeygenerationerror" => Ok (DeviceBoundSessionFetchResult :: AttestationKeyGenerationError) , "SigningError" | "signingerror" => Ok (DeviceBoundSessionFetchResult :: SigningError) , "TransientSigningError" | "transientsigningerror" => Ok (DeviceBoundSessionFetchResult :: TransientSigningError) , "ServerRequestedTermination" | "serverrequestedtermination" => Ok (DeviceBoundSessionFetchResult :: ServerRequestedTermination) , "InvalidSessionId" | "invalidsessionid" => Ok (DeviceBoundSessionFetchResult :: InvalidSessionId) , "InvalidChallenge" | "invalidchallenge" => Ok (DeviceBoundSessionFetchResult :: InvalidChallenge) , "TooManyChallenges" | "toomanychallenges" => Ok (DeviceBoundSessionFetchResult :: TooManyChallenges) , "InvalidFetcherUrl" | "invalidfetcherurl" => Ok (DeviceBoundSessionFetchResult :: InvalidFetcherUrl) , "InvalidRefreshUrl" | "invalidrefreshurl" => Ok (DeviceBoundSessionFetchResult :: InvalidRefreshUrl) , "TransientHttpError" | "transienthttperror" => Ok (DeviceBoundSessionFetchResult :: TransientHttpError) , "ScopeOriginSameSiteMismatch" | "scopeoriginsamesitemismatch" => Ok (DeviceBoundSessionFetchResult :: ScopeOriginSameSiteMismatch) , "RefreshUrlSameSiteMismatch" | "refreshurlsamesitemismatch" => Ok (DeviceBoundSessionFetchResult :: RefreshUrlSameSiteMismatch) , "MismatchedSessionId" | "mismatchedsessionid" => Ok (DeviceBoundSessionFetchResult :: MismatchedSessionId) , "MissingScope" | "missingscope" => Ok (DeviceBoundSessionFetchResult :: MissingScope) , "NoCredentials" | "nocredentials" => Ok (DeviceBoundSessionFetchResult :: NoCredentials) , "SubdomainRegistrationWellKnownUnavailable" | "subdomainregistrationwellknownunavailable" => Ok (DeviceBoundSessionFetchResult :: SubdomainRegistrationWellKnownUnavailable) , "SubdomainRegistrationUnauthorized" | "subdomainregistrationunauthorized" => Ok (DeviceBoundSessionFetchResult :: SubdomainRegistrationUnauthorized) , "SubdomainRegistrationWellKnownMalformed" | "subdomainregistrationwellknownmalformed" => Ok (DeviceBoundSessionFetchResult :: SubdomainRegistrationWellKnownMalformed) , "SessionProviderWellKnownUnavailable" | "sessionproviderwellknownunavailable" => Ok (DeviceBoundSessionFetchResult :: SessionProviderWellKnownUnavailable) , "RelyingPartyWellKnownUnavailable" | "relyingpartywellknownunavailable" => Ok (DeviceBoundSessionFetchResult :: RelyingPartyWellKnownUnavailable) , "FederatedKeyThumbprintMismatch" | "federatedkeythumbprintmismatch" => Ok (DeviceBoundSessionFetchResult :: FederatedKeyThumbprintMismatch) , "InvalidFederatedSessionUrl" | "invalidfederatedsessionurl" => Ok (DeviceBoundSessionFetchResult :: InvalidFederatedSessionUrl) , "InvalidFederatedKey" | "invalidfederatedkey" => Ok (DeviceBoundSessionFetchResult :: InvalidFederatedKey) , "TooManyRelyingOriginLabels" | "toomanyrelyingoriginlabels" => Ok (DeviceBoundSessionFetchResult :: TooManyRelyingOriginLabels) , "BoundCookieSetForbidden" | "boundcookiesetforbidden" => Ok (DeviceBoundSessionFetchResult :: BoundCookieSetForbidden) , "NetError" | "neterror" => Ok (DeviceBoundSessionFetchResult :: NetError) , "ProxyError" | "proxyerror" => Ok (DeviceBoundSessionFetchResult :: ProxyError) , "EmptySessionConfig" | "emptysessionconfig" => Ok (DeviceBoundSessionFetchResult :: EmptySessionConfig) , "InvalidCredentialsConfig" | "invalidcredentialsconfig" => Ok (DeviceBoundSessionFetchResult :: InvalidCredentialsConfig) , "InvalidCredentialsType" | "invalidcredentialstype" => Ok (DeviceBoundSessionFetchResult :: InvalidCredentialsType) , "InvalidCredentialsEmptyName" | "invalidcredentialsemptyname" => Ok (DeviceBoundSessionFetchResult :: InvalidCredentialsEmptyName) , "InvalidCredentialsCookie" | "invalidcredentialscookie" => Ok (DeviceBoundSessionFetchResult :: InvalidCredentialsCookie) , "PersistentHttpError" | "persistenthttperror" => Ok (DeviceBoundSessionFetchResult :: PersistentHttpError) , "RegistrationAttemptedChallenge" | "registrationattemptedchallenge" => Ok (DeviceBoundSessionFetchResult :: RegistrationAttemptedChallenge) , "InvalidScopeOrigin" | "invalidscopeorigin" => Ok (DeviceBoundSessionFetchResult :: InvalidScopeOrigin) , "ScopeOriginContainsPath" | "scopeorigincontainspath" => Ok (DeviceBoundSessionFetchResult :: ScopeOriginContainsPath) , "RefreshInitiatorNotString" | "refreshinitiatornotstring" => Ok (DeviceBoundSessionFetchResult :: RefreshInitiatorNotString) , "RefreshInitiatorInvalidHostPattern" | "refreshinitiatorinvalidhostpattern" => Ok (DeviceBoundSessionFetchResult :: RefreshInitiatorInvalidHostPattern) , "InvalidScopeSpecification" | "invalidscopespecification" => Ok (DeviceBoundSessionFetchResult :: InvalidScopeSpecification) , "MissingScopeSpecificationType" | "missingscopespecificationtype" => Ok (DeviceBoundSessionFetchResult :: MissingScopeSpecificationType) , "EmptyScopeSpecificationDomain" | "emptyscopespecificationdomain" => Ok (DeviceBoundSessionFetchResult :: EmptyScopeSpecificationDomain) , "EmptyScopeSpecificationPath" | "emptyscopespecificationpath" => Ok (DeviceBoundSessionFetchResult :: EmptyScopeSpecificationPath) , "InvalidScopeSpecificationType" | "invalidscopespecificationtype" => Ok (DeviceBoundSessionFetchResult :: InvalidScopeSpecificationType) , "InvalidScopeIncludeSite" | "invalidscopeincludesite" => Ok (DeviceBoundSessionFetchResult :: InvalidScopeIncludeSite) , "MissingScopeIncludeSite" | "missingscopeincludesite" => Ok (DeviceBoundSessionFetchResult :: MissingScopeIncludeSite) , "FederatedNotAuthorizedByProvider" | "federatednotauthorizedbyprovider" => Ok (DeviceBoundSessionFetchResult :: FederatedNotAuthorizedByProvider) , "FederatedNotAuthorizedByRelyingParty" | "federatednotauthorizedbyrelyingparty" => Ok (DeviceBoundSessionFetchResult :: FederatedNotAuthorizedByRelyingParty) , "SessionProviderWellKnownMalformed" | "sessionproviderwellknownmalformed" => Ok (DeviceBoundSessionFetchResult :: SessionProviderWellKnownMalformed) , "SessionProviderWellKnownHasProviderOrigin" | "sessionproviderwellknownhasproviderorigin" => Ok (DeviceBoundSessionFetchResult :: SessionProviderWellKnownHasProviderOrigin) , "RelyingPartyWellKnownMalformed" | "relyingpartywellknownmalformed" => Ok (DeviceBoundSessionFetchResult :: RelyingPartyWellKnownMalformed) , "RelyingPartyWellKnownHasRelyingOrigins" | "relyingpartywellknownhasrelyingorigins" => Ok (DeviceBoundSessionFetchResult :: RelyingPartyWellKnownHasRelyingOrigins) , "InvalidFederatedSessionProviderSessionMissing" | "invalidfederatedsessionprovidersessionmissing" => Ok (DeviceBoundSessionFetchResult :: InvalidFederatedSessionProviderSessionMissing) , "InvalidFederatedSessionWrongProviderOrigin" | "invalidfederatedsessionwrongproviderorigin" => Ok (DeviceBoundSessionFetchResult :: InvalidFederatedSessionWrongProviderOrigin) , "InvalidCredentialsCookieCreationTime" | "invalidcredentialscookiecreationtime" => Ok (DeviceBoundSessionFetchResult :: InvalidCredentialsCookieCreationTime) , "InvalidCredentialsCookieName" | "invalidcredentialscookiename" => Ok (DeviceBoundSessionFetchResult :: InvalidCredentialsCookieName) , "InvalidCredentialsCookieParsing" | "invalidcredentialscookieparsing" => Ok (DeviceBoundSessionFetchResult :: InvalidCredentialsCookieParsing) , "InvalidCredentialsCookieUnpermittedAttribute" | "invalidcredentialscookieunpermittedattribute" => Ok (DeviceBoundSessionFetchResult :: InvalidCredentialsCookieUnpermittedAttribute) , "InvalidCredentialsCookieInvalidDomain" | "invalidcredentialscookieinvaliddomain" => Ok (DeviceBoundSessionFetchResult :: InvalidCredentialsCookieInvalidDomain) , "InvalidCredentialsCookiePrefix" | "invalidcredentialscookieprefix" => Ok (DeviceBoundSessionFetchResult :: InvalidCredentialsCookiePrefix) , "InvalidScopeRulePath" | "invalidscoperulepath" => Ok (DeviceBoundSessionFetchResult :: InvalidScopeRulePath) , "InvalidScopeRuleHostPattern" | "invalidscoperulehostpattern" => Ok (DeviceBoundSessionFetchResult :: InvalidScopeRuleHostPattern) , "ScopeRuleOriginScopedHostPatternMismatch" | "scoperuleoriginscopedhostpatternmismatch" => Ok (DeviceBoundSessionFetchResult :: ScopeRuleOriginScopedHostPatternMismatch) , "ScopeRuleSiteScopedHostPatternMismatch" | "scoperulesitescopedhostpatternmismatch" => Ok (DeviceBoundSessionFetchResult :: ScopeRuleSiteScopedHostPatternMismatch) , "SigningQuotaExceeded" | "signingquotaexceeded" => Ok (DeviceBoundSessionFetchResult :: SigningQuotaExceeded) , "InvalidConfigJson" | "invalidconfigjson" => Ok (DeviceBoundSessionFetchResult :: InvalidConfigJson) , "InvalidFederatedSessionProviderFailedToRestoreKey" | "invalidfederatedsessionproviderfailedtorestorekey" => Ok (DeviceBoundSessionFetchResult :: InvalidFederatedSessionProviderFailedToRestoreKey) , "FailedToUnwrapKey" | "failedtounwrapkey" => Ok (DeviceBoundSessionFetchResult :: FailedToUnwrapKey) , "SessionDeletedDuringRefresh" | "sessiondeletedduringrefresh" => Ok (DeviceBoundSessionFetchResult :: SessionDeletedDuringRefresh) , "CrossOriginRegistrationSiteNotIncluded" | "crossoriginregistrationsitenotincluded" => Ok (DeviceBoundSessionFetchResult :: CrossOriginRegistrationSiteNotIncluded) , "InvalidPreProvisionedKeyInitiatorMissing" | "invalidpreprovisionedkeyinitiatormissing" => Ok (DeviceBoundSessionFetchResult :: InvalidPreProvisionedKeyInitiatorMissing) , "PreProvisionedKeyAccessNotGranted" | "preprovisionedkeyaccessnotgranted" => Ok (DeviceBoundSessionFetchResult :: PreProvisionedKeyAccessNotGranted) , "PreProvisionedKeyNotFound" | "preprovisionedkeynotfound" => Ok (DeviceBoundSessionFetchResult :: PreProvisionedKeyNotFound) , "AttestationCertificationError" | "attestationcertificationerror" => Ok (DeviceBoundSessionFetchResult :: AttestationCertificationError) , "AttestationSigningError" | "attestationsigningerror" => Ok (DeviceBoundSessionFetchResult :: AttestationSigningError) , _ => Err (s . to_string ()) }
+                match s { "Success" | "success" => Ok (DeviceBoundSessionFetchResult :: Success) , "SigningKeyGenerationError" | "signingkeygenerationerror" => Ok (DeviceBoundSessionFetchResult :: SigningKeyGenerationError) , "AttestationKeyGenerationError" | "attestationkeygenerationerror" => Ok (DeviceBoundSessionFetchResult :: AttestationKeyGenerationError) , "SigningError" | "signingerror" => Ok (DeviceBoundSessionFetchResult :: SigningError) , "TransientSigningError" | "transientsigningerror" => Ok (DeviceBoundSessionFetchResult :: TransientSigningError) , "ServerRequestedTermination" | "serverrequestedtermination" => Ok (DeviceBoundSessionFetchResult :: ServerRequestedTermination) , "InvalidSessionId" | "invalidsessionid" => Ok (DeviceBoundSessionFetchResult :: InvalidSessionId) , "InvalidChallenge" | "invalidchallenge" => Ok (DeviceBoundSessionFetchResult :: InvalidChallenge) , "TooManyChallenges" | "toomanychallenges" => Ok (DeviceBoundSessionFetchResult :: TooManyChallenges) , "InvalidFetcherUrl" | "invalidfetcherurl" => Ok (DeviceBoundSessionFetchResult :: InvalidFetcherUrl) , "InvalidRefreshUrl" | "invalidrefreshurl" => Ok (DeviceBoundSessionFetchResult :: InvalidRefreshUrl) , "TransientHttpError" | "transienthttperror" => Ok (DeviceBoundSessionFetchResult :: TransientHttpError) , "ScopeOriginSameSiteMismatch" | "scopeoriginsamesitemismatch" => Ok (DeviceBoundSessionFetchResult :: ScopeOriginSameSiteMismatch) , "RefreshUrlSameSiteMismatch" | "refreshurlsamesitemismatch" => Ok (DeviceBoundSessionFetchResult :: RefreshUrlSameSiteMismatch) , "MismatchedSessionId" | "mismatchedsessionid" => Ok (DeviceBoundSessionFetchResult :: MismatchedSessionId) , "MissingScope" | "missingscope" => Ok (DeviceBoundSessionFetchResult :: MissingScope) , "NoCredentials" | "nocredentials" => Ok (DeviceBoundSessionFetchResult :: NoCredentials) , "SubdomainRegistrationWellKnownUnavailable" | "subdomainregistrationwellknownunavailable" => Ok (DeviceBoundSessionFetchResult :: SubdomainRegistrationWellKnownUnavailable) , "SubdomainRegistrationUnauthorized" | "subdomainregistrationunauthorized" => Ok (DeviceBoundSessionFetchResult :: SubdomainRegistrationUnauthorized) , "SubdomainRegistrationWellKnownMalformed" | "subdomainregistrationwellknownmalformed" => Ok (DeviceBoundSessionFetchResult :: SubdomainRegistrationWellKnownMalformed) , "SessionProviderWellKnownUnavailable" | "sessionproviderwellknownunavailable" => Ok (DeviceBoundSessionFetchResult :: SessionProviderWellKnownUnavailable) , "RelyingPartyWellKnownUnavailable" | "relyingpartywellknownunavailable" => Ok (DeviceBoundSessionFetchResult :: RelyingPartyWellKnownUnavailable) , "FederatedKeyThumbprintMismatch" | "federatedkeythumbprintmismatch" => Ok (DeviceBoundSessionFetchResult :: FederatedKeyThumbprintMismatch) , "InvalidFederatedSessionUrl" | "invalidfederatedsessionurl" => Ok (DeviceBoundSessionFetchResult :: InvalidFederatedSessionUrl) , "InvalidFederatedKey" | "invalidfederatedkey" => Ok (DeviceBoundSessionFetchResult :: InvalidFederatedKey) , "TooManyRelyingOriginLabels" | "toomanyrelyingoriginlabels" => Ok (DeviceBoundSessionFetchResult :: TooManyRelyingOriginLabels) , "BoundCookieSetForbidden" | "boundcookiesetforbidden" => Ok (DeviceBoundSessionFetchResult :: BoundCookieSetForbidden) , "NetError" | "neterror" => Ok (DeviceBoundSessionFetchResult :: NetError) , "ProxyError" | "proxyerror" => Ok (DeviceBoundSessionFetchResult :: ProxyError) , "EmptySessionConfig" | "emptysessionconfig" => Ok (DeviceBoundSessionFetchResult :: EmptySessionConfig) , "InvalidCredentialsConfig" | "invalidcredentialsconfig" => Ok (DeviceBoundSessionFetchResult :: InvalidCredentialsConfig) , "InvalidCredentialsType" | "invalidcredentialstype" => Ok (DeviceBoundSessionFetchResult :: InvalidCredentialsType) , "InvalidCredentialsEmptyName" | "invalidcredentialsemptyname" => Ok (DeviceBoundSessionFetchResult :: InvalidCredentialsEmptyName) , "InvalidCredentialsCookie" | "invalidcredentialscookie" => Ok (DeviceBoundSessionFetchResult :: InvalidCredentialsCookie) , "PersistentHttpError" | "persistenthttperror" => Ok (DeviceBoundSessionFetchResult :: PersistentHttpError) , "RegistrationAttemptedChallenge" | "registrationattemptedchallenge" => Ok (DeviceBoundSessionFetchResult :: RegistrationAttemptedChallenge) , "InvalidScopeOrigin" | "invalidscopeorigin" => Ok (DeviceBoundSessionFetchResult :: InvalidScopeOrigin) , "ScopeOriginContainsPath" | "scopeorigincontainspath" => Ok (DeviceBoundSessionFetchResult :: ScopeOriginContainsPath) , "RefreshInitiatorNotString" | "refreshinitiatornotstring" => Ok (DeviceBoundSessionFetchResult :: RefreshInitiatorNotString) , "RefreshInitiatorInvalidHostPattern" | "refreshinitiatorinvalidhostpattern" => Ok (DeviceBoundSessionFetchResult :: RefreshInitiatorInvalidHostPattern) , "InvalidScopeSpecification" | "invalidscopespecification" => Ok (DeviceBoundSessionFetchResult :: InvalidScopeSpecification) , "MissingScopeSpecificationType" | "missingscopespecificationtype" => Ok (DeviceBoundSessionFetchResult :: MissingScopeSpecificationType) , "EmptyScopeSpecificationDomain" | "emptyscopespecificationdomain" => Ok (DeviceBoundSessionFetchResult :: EmptyScopeSpecificationDomain) , "EmptyScopeSpecificationPath" | "emptyscopespecificationpath" => Ok (DeviceBoundSessionFetchResult :: EmptyScopeSpecificationPath) , "InvalidScopeSpecificationType" | "invalidscopespecificationtype" => Ok (DeviceBoundSessionFetchResult :: InvalidScopeSpecificationType) , "InvalidScopeIncludeSite" | "invalidscopeincludesite" => Ok (DeviceBoundSessionFetchResult :: InvalidScopeIncludeSite) , "MissingScopeIncludeSite" | "missingscopeincludesite" => Ok (DeviceBoundSessionFetchResult :: MissingScopeIncludeSite) , "FederatedNotAuthorizedByProvider" | "federatednotauthorizedbyprovider" => Ok (DeviceBoundSessionFetchResult :: FederatedNotAuthorizedByProvider) , "FederatedNotAuthorizedByRelyingParty" | "federatednotauthorizedbyrelyingparty" => Ok (DeviceBoundSessionFetchResult :: FederatedNotAuthorizedByRelyingParty) , "SessionProviderWellKnownMalformed" | "sessionproviderwellknownmalformed" => Ok (DeviceBoundSessionFetchResult :: SessionProviderWellKnownMalformed) , "SessionProviderWellKnownHasProviderOrigin" | "sessionproviderwellknownhasproviderorigin" => Ok (DeviceBoundSessionFetchResult :: SessionProviderWellKnownHasProviderOrigin) , "RelyingPartyWellKnownMalformed" | "relyingpartywellknownmalformed" => Ok (DeviceBoundSessionFetchResult :: RelyingPartyWellKnownMalformed) , "RelyingPartyWellKnownHasRelyingOrigins" | "relyingpartywellknownhasrelyingorigins" => Ok (DeviceBoundSessionFetchResult :: RelyingPartyWellKnownHasRelyingOrigins) , "InvalidFederatedSessionProviderSessionMissing" | "invalidfederatedsessionprovidersessionmissing" => Ok (DeviceBoundSessionFetchResult :: InvalidFederatedSessionProviderSessionMissing) , "InvalidFederatedSessionWrongProviderOrigin" | "invalidfederatedsessionwrongproviderorigin" => Ok (DeviceBoundSessionFetchResult :: InvalidFederatedSessionWrongProviderOrigin) , "InvalidCredentialsCookieCreationTime" | "invalidcredentialscookiecreationtime" => Ok (DeviceBoundSessionFetchResult :: InvalidCredentialsCookieCreationTime) , "InvalidCredentialsCookieName" | "invalidcredentialscookiename" => Ok (DeviceBoundSessionFetchResult :: InvalidCredentialsCookieName) , "InvalidCredentialsCookieParsing" | "invalidcredentialscookieparsing" => Ok (DeviceBoundSessionFetchResult :: InvalidCredentialsCookieParsing) , "InvalidCredentialsCookieUnpermittedAttribute" | "invalidcredentialscookieunpermittedattribute" => Ok (DeviceBoundSessionFetchResult :: InvalidCredentialsCookieUnpermittedAttribute) , "InvalidCredentialsCookieInvalidDomain" | "invalidcredentialscookieinvaliddomain" => Ok (DeviceBoundSessionFetchResult :: InvalidCredentialsCookieInvalidDomain) , "InvalidCredentialsCookiePrefix" | "invalidcredentialscookieprefix" => Ok (DeviceBoundSessionFetchResult :: InvalidCredentialsCookiePrefix) , "InvalidScopeRulePath" | "invalidscoperulepath" => Ok (DeviceBoundSessionFetchResult :: InvalidScopeRulePath) , "InvalidScopeRuleHostPattern" | "invalidscoperulehostpattern" => Ok (DeviceBoundSessionFetchResult :: InvalidScopeRuleHostPattern) , "ScopeRuleOriginScopedHostPatternMismatch" | "scoperuleoriginscopedhostpatternmismatch" => Ok (DeviceBoundSessionFetchResult :: ScopeRuleOriginScopedHostPatternMismatch) , "ScopeRuleSiteScopedHostPatternMismatch" | "scoperulesitescopedhostpatternmismatch" => Ok (DeviceBoundSessionFetchResult :: ScopeRuleSiteScopedHostPatternMismatch) , "SigningQuotaExceeded" | "signingquotaexceeded" => Ok (DeviceBoundSessionFetchResult :: SigningQuotaExceeded) , "InvalidConfigJson" | "invalidconfigjson" => Ok (DeviceBoundSessionFetchResult :: InvalidConfigJson) , "InvalidFederatedSessionProviderFailedToRestoreKey" | "invalidfederatedsessionproviderfailedtorestorekey" => Ok (DeviceBoundSessionFetchResult :: InvalidFederatedSessionProviderFailedToRestoreKey) , "FailedToUnwrapKey" | "failedtounwrapkey" => Ok (DeviceBoundSessionFetchResult :: FailedToUnwrapKey) , "SessionDeletedDuringRefresh" | "sessiondeletedduringrefresh" => Ok (DeviceBoundSessionFetchResult :: SessionDeletedDuringRefresh) , "CrossOriginRegistrationSiteNotIncluded" | "crossoriginregistrationsitenotincluded" => Ok (DeviceBoundSessionFetchResult :: CrossOriginRegistrationSiteNotIncluded) , "InvalidPreProvisionedKeyInitiatorMissing" | "invalidpreprovisionedkeyinitiatormissing" => Ok (DeviceBoundSessionFetchResult :: InvalidPreProvisionedKeyInitiatorMissing) , "PreProvisionedKeyAccessNotGranted" | "preprovisionedkeyaccessnotgranted" => Ok (DeviceBoundSessionFetchResult :: PreProvisionedKeyAccessNotGranted) , "PreProvisionedKeyNotFound" | "preprovisionedkeynotfound" => Ok (DeviceBoundSessionFetchResult :: PreProvisionedKeyNotFound) , "AttestationCertificationError" | "attestationcertificationerror" => Ok (DeviceBoundSessionFetchResult :: AttestationCertificationError) , "AttestationSigningError" | "attestationsigningerror" => Ok (DeviceBoundSessionFetchResult :: AttestationSigningError) , "FederatedRegistrationRedirected" | "federatedregistrationredirected" => Ok (DeviceBoundSessionFetchResult :: FederatedRegistrationRedirected) , _ => Err (s . to_string ()) }
             }
         }
         #[doc = "LINT.ThenChange(//content/browser/devtools/protocol/network_handler.cc:DeviceBoundSessionFetchResult)\nDetails about a failed device bound session network request.\n[DeviceBoundSessionFailedRequest](https://chromedevtools.github.io/devtools-protocol/tot/Network/#type-DeviceBoundSessionFailedRequest)"]
@@ -52123,16 +52596,18 @@ pub mod browser_protocol {
             TransientSigningError,
             #[serde(rename = "InScopeRefreshNotYetNeeded")]
             InScopeRefreshNotYetNeeded,
+            #[serde(rename = "Canceled")]
+            Canceled,
         }
         impl AsRef<str> for RefreshEventDetailsRefreshResult {
             fn as_ref(&self) -> &str {
-                match self { RefreshEventDetailsRefreshResult :: Refreshed => "Refreshed" , RefreshEventDetailsRefreshResult :: InitializedService => "InitializedService" , RefreshEventDetailsRefreshResult :: Unreachable => "Unreachable" , RefreshEventDetailsRefreshResult :: ServerError => "ServerError" , RefreshEventDetailsRefreshResult :: FatalError => "FatalError" , RefreshEventDetailsRefreshResult :: SigningQuotaExceeded => "SigningQuotaExceeded" , RefreshEventDetailsRefreshResult :: RefreshedAsWaiter => "RefreshedAsWaiter" , RefreshEventDetailsRefreshResult :: TransientSigningError => "TransientSigningError" , RefreshEventDetailsRefreshResult :: InScopeRefreshNotYetNeeded => "InScopeRefreshNotYetNeeded" }
+                match self { RefreshEventDetailsRefreshResult :: Refreshed => "Refreshed" , RefreshEventDetailsRefreshResult :: InitializedService => "InitializedService" , RefreshEventDetailsRefreshResult :: Unreachable => "Unreachable" , RefreshEventDetailsRefreshResult :: ServerError => "ServerError" , RefreshEventDetailsRefreshResult :: FatalError => "FatalError" , RefreshEventDetailsRefreshResult :: SigningQuotaExceeded => "SigningQuotaExceeded" , RefreshEventDetailsRefreshResult :: RefreshedAsWaiter => "RefreshedAsWaiter" , RefreshEventDetailsRefreshResult :: TransientSigningError => "TransientSigningError" , RefreshEventDetailsRefreshResult :: InScopeRefreshNotYetNeeded => "InScopeRefreshNotYetNeeded" , RefreshEventDetailsRefreshResult :: Canceled => "Canceled" }
             }
         }
         impl ::std::str::FromStr for RefreshEventDetailsRefreshResult {
             type Err = String;
             fn from_str(s: &str) -> Result<Self, Self::Err> {
-                match s { "Refreshed" | "refreshed" => Ok (RefreshEventDetailsRefreshResult :: Refreshed) , "InitializedService" | "initializedservice" => Ok (RefreshEventDetailsRefreshResult :: InitializedService) , "Unreachable" | "unreachable" => Ok (RefreshEventDetailsRefreshResult :: Unreachable) , "ServerError" | "servererror" => Ok (RefreshEventDetailsRefreshResult :: ServerError) , "FatalError" | "fatalerror" => Ok (RefreshEventDetailsRefreshResult :: FatalError) , "SigningQuotaExceeded" | "signingquotaexceeded" => Ok (RefreshEventDetailsRefreshResult :: SigningQuotaExceeded) , "RefreshedAsWaiter" | "refreshedaswaiter" => Ok (RefreshEventDetailsRefreshResult :: RefreshedAsWaiter) , "TransientSigningError" | "transientsigningerror" => Ok (RefreshEventDetailsRefreshResult :: TransientSigningError) , "InScopeRefreshNotYetNeeded" | "inscoperefreshnotyetneeded" => Ok (RefreshEventDetailsRefreshResult :: InScopeRefreshNotYetNeeded) , _ => Err (s . to_string ()) }
+                match s { "Refreshed" | "refreshed" => Ok (RefreshEventDetailsRefreshResult :: Refreshed) , "InitializedService" | "initializedservice" => Ok (RefreshEventDetailsRefreshResult :: InitializedService) , "Unreachable" | "unreachable" => Ok (RefreshEventDetailsRefreshResult :: Unreachable) , "ServerError" | "servererror" => Ok (RefreshEventDetailsRefreshResult :: ServerError) , "FatalError" | "fatalerror" => Ok (RefreshEventDetailsRefreshResult :: FatalError) , "SigningQuotaExceeded" | "signingquotaexceeded" => Ok (RefreshEventDetailsRefreshResult :: SigningQuotaExceeded) , "RefreshedAsWaiter" | "refreshedaswaiter" => Ok (RefreshEventDetailsRefreshResult :: RefreshedAsWaiter) , "TransientSigningError" | "transientsigningerror" => Ok (RefreshEventDetailsRefreshResult :: TransientSigningError) , "InScopeRefreshNotYetNeeded" | "inscoperefreshnotyetneeded" => Ok (RefreshEventDetailsRefreshResult :: InScopeRefreshNotYetNeeded) , "Canceled" | "canceled" => Ok (RefreshEventDetailsRefreshResult :: Canceled) , _ => Err (s . to_string ()) }
             }
         }
         impl RefreshEventDetails {
@@ -52256,16 +52731,18 @@ pub mod browser_protocol {
             RefreshFatalError,
             #[serde(rename = "DevTools")]
             DevTools,
+            #[serde(rename = "Replaced")]
+            Replaced,
         }
         impl AsRef<str> for TerminationEventDetailsDeletionReason {
             fn as_ref(&self) -> &str {
-                match self { TerminationEventDetailsDeletionReason :: Expired => "Expired" , TerminationEventDetailsDeletionReason :: FailedToRestoreKey => "FailedToRestoreKey" , TerminationEventDetailsDeletionReason :: FailedToUnwrapKey => "FailedToUnwrapKey" , TerminationEventDetailsDeletionReason :: StoragePartitionCleared => "StoragePartitionCleared" , TerminationEventDetailsDeletionReason :: ClearBrowsingData => "ClearBrowsingData" , TerminationEventDetailsDeletionReason :: ServerRequested => "ServerRequested" , TerminationEventDetailsDeletionReason :: InvalidSessionParams => "InvalidSessionParams" , TerminationEventDetailsDeletionReason :: RefreshFatalError => "RefreshFatalError" , TerminationEventDetailsDeletionReason :: DevTools => "DevTools" }
+                match self { TerminationEventDetailsDeletionReason :: Expired => "Expired" , TerminationEventDetailsDeletionReason :: FailedToRestoreKey => "FailedToRestoreKey" , TerminationEventDetailsDeletionReason :: FailedToUnwrapKey => "FailedToUnwrapKey" , TerminationEventDetailsDeletionReason :: StoragePartitionCleared => "StoragePartitionCleared" , TerminationEventDetailsDeletionReason :: ClearBrowsingData => "ClearBrowsingData" , TerminationEventDetailsDeletionReason :: ServerRequested => "ServerRequested" , TerminationEventDetailsDeletionReason :: InvalidSessionParams => "InvalidSessionParams" , TerminationEventDetailsDeletionReason :: RefreshFatalError => "RefreshFatalError" , TerminationEventDetailsDeletionReason :: DevTools => "DevTools" , TerminationEventDetailsDeletionReason :: Replaced => "Replaced" }
             }
         }
         impl ::std::str::FromStr for TerminationEventDetailsDeletionReason {
             type Err = String;
             fn from_str(s: &str) -> Result<Self, Self::Err> {
-                match s { "Expired" | "expired" => Ok (TerminationEventDetailsDeletionReason :: Expired) , "FailedToRestoreKey" | "failedtorestorekey" => Ok (TerminationEventDetailsDeletionReason :: FailedToRestoreKey) , "FailedToUnwrapKey" | "failedtounwrapkey" => Ok (TerminationEventDetailsDeletionReason :: FailedToUnwrapKey) , "StoragePartitionCleared" | "storagepartitioncleared" => Ok (TerminationEventDetailsDeletionReason :: StoragePartitionCleared) , "ClearBrowsingData" | "clearbrowsingdata" => Ok (TerminationEventDetailsDeletionReason :: ClearBrowsingData) , "ServerRequested" | "serverrequested" => Ok (TerminationEventDetailsDeletionReason :: ServerRequested) , "InvalidSessionParams" | "invalidsessionparams" => Ok (TerminationEventDetailsDeletionReason :: InvalidSessionParams) , "RefreshFatalError" | "refreshfatalerror" => Ok (TerminationEventDetailsDeletionReason :: RefreshFatalError) , "DevTools" | "devtools" => Ok (TerminationEventDetailsDeletionReason :: DevTools) , _ => Err (s . to_string ()) }
+                match s { "Expired" | "expired" => Ok (TerminationEventDetailsDeletionReason :: Expired) , "FailedToRestoreKey" | "failedtorestorekey" => Ok (TerminationEventDetailsDeletionReason :: FailedToRestoreKey) , "FailedToUnwrapKey" | "failedtounwrapkey" => Ok (TerminationEventDetailsDeletionReason :: FailedToUnwrapKey) , "StoragePartitionCleared" | "storagepartitioncleared" => Ok (TerminationEventDetailsDeletionReason :: StoragePartitionCleared) , "ClearBrowsingData" | "clearbrowsingdata" => Ok (TerminationEventDetailsDeletionReason :: ClearBrowsingData) , "ServerRequested" | "serverrequested" => Ok (TerminationEventDetailsDeletionReason :: ServerRequested) , "InvalidSessionParams" | "invalidsessionparams" => Ok (TerminationEventDetailsDeletionReason :: InvalidSessionParams) , "RefreshFatalError" | "refreshfatalerror" => Ok (TerminationEventDetailsDeletionReason :: RefreshFatalError) , "DevTools" | "devtools" => Ok (TerminationEventDetailsDeletionReason :: DevTools) , "Replaced" | "replaced" => Ok (TerminationEventDetailsDeletionReason :: Replaced) , _ => Err (s . to_string ()) }
             }
         }
         impl TerminationEventDetails {
@@ -55662,6 +56139,10 @@ pub mod browser_protocol {
             #[doc = "Total number of bytes received for this request."]
             #[serde(rename = "encodedDataLength")]
             pub encoded_data_length: f64,
+            #[doc = "Size of the response body before removing content encodings.\nIncludes cached bodies, but excludes headers and transfer framing."]
+            #[serde(rename = "encodedBodyLength")]
+            #[serde(skip_serializing_if = "Option::is_none")]
+            pub encoded_body_length: Option<f64>,
         }
         impl EventLoadingFinished {
             pub const IDENTIFIER: &'static str = "Network.loadingFinished";
@@ -56358,8 +56839,13 @@ pub mod browser_protocol {
         pub struct EventDirectUdpSocketJoinedMulticastGroup {
             #[serde(rename = "identifier")]
             pub identifier: RequestId,
+            #[doc = "Multicast group address."]
             #[serde(rename = "IPAddress")]
             pub ip_address: String,
+            #[doc = "Source address of a source-specific multicast (SSM) membership. Absent\nfor any-source multicast (ASM) memberships."]
+            #[serde(rename = "sourceAddress")]
+            #[serde(skip_serializing_if = "Option::is_none")]
+            pub source_address: Option<String>,
         }
         impl EventDirectUdpSocketJoinedMulticastGroup {
             pub const IDENTIFIER: &'static str =
@@ -56382,8 +56868,13 @@ pub mod browser_protocol {
         pub struct EventDirectUdpSocketLeftMulticastGroup {
             #[serde(rename = "identifier")]
             pub identifier: RequestId,
+            #[doc = "Multicast group address."]
             #[serde(rename = "IPAddress")]
             pub ip_address: String,
+            #[doc = "Source address of a source-specific multicast (SSM) membership. Absent\nfor any-source multicast (ASM) memberships."]
+            #[serde(rename = "sourceAddress")]
+            #[serde(skip_serializing_if = "Option::is_none")]
+            pub source_address: Option<String>,
         }
         impl EventDirectUdpSocketLeftMulticastGroup {
             pub const IDENTIFIER: &'static str =
@@ -57504,18 +57995,14 @@ pub mod browser_protocol {
             PublickeyCredentialsCreate,
             #[serde(rename = "publickey-credentials-get")]
             PublickeyCredentialsGet,
+            #[serde(rename = "publickey-credentials-remote-client-data-json")]
+            PublickeyCredentialsRemoteClientDataJson,
             #[serde(rename = "rewriter")]
             Rewriter,
             #[serde(rename = "screen-wake-lock")]
             ScreenWakeLock,
             #[serde(rename = "serial")]
             Serial,
-            #[doc = "Deprecated."]
-            #[serde(rename = "shared-storage")]
-            SharedStorage,
-            #[doc = "Deprecated."]
-            #[serde(rename = "shared-storage-select-url")]
-            SharedStorageSelectUrl,
             #[serde(rename = "smart-card")]
             SmartCard,
             #[serde(rename = "speaker-selection")]
@@ -57532,6 +58019,8 @@ pub mod browser_protocol {
             Tools,
             #[serde(rename = "translator")]
             Translator,
+            #[serde(rename = "unbounded-element")]
+            UnboundedElement,
             #[serde(rename = "unload")]
             Unload,
             #[serde(rename = "usb")]
@@ -57557,526 +58046,13 @@ pub mod browser_protocol {
         }
         impl AsRef<str> for PermissionsPolicyFeature {
             fn as_ref(&self) -> &str {
-                match self {
-                    PermissionsPolicyFeature::Accelerometer => "accelerometer",
-                    PermissionsPolicyFeature::AllScreensCapture => {
-                        "all-screens-capture"
-                    }
-                    PermissionsPolicyFeature::AmbientLightSensor => {
-                        "ambient-light-sensor"
-                    }
-                    PermissionsPolicyFeature::AriaNotify => "aria-notify",
-                    PermissionsPolicyFeature::Autofill => "autofill",
-                    PermissionsPolicyFeature::Autoplay => "autoplay",
-                    PermissionsPolicyFeature::Bluetooth => "bluetooth",
-                    PermissionsPolicyFeature::BrowsingTopics => {
-                        "browsing-topics"
-                    }
-                    PermissionsPolicyFeature::Camera => "camera",
-                    PermissionsPolicyFeature::CapturedSurfaceControl => {
-                        "captured-surface-control"
-                    }
-                    PermissionsPolicyFeature::ChDpr => "ch-dpr",
-                    PermissionsPolicyFeature::ChDeviceMemory => {
-                        "ch-device-memory"
-                    }
-                    PermissionsPolicyFeature::ChDownlink => "ch-downlink",
-                    PermissionsPolicyFeature::ChEct => "ch-ect",
-                    PermissionsPolicyFeature::ChPrefersColorScheme => {
-                        "ch-prefers-color-scheme"
-                    }
-                    PermissionsPolicyFeature::ChPrefersReducedMotion => {
-                        "ch-prefers-reduced-motion"
-                    }
-                    PermissionsPolicyFeature::ChPrefersReducedTransparency => {
-                        "ch-prefers-reduced-transparency"
-                    }
-                    PermissionsPolicyFeature::ChRtt => "ch-rtt",
-                    PermissionsPolicyFeature::ChSaveData => "ch-save-data",
-                    PermissionsPolicyFeature::ChUa => "ch-ua",
-                    PermissionsPolicyFeature::ChUaArch => "ch-ua-arch",
-                    PermissionsPolicyFeature::ChUaBitness => "ch-ua-bitness",
-                    PermissionsPolicyFeature::ChUaHighEntropyValues => {
-                        "ch-ua-high-entropy-values"
-                    }
-                    PermissionsPolicyFeature::ChUaPlatform => "ch-ua-platform",
-                    PermissionsPolicyFeature::ChUaModel => "ch-ua-model",
-                    PermissionsPolicyFeature::ChUaMobile => "ch-ua-mobile",
-                    PermissionsPolicyFeature::ChUaFormFactors => {
-                        "ch-ua-form-factors"
-                    }
-                    PermissionsPolicyFeature::ChUaFullVersion => {
-                        "ch-ua-full-version"
-                    }
-                    PermissionsPolicyFeature::ChUaFullVersionList => {
-                        "ch-ua-full-version-list"
-                    }
-                    PermissionsPolicyFeature::ChUaPlatformVersion => {
-                        "ch-ua-platform-version"
-                    }
-                    PermissionsPolicyFeature::ChUaWow64 => "ch-ua-wow64",
-                    PermissionsPolicyFeature::ChViewportHeight => {
-                        "ch-viewport-height"
-                    }
-                    PermissionsPolicyFeature::ChViewportWidth => {
-                        "ch-viewport-width"
-                    }
-                    PermissionsPolicyFeature::ChWidth => "ch-width",
-                    PermissionsPolicyFeature::ClipboardRead => "clipboard-read",
-                    PermissionsPolicyFeature::ClipboardWrite => {
-                        "clipboard-write"
-                    }
-                    PermissionsPolicyFeature::ComputePressure => {
-                        "compute-pressure"
-                    }
-                    PermissionsPolicyFeature::ControlledFrame => {
-                        "controlled-frame"
-                    }
-                    PermissionsPolicyFeature::CrossOriginIsolated => {
-                        "cross-origin-isolated"
-                    }
-                    PermissionsPolicyFeature::DeferredFetch => "deferred-fetch",
-                    PermissionsPolicyFeature::DeferredFetchMinimal => {
-                        "deferred-fetch-minimal"
-                    }
-                    PermissionsPolicyFeature::DeviceAttributes => {
-                        "device-attributes"
-                    }
-                    PermissionsPolicyFeature::DigitalCredentialsCreate => {
-                        "digital-credentials-create"
-                    }
-                    PermissionsPolicyFeature::DigitalCredentialsGet => {
-                        "digital-credentials-get"
-                    }
-                    PermissionsPolicyFeature::DirectSockets => "direct-sockets",
-                    PermissionsPolicyFeature::DirectSocketsMulticast => {
-                        "direct-sockets-multicast"
-                    }
-                    PermissionsPolicyFeature::DisplayCapture => {
-                        "display-capture"
-                    }
-                    PermissionsPolicyFeature::DocumentDomain => {
-                        "document-domain"
-                    }
-                    PermissionsPolicyFeature::EncryptedMedia => {
-                        "encrypted-media"
-                    }
-                    PermissionsPolicyFeature::ExecutionWhileOutOfViewport => {
-                        "execution-while-out-of-viewport"
-                    }
-                    PermissionsPolicyFeature::ExecutionWhileNotRendered => {
-                        "execution-while-not-rendered"
-                    }
-                    PermissionsPolicyFeature::FocusWithoutUserActivation => {
-                        "focus-without-user-activation"
-                    }
-                    PermissionsPolicyFeature::Fullscreen => "fullscreen",
-                    PermissionsPolicyFeature::Frobulate => "frobulate",
-                    PermissionsPolicyFeature::Gamepad => "gamepad",
-                    PermissionsPolicyFeature::Geolocation => "geolocation",
-                    PermissionsPolicyFeature::Gyroscope => "gyroscope",
-                    PermissionsPolicyFeature::Haptics => "haptics",
-                    PermissionsPolicyFeature::Hid => "hid",
-                    PermissionsPolicyFeature::IdentityCredentialsGet => {
-                        "identity-credentials-get"
-                    }
-                    PermissionsPolicyFeature::IdleDetection => "idle-detection",
-                    PermissionsPolicyFeature::InterestCohort => {
-                        "interest-cohort"
-                    }
-                    PermissionsPolicyFeature::KeyboardMap => "keyboard-map",
-                    PermissionsPolicyFeature::LanguageDetector => {
-                        "language-detector"
-                    }
-                    PermissionsPolicyFeature::LanguageModel => "language-model",
-                    PermissionsPolicyFeature::LocalFonts => "local-fonts",
-                    PermissionsPolicyFeature::LocalNetwork => "local-network",
-                    PermissionsPolicyFeature::LocalNetworkAccess => {
-                        "local-network-access"
-                    }
-                    PermissionsPolicyFeature::LoopbackNetwork => {
-                        "loopback-network"
-                    }
-                    PermissionsPolicyFeature::Magnetometer => "magnetometer",
-                    PermissionsPolicyFeature::ManualText => "manual-text",
-                    PermissionsPolicyFeature::MediaPlaybackWhileNotVisible => {
-                        "media-playback-while-not-visible"
-                    }
-                    PermissionsPolicyFeature::Microphone => "microphone",
-                    PermissionsPolicyFeature::Midi => "midi",
-                    PermissionsPolicyFeature::OnDeviceSpeechRecognition => {
-                        "on-device-speech-recognition"
-                    }
-                    PermissionsPolicyFeature::OtpCredentials => {
-                        "otp-credentials"
-                    }
-                    PermissionsPolicyFeature::Payment => "payment",
-                    PermissionsPolicyFeature::PictureInPicture => {
-                        "picture-in-picture"
-                    }
-                    PermissionsPolicyFeature::PrivateStateTokenIssuance => {
-                        "private-state-token-issuance"
-                    }
-                    PermissionsPolicyFeature::PrivateStateTokenRedemption => {
-                        "private-state-token-redemption"
-                    }
-                    PermissionsPolicyFeature::PublickeyCredentialsCreate => {
-                        "publickey-credentials-create"
-                    }
-                    PermissionsPolicyFeature::PublickeyCredentialsGet => {
-                        "publickey-credentials-get"
-                    }
-                    PermissionsPolicyFeature::Rewriter => "rewriter",
-                    PermissionsPolicyFeature::ScreenWakeLock => {
-                        "screen-wake-lock"
-                    }
-                    PermissionsPolicyFeature::Serial => "serial",
-                    PermissionsPolicyFeature::SharedStorage => "shared-storage",
-                    PermissionsPolicyFeature::SharedStorageSelectUrl => {
-                        "shared-storage-select-url"
-                    }
-                    PermissionsPolicyFeature::SmartCard => "smart-card",
-                    PermissionsPolicyFeature::SpeakerSelection => {
-                        "speaker-selection"
-                    }
-                    PermissionsPolicyFeature::StorageAccess => "storage-access",
-                    PermissionsPolicyFeature::SubApps => "sub-apps",
-                    PermissionsPolicyFeature::Summarizer => "summarizer",
-                    PermissionsPolicyFeature::SyncXhr => "sync-xhr",
-                    PermissionsPolicyFeature::Tools => "tools",
-                    PermissionsPolicyFeature::Translator => "translator",
-                    PermissionsPolicyFeature::Unload => "unload",
-                    PermissionsPolicyFeature::Usb => "usb",
-                    PermissionsPolicyFeature::UsbUnrestricted => {
-                        "usb-unrestricted"
-                    }
-                    PermissionsPolicyFeature::VerticalScroll => {
-                        "vertical-scroll"
-                    }
-                    PermissionsPolicyFeature::WebAppInstallation => {
-                        "web-app-installation"
-                    }
-                    PermissionsPolicyFeature::Webnn => "webnn",
-                    PermissionsPolicyFeature::WebPrinting => "web-printing",
-                    PermissionsPolicyFeature::WebShare => "web-share",
-                    PermissionsPolicyFeature::WindowManagement => {
-                        "window-management"
-                    }
-                    PermissionsPolicyFeature::Writer => "writer",
-                    PermissionsPolicyFeature::XrSpatialTracking => {
-                        "xr-spatial-tracking"
-                    }
-                }
+                match self { PermissionsPolicyFeature :: Accelerometer => "accelerometer" , PermissionsPolicyFeature :: AllScreensCapture => "all-screens-capture" , PermissionsPolicyFeature :: AmbientLightSensor => "ambient-light-sensor" , PermissionsPolicyFeature :: AriaNotify => "aria-notify" , PermissionsPolicyFeature :: Autofill => "autofill" , PermissionsPolicyFeature :: Autoplay => "autoplay" , PermissionsPolicyFeature :: Bluetooth => "bluetooth" , PermissionsPolicyFeature :: BrowsingTopics => "browsing-topics" , PermissionsPolicyFeature :: Camera => "camera" , PermissionsPolicyFeature :: CapturedSurfaceControl => "captured-surface-control" , PermissionsPolicyFeature :: ChDpr => "ch-dpr" , PermissionsPolicyFeature :: ChDeviceMemory => "ch-device-memory" , PermissionsPolicyFeature :: ChDownlink => "ch-downlink" , PermissionsPolicyFeature :: ChEct => "ch-ect" , PermissionsPolicyFeature :: ChPrefersColorScheme => "ch-prefers-color-scheme" , PermissionsPolicyFeature :: ChPrefersReducedMotion => "ch-prefers-reduced-motion" , PermissionsPolicyFeature :: ChPrefersReducedTransparency => "ch-prefers-reduced-transparency" , PermissionsPolicyFeature :: ChRtt => "ch-rtt" , PermissionsPolicyFeature :: ChSaveData => "ch-save-data" , PermissionsPolicyFeature :: ChUa => "ch-ua" , PermissionsPolicyFeature :: ChUaArch => "ch-ua-arch" , PermissionsPolicyFeature :: ChUaBitness => "ch-ua-bitness" , PermissionsPolicyFeature :: ChUaHighEntropyValues => "ch-ua-high-entropy-values" , PermissionsPolicyFeature :: ChUaPlatform => "ch-ua-platform" , PermissionsPolicyFeature :: ChUaModel => "ch-ua-model" , PermissionsPolicyFeature :: ChUaMobile => "ch-ua-mobile" , PermissionsPolicyFeature :: ChUaFormFactors => "ch-ua-form-factors" , PermissionsPolicyFeature :: ChUaFullVersion => "ch-ua-full-version" , PermissionsPolicyFeature :: ChUaFullVersionList => "ch-ua-full-version-list" , PermissionsPolicyFeature :: ChUaPlatformVersion => "ch-ua-platform-version" , PermissionsPolicyFeature :: ChUaWow64 => "ch-ua-wow64" , PermissionsPolicyFeature :: ChViewportHeight => "ch-viewport-height" , PermissionsPolicyFeature :: ChViewportWidth => "ch-viewport-width" , PermissionsPolicyFeature :: ChWidth => "ch-width" , PermissionsPolicyFeature :: ClipboardRead => "clipboard-read" , PermissionsPolicyFeature :: ClipboardWrite => "clipboard-write" , PermissionsPolicyFeature :: ComputePressure => "compute-pressure" , PermissionsPolicyFeature :: ControlledFrame => "controlled-frame" , PermissionsPolicyFeature :: CrossOriginIsolated => "cross-origin-isolated" , PermissionsPolicyFeature :: DeferredFetch => "deferred-fetch" , PermissionsPolicyFeature :: DeferredFetchMinimal => "deferred-fetch-minimal" , PermissionsPolicyFeature :: DeviceAttributes => "device-attributes" , PermissionsPolicyFeature :: DigitalCredentialsCreate => "digital-credentials-create" , PermissionsPolicyFeature :: DigitalCredentialsGet => "digital-credentials-get" , PermissionsPolicyFeature :: DirectSockets => "direct-sockets" , PermissionsPolicyFeature :: DirectSocketsMulticast => "direct-sockets-multicast" , PermissionsPolicyFeature :: DisplayCapture => "display-capture" , PermissionsPolicyFeature :: DocumentDomain => "document-domain" , PermissionsPolicyFeature :: EncryptedMedia => "encrypted-media" , PermissionsPolicyFeature :: ExecutionWhileOutOfViewport => "execution-while-out-of-viewport" , PermissionsPolicyFeature :: ExecutionWhileNotRendered => "execution-while-not-rendered" , PermissionsPolicyFeature :: FocusWithoutUserActivation => "focus-without-user-activation" , PermissionsPolicyFeature :: Fullscreen => "fullscreen" , PermissionsPolicyFeature :: Frobulate => "frobulate" , PermissionsPolicyFeature :: Gamepad => "gamepad" , PermissionsPolicyFeature :: Geolocation => "geolocation" , PermissionsPolicyFeature :: Gyroscope => "gyroscope" , PermissionsPolicyFeature :: Haptics => "haptics" , PermissionsPolicyFeature :: Hid => "hid" , PermissionsPolicyFeature :: IdentityCredentialsGet => "identity-credentials-get" , PermissionsPolicyFeature :: IdleDetection => "idle-detection" , PermissionsPolicyFeature :: InterestCohort => "interest-cohort" , PermissionsPolicyFeature :: KeyboardMap => "keyboard-map" , PermissionsPolicyFeature :: LanguageDetector => "language-detector" , PermissionsPolicyFeature :: LanguageModel => "language-model" , PermissionsPolicyFeature :: LocalFonts => "local-fonts" , PermissionsPolicyFeature :: LocalNetwork => "local-network" , PermissionsPolicyFeature :: LocalNetworkAccess => "local-network-access" , PermissionsPolicyFeature :: LoopbackNetwork => "loopback-network" , PermissionsPolicyFeature :: Magnetometer => "magnetometer" , PermissionsPolicyFeature :: ManualText => "manual-text" , PermissionsPolicyFeature :: MediaPlaybackWhileNotVisible => "media-playback-while-not-visible" , PermissionsPolicyFeature :: Microphone => "microphone" , PermissionsPolicyFeature :: Midi => "midi" , PermissionsPolicyFeature :: OnDeviceSpeechRecognition => "on-device-speech-recognition" , PermissionsPolicyFeature :: OtpCredentials => "otp-credentials" , PermissionsPolicyFeature :: Payment => "payment" , PermissionsPolicyFeature :: PictureInPicture => "picture-in-picture" , PermissionsPolicyFeature :: PrivateStateTokenIssuance => "private-state-token-issuance" , PermissionsPolicyFeature :: PrivateStateTokenRedemption => "private-state-token-redemption" , PermissionsPolicyFeature :: PublickeyCredentialsCreate => "publickey-credentials-create" , PermissionsPolicyFeature :: PublickeyCredentialsGet => "publickey-credentials-get" , PermissionsPolicyFeature :: PublickeyCredentialsRemoteClientDataJson => "publickey-credentials-remote-client-data-json" , PermissionsPolicyFeature :: Rewriter => "rewriter" , PermissionsPolicyFeature :: ScreenWakeLock => "screen-wake-lock" , PermissionsPolicyFeature :: Serial => "serial" , PermissionsPolicyFeature :: SmartCard => "smart-card" , PermissionsPolicyFeature :: SpeakerSelection => "speaker-selection" , PermissionsPolicyFeature :: StorageAccess => "storage-access" , PermissionsPolicyFeature :: SubApps => "sub-apps" , PermissionsPolicyFeature :: Summarizer => "summarizer" , PermissionsPolicyFeature :: SyncXhr => "sync-xhr" , PermissionsPolicyFeature :: Tools => "tools" , PermissionsPolicyFeature :: Translator => "translator" , PermissionsPolicyFeature :: UnboundedElement => "unbounded-element" , PermissionsPolicyFeature :: Unload => "unload" , PermissionsPolicyFeature :: Usb => "usb" , PermissionsPolicyFeature :: UsbUnrestricted => "usb-unrestricted" , PermissionsPolicyFeature :: VerticalScroll => "vertical-scroll" , PermissionsPolicyFeature :: WebAppInstallation => "web-app-installation" , PermissionsPolicyFeature :: Webnn => "webnn" , PermissionsPolicyFeature :: WebPrinting => "web-printing" , PermissionsPolicyFeature :: WebShare => "web-share" , PermissionsPolicyFeature :: WindowManagement => "window-management" , PermissionsPolicyFeature :: Writer => "writer" , PermissionsPolicyFeature :: XrSpatialTracking => "xr-spatial-tracking" }
             }
         }
         impl ::std::str::FromStr for PermissionsPolicyFeature {
             type Err = String;
             fn from_str(s: &str) -> Result<Self, Self::Err> {
-                match s {
-                    "accelerometer" | "Accelerometer" => {
-                        Ok(PermissionsPolicyFeature::Accelerometer)
-                    }
-                    "all-screens-capture" | "AllScreensCapture" => {
-                        Ok(PermissionsPolicyFeature::AllScreensCapture)
-                    }
-                    "ambient-light-sensor" | "AmbientLightSensor" => {
-                        Ok(PermissionsPolicyFeature::AmbientLightSensor)
-                    }
-                    "aria-notify" | "AriaNotify" => {
-                        Ok(PermissionsPolicyFeature::AriaNotify)
-                    }
-                    "autofill" | "Autofill" => {
-                        Ok(PermissionsPolicyFeature::Autofill)
-                    }
-                    "autoplay" | "Autoplay" => {
-                        Ok(PermissionsPolicyFeature::Autoplay)
-                    }
-                    "bluetooth" | "Bluetooth" => {
-                        Ok(PermissionsPolicyFeature::Bluetooth)
-                    }
-                    "browsing-topics" | "BrowsingTopics" => {
-                        Ok(PermissionsPolicyFeature::BrowsingTopics)
-                    }
-                    "camera" | "Camera" => Ok(PermissionsPolicyFeature::Camera),
-                    "captured-surface-control" | "CapturedSurfaceControl" => {
-                        Ok(PermissionsPolicyFeature::CapturedSurfaceControl)
-                    }
-                    "ch-dpr" | "ChDpr" => Ok(PermissionsPolicyFeature::ChDpr),
-                    "ch-device-memory" | "ChDeviceMemory" => {
-                        Ok(PermissionsPolicyFeature::ChDeviceMemory)
-                    }
-                    "ch-downlink" | "ChDownlink" => {
-                        Ok(PermissionsPolicyFeature::ChDownlink)
-                    }
-                    "ch-ect" | "ChEct" => Ok(PermissionsPolicyFeature::ChEct),
-                    "ch-prefers-color-scheme" | "ChPrefersColorScheme" => {
-                        Ok(PermissionsPolicyFeature::ChPrefersColorScheme)
-                    }
-                    "ch-prefers-reduced-motion" | "ChPrefersReducedMotion" => {
-                        Ok(PermissionsPolicyFeature::ChPrefersReducedMotion)
-                    }
-                    "ch-prefers-reduced-transparency"
-                    | "ChPrefersReducedTransparency" => Ok(
-                        PermissionsPolicyFeature::ChPrefersReducedTransparency,
-                    ),
-                    "ch-rtt" | "ChRtt" => Ok(PermissionsPolicyFeature::ChRtt),
-                    "ch-save-data" | "ChSaveData" => {
-                        Ok(PermissionsPolicyFeature::ChSaveData)
-                    }
-                    "ch-ua" | "ChUa" => Ok(PermissionsPolicyFeature::ChUa),
-                    "ch-ua-arch" | "ChUaArch" => {
-                        Ok(PermissionsPolicyFeature::ChUaArch)
-                    }
-                    "ch-ua-bitness" | "ChUaBitness" => {
-                        Ok(PermissionsPolicyFeature::ChUaBitness)
-                    }
-                    "ch-ua-high-entropy-values" | "ChUaHighEntropyValues" => {
-                        Ok(PermissionsPolicyFeature::ChUaHighEntropyValues)
-                    }
-                    "ch-ua-platform" | "ChUaPlatform" => {
-                        Ok(PermissionsPolicyFeature::ChUaPlatform)
-                    }
-                    "ch-ua-model" | "ChUaModel" => {
-                        Ok(PermissionsPolicyFeature::ChUaModel)
-                    }
-                    "ch-ua-mobile" | "ChUaMobile" => {
-                        Ok(PermissionsPolicyFeature::ChUaMobile)
-                    }
-                    "ch-ua-form-factors" | "ChUaFormFactors" => {
-                        Ok(PermissionsPolicyFeature::ChUaFormFactors)
-                    }
-                    "ch-ua-full-version" | "ChUaFullVersion" => {
-                        Ok(PermissionsPolicyFeature::ChUaFullVersion)
-                    }
-                    "ch-ua-full-version-list" | "ChUaFullVersionList" => {
-                        Ok(PermissionsPolicyFeature::ChUaFullVersionList)
-                    }
-                    "ch-ua-platform-version" | "ChUaPlatformVersion" => {
-                        Ok(PermissionsPolicyFeature::ChUaPlatformVersion)
-                    }
-                    "ch-ua-wow64" | "ChUaWow64" => {
-                        Ok(PermissionsPolicyFeature::ChUaWow64)
-                    }
-                    "ch-viewport-height" | "ChViewportHeight" => {
-                        Ok(PermissionsPolicyFeature::ChViewportHeight)
-                    }
-                    "ch-viewport-width" | "ChViewportWidth" => {
-                        Ok(PermissionsPolicyFeature::ChViewportWidth)
-                    }
-                    "ch-width" | "ChWidth" => {
-                        Ok(PermissionsPolicyFeature::ChWidth)
-                    }
-                    "clipboard-read" | "ClipboardRead" => {
-                        Ok(PermissionsPolicyFeature::ClipboardRead)
-                    }
-                    "clipboard-write" | "ClipboardWrite" => {
-                        Ok(PermissionsPolicyFeature::ClipboardWrite)
-                    }
-                    "compute-pressure" | "ComputePressure" => {
-                        Ok(PermissionsPolicyFeature::ComputePressure)
-                    }
-                    "controlled-frame" | "ControlledFrame" => {
-                        Ok(PermissionsPolicyFeature::ControlledFrame)
-                    }
-                    "cross-origin-isolated" | "CrossOriginIsolated" => {
-                        Ok(PermissionsPolicyFeature::CrossOriginIsolated)
-                    }
-                    "deferred-fetch" | "DeferredFetch" => {
-                        Ok(PermissionsPolicyFeature::DeferredFetch)
-                    }
-                    "deferred-fetch-minimal" | "DeferredFetchMinimal" => {
-                        Ok(PermissionsPolicyFeature::DeferredFetchMinimal)
-                    }
-                    "device-attributes" | "DeviceAttributes" => {
-                        Ok(PermissionsPolicyFeature::DeviceAttributes)
-                    }
-                    "digital-credentials-create"
-                    | "DigitalCredentialsCreate" => {
-                        Ok(PermissionsPolicyFeature::DigitalCredentialsCreate)
-                    }
-                    "digital-credentials-get" | "DigitalCredentialsGet" => {
-                        Ok(PermissionsPolicyFeature::DigitalCredentialsGet)
-                    }
-                    "direct-sockets" | "DirectSockets" => {
-                        Ok(PermissionsPolicyFeature::DirectSockets)
-                    }
-                    "direct-sockets-multicast" | "DirectSocketsMulticast" => {
-                        Ok(PermissionsPolicyFeature::DirectSocketsMulticast)
-                    }
-                    "display-capture" | "DisplayCapture" => {
-                        Ok(PermissionsPolicyFeature::DisplayCapture)
-                    }
-                    "document-domain" | "DocumentDomain" => {
-                        Ok(PermissionsPolicyFeature::DocumentDomain)
-                    }
-                    "encrypted-media" | "EncryptedMedia" => {
-                        Ok(PermissionsPolicyFeature::EncryptedMedia)
-                    }
-                    "execution-while-out-of-viewport"
-                    | "ExecutionWhileOutOfViewport" => Ok(
-                        PermissionsPolicyFeature::ExecutionWhileOutOfViewport,
-                    ),
-                    "execution-while-not-rendered"
-                    | "ExecutionWhileNotRendered" => {
-                        Ok(PermissionsPolicyFeature::ExecutionWhileNotRendered)
-                    }
-                    "focus-without-user-activation"
-                    | "FocusWithoutUserActivation" => {
-                        Ok(PermissionsPolicyFeature::FocusWithoutUserActivation)
-                    }
-                    "fullscreen" | "Fullscreen" => {
-                        Ok(PermissionsPolicyFeature::Fullscreen)
-                    }
-                    "frobulate" | "Frobulate" => {
-                        Ok(PermissionsPolicyFeature::Frobulate)
-                    }
-                    "gamepad" | "Gamepad" => {
-                        Ok(PermissionsPolicyFeature::Gamepad)
-                    }
-                    "geolocation" | "Geolocation" => {
-                        Ok(PermissionsPolicyFeature::Geolocation)
-                    }
-                    "gyroscope" | "Gyroscope" => {
-                        Ok(PermissionsPolicyFeature::Gyroscope)
-                    }
-                    "haptics" | "Haptics" => {
-                        Ok(PermissionsPolicyFeature::Haptics)
-                    }
-                    "hid" | "Hid" => Ok(PermissionsPolicyFeature::Hid),
-                    "identity-credentials-get" | "IdentityCredentialsGet" => {
-                        Ok(PermissionsPolicyFeature::IdentityCredentialsGet)
-                    }
-                    "idle-detection" | "IdleDetection" => {
-                        Ok(PermissionsPolicyFeature::IdleDetection)
-                    }
-                    "interest-cohort" | "InterestCohort" => {
-                        Ok(PermissionsPolicyFeature::InterestCohort)
-                    }
-                    "keyboard-map" | "KeyboardMap" => {
-                        Ok(PermissionsPolicyFeature::KeyboardMap)
-                    }
-                    "language-detector" | "LanguageDetector" => {
-                        Ok(PermissionsPolicyFeature::LanguageDetector)
-                    }
-                    "language-model" | "LanguageModel" => {
-                        Ok(PermissionsPolicyFeature::LanguageModel)
-                    }
-                    "local-fonts" | "LocalFonts" => {
-                        Ok(PermissionsPolicyFeature::LocalFonts)
-                    }
-                    "local-network" | "LocalNetwork" => {
-                        Ok(PermissionsPolicyFeature::LocalNetwork)
-                    }
-                    "local-network-access" | "LocalNetworkAccess" => {
-                        Ok(PermissionsPolicyFeature::LocalNetworkAccess)
-                    }
-                    "loopback-network" | "LoopbackNetwork" => {
-                        Ok(PermissionsPolicyFeature::LoopbackNetwork)
-                    }
-                    "magnetometer" | "Magnetometer" => {
-                        Ok(PermissionsPolicyFeature::Magnetometer)
-                    }
-                    "manual-text" | "ManualText" => {
-                        Ok(PermissionsPolicyFeature::ManualText)
-                    }
-                    "media-playback-while-not-visible"
-                    | "MediaPlaybackWhileNotVisible" => Ok(
-                        PermissionsPolicyFeature::MediaPlaybackWhileNotVisible,
-                    ),
-                    "microphone" | "Microphone" => {
-                        Ok(PermissionsPolicyFeature::Microphone)
-                    }
-                    "midi" | "Midi" => Ok(PermissionsPolicyFeature::Midi),
-                    "on-device-speech-recognition"
-                    | "OnDeviceSpeechRecognition" => {
-                        Ok(PermissionsPolicyFeature::OnDeviceSpeechRecognition)
-                    }
-                    "otp-credentials" | "OtpCredentials" => {
-                        Ok(PermissionsPolicyFeature::OtpCredentials)
-                    }
-                    "payment" | "Payment" => {
-                        Ok(PermissionsPolicyFeature::Payment)
-                    }
-                    "picture-in-picture" | "PictureInPicture" => {
-                        Ok(PermissionsPolicyFeature::PictureInPicture)
-                    }
-                    "private-state-token-issuance"
-                    | "PrivateStateTokenIssuance" => {
-                        Ok(PermissionsPolicyFeature::PrivateStateTokenIssuance)
-                    }
-                    "private-state-token-redemption"
-                    | "PrivateStateTokenRedemption" => Ok(
-                        PermissionsPolicyFeature::PrivateStateTokenRedemption,
-                    ),
-                    "publickey-credentials-create"
-                    | "PublickeyCredentialsCreate" => {
-                        Ok(PermissionsPolicyFeature::PublickeyCredentialsCreate)
-                    }
-                    "publickey-credentials-get" | "PublickeyCredentialsGet" => {
-                        Ok(PermissionsPolicyFeature::PublickeyCredentialsGet)
-                    }
-                    "rewriter" | "Rewriter" => {
-                        Ok(PermissionsPolicyFeature::Rewriter)
-                    }
-                    "screen-wake-lock" | "ScreenWakeLock" => {
-                        Ok(PermissionsPolicyFeature::ScreenWakeLock)
-                    }
-                    "serial" | "Serial" => Ok(PermissionsPolicyFeature::Serial),
-                    "shared-storage" | "SharedStorage" => {
-                        Ok(PermissionsPolicyFeature::SharedStorage)
-                    }
-                    "shared-storage-select-url" | "SharedStorageSelectUrl" => {
-                        Ok(PermissionsPolicyFeature::SharedStorageSelectUrl)
-                    }
-                    "smart-card" | "SmartCard" => {
-                        Ok(PermissionsPolicyFeature::SmartCard)
-                    }
-                    "speaker-selection" | "SpeakerSelection" => {
-                        Ok(PermissionsPolicyFeature::SpeakerSelection)
-                    }
-                    "storage-access" | "StorageAccess" => {
-                        Ok(PermissionsPolicyFeature::StorageAccess)
-                    }
-                    "sub-apps" | "SubApps" => {
-                        Ok(PermissionsPolicyFeature::SubApps)
-                    }
-                    "summarizer" | "Summarizer" => {
-                        Ok(PermissionsPolicyFeature::Summarizer)
-                    }
-                    "sync-xhr" | "SyncXhr" => {
-                        Ok(PermissionsPolicyFeature::SyncXhr)
-                    }
-                    "tools" | "Tools" => Ok(PermissionsPolicyFeature::Tools),
-                    "translator" | "Translator" => {
-                        Ok(PermissionsPolicyFeature::Translator)
-                    }
-                    "unload" | "Unload" => Ok(PermissionsPolicyFeature::Unload),
-                    "usb" | "Usb" => Ok(PermissionsPolicyFeature::Usb),
-                    "usb-unrestricted" | "UsbUnrestricted" => {
-                        Ok(PermissionsPolicyFeature::UsbUnrestricted)
-                    }
-                    "vertical-scroll" | "VerticalScroll" => {
-                        Ok(PermissionsPolicyFeature::VerticalScroll)
-                    }
-                    "web-app-installation" | "WebAppInstallation" => {
-                        Ok(PermissionsPolicyFeature::WebAppInstallation)
-                    }
-                    "webnn" | "Webnn" => Ok(PermissionsPolicyFeature::Webnn),
-                    "web-printing" | "WebPrinting" => {
-                        Ok(PermissionsPolicyFeature::WebPrinting)
-                    }
-                    "web-share" | "WebShare" => {
-                        Ok(PermissionsPolicyFeature::WebShare)
-                    }
-                    "window-management" | "WindowManagement" => {
-                        Ok(PermissionsPolicyFeature::WindowManagement)
-                    }
-                    "writer" | "Writer" => Ok(PermissionsPolicyFeature::Writer),
-                    "xr-spatial-tracking" | "XrSpatialTracking" => {
-                        Ok(PermissionsPolicyFeature::XrSpatialTracking)
-                    }
-                    _ => Err(s.to_string()),
-                }
+                match s { "accelerometer" | "Accelerometer" => Ok (PermissionsPolicyFeature :: Accelerometer) , "all-screens-capture" | "AllScreensCapture" => Ok (PermissionsPolicyFeature :: AllScreensCapture) , "ambient-light-sensor" | "AmbientLightSensor" => Ok (PermissionsPolicyFeature :: AmbientLightSensor) , "aria-notify" | "AriaNotify" => Ok (PermissionsPolicyFeature :: AriaNotify) , "autofill" | "Autofill" => Ok (PermissionsPolicyFeature :: Autofill) , "autoplay" | "Autoplay" => Ok (PermissionsPolicyFeature :: Autoplay) , "bluetooth" | "Bluetooth" => Ok (PermissionsPolicyFeature :: Bluetooth) , "browsing-topics" | "BrowsingTopics" => Ok (PermissionsPolicyFeature :: BrowsingTopics) , "camera" | "Camera" => Ok (PermissionsPolicyFeature :: Camera) , "captured-surface-control" | "CapturedSurfaceControl" => Ok (PermissionsPolicyFeature :: CapturedSurfaceControl) , "ch-dpr" | "ChDpr" => Ok (PermissionsPolicyFeature :: ChDpr) , "ch-device-memory" | "ChDeviceMemory" => Ok (PermissionsPolicyFeature :: ChDeviceMemory) , "ch-downlink" | "ChDownlink" => Ok (PermissionsPolicyFeature :: ChDownlink) , "ch-ect" | "ChEct" => Ok (PermissionsPolicyFeature :: ChEct) , "ch-prefers-color-scheme" | "ChPrefersColorScheme" => Ok (PermissionsPolicyFeature :: ChPrefersColorScheme) , "ch-prefers-reduced-motion" | "ChPrefersReducedMotion" => Ok (PermissionsPolicyFeature :: ChPrefersReducedMotion) , "ch-prefers-reduced-transparency" | "ChPrefersReducedTransparency" => Ok (PermissionsPolicyFeature :: ChPrefersReducedTransparency) , "ch-rtt" | "ChRtt" => Ok (PermissionsPolicyFeature :: ChRtt) , "ch-save-data" | "ChSaveData" => Ok (PermissionsPolicyFeature :: ChSaveData) , "ch-ua" | "ChUa" => Ok (PermissionsPolicyFeature :: ChUa) , "ch-ua-arch" | "ChUaArch" => Ok (PermissionsPolicyFeature :: ChUaArch) , "ch-ua-bitness" | "ChUaBitness" => Ok (PermissionsPolicyFeature :: ChUaBitness) , "ch-ua-high-entropy-values" | "ChUaHighEntropyValues" => Ok (PermissionsPolicyFeature :: ChUaHighEntropyValues) , "ch-ua-platform" | "ChUaPlatform" => Ok (PermissionsPolicyFeature :: ChUaPlatform) , "ch-ua-model" | "ChUaModel" => Ok (PermissionsPolicyFeature :: ChUaModel) , "ch-ua-mobile" | "ChUaMobile" => Ok (PermissionsPolicyFeature :: ChUaMobile) , "ch-ua-form-factors" | "ChUaFormFactors" => Ok (PermissionsPolicyFeature :: ChUaFormFactors) , "ch-ua-full-version" | "ChUaFullVersion" => Ok (PermissionsPolicyFeature :: ChUaFullVersion) , "ch-ua-full-version-list" | "ChUaFullVersionList" => Ok (PermissionsPolicyFeature :: ChUaFullVersionList) , "ch-ua-platform-version" | "ChUaPlatformVersion" => Ok (PermissionsPolicyFeature :: ChUaPlatformVersion) , "ch-ua-wow64" | "ChUaWow64" => Ok (PermissionsPolicyFeature :: ChUaWow64) , "ch-viewport-height" | "ChViewportHeight" => Ok (PermissionsPolicyFeature :: ChViewportHeight) , "ch-viewport-width" | "ChViewportWidth" => Ok (PermissionsPolicyFeature :: ChViewportWidth) , "ch-width" | "ChWidth" => Ok (PermissionsPolicyFeature :: ChWidth) , "clipboard-read" | "ClipboardRead" => Ok (PermissionsPolicyFeature :: ClipboardRead) , "clipboard-write" | "ClipboardWrite" => Ok (PermissionsPolicyFeature :: ClipboardWrite) , "compute-pressure" | "ComputePressure" => Ok (PermissionsPolicyFeature :: ComputePressure) , "controlled-frame" | "ControlledFrame" => Ok (PermissionsPolicyFeature :: ControlledFrame) , "cross-origin-isolated" | "CrossOriginIsolated" => Ok (PermissionsPolicyFeature :: CrossOriginIsolated) , "deferred-fetch" | "DeferredFetch" => Ok (PermissionsPolicyFeature :: DeferredFetch) , "deferred-fetch-minimal" | "DeferredFetchMinimal" => Ok (PermissionsPolicyFeature :: DeferredFetchMinimal) , "device-attributes" | "DeviceAttributes" => Ok (PermissionsPolicyFeature :: DeviceAttributes) , "digital-credentials-create" | "DigitalCredentialsCreate" => Ok (PermissionsPolicyFeature :: DigitalCredentialsCreate) , "digital-credentials-get" | "DigitalCredentialsGet" => Ok (PermissionsPolicyFeature :: DigitalCredentialsGet) , "direct-sockets" | "DirectSockets" => Ok (PermissionsPolicyFeature :: DirectSockets) , "direct-sockets-multicast" | "DirectSocketsMulticast" => Ok (PermissionsPolicyFeature :: DirectSocketsMulticast) , "display-capture" | "DisplayCapture" => Ok (PermissionsPolicyFeature :: DisplayCapture) , "document-domain" | "DocumentDomain" => Ok (PermissionsPolicyFeature :: DocumentDomain) , "encrypted-media" | "EncryptedMedia" => Ok (PermissionsPolicyFeature :: EncryptedMedia) , "execution-while-out-of-viewport" | "ExecutionWhileOutOfViewport" => Ok (PermissionsPolicyFeature :: ExecutionWhileOutOfViewport) , "execution-while-not-rendered" | "ExecutionWhileNotRendered" => Ok (PermissionsPolicyFeature :: ExecutionWhileNotRendered) , "focus-without-user-activation" | "FocusWithoutUserActivation" => Ok (PermissionsPolicyFeature :: FocusWithoutUserActivation) , "fullscreen" | "Fullscreen" => Ok (PermissionsPolicyFeature :: Fullscreen) , "frobulate" | "Frobulate" => Ok (PermissionsPolicyFeature :: Frobulate) , "gamepad" | "Gamepad" => Ok (PermissionsPolicyFeature :: Gamepad) , "geolocation" | "Geolocation" => Ok (PermissionsPolicyFeature :: Geolocation) , "gyroscope" | "Gyroscope" => Ok (PermissionsPolicyFeature :: Gyroscope) , "haptics" | "Haptics" => Ok (PermissionsPolicyFeature :: Haptics) , "hid" | "Hid" => Ok (PermissionsPolicyFeature :: Hid) , "identity-credentials-get" | "IdentityCredentialsGet" => Ok (PermissionsPolicyFeature :: IdentityCredentialsGet) , "idle-detection" | "IdleDetection" => Ok (PermissionsPolicyFeature :: IdleDetection) , "interest-cohort" | "InterestCohort" => Ok (PermissionsPolicyFeature :: InterestCohort) , "keyboard-map" | "KeyboardMap" => Ok (PermissionsPolicyFeature :: KeyboardMap) , "language-detector" | "LanguageDetector" => Ok (PermissionsPolicyFeature :: LanguageDetector) , "language-model" | "LanguageModel" => Ok (PermissionsPolicyFeature :: LanguageModel) , "local-fonts" | "LocalFonts" => Ok (PermissionsPolicyFeature :: LocalFonts) , "local-network" | "LocalNetwork" => Ok (PermissionsPolicyFeature :: LocalNetwork) , "local-network-access" | "LocalNetworkAccess" => Ok (PermissionsPolicyFeature :: LocalNetworkAccess) , "loopback-network" | "LoopbackNetwork" => Ok (PermissionsPolicyFeature :: LoopbackNetwork) , "magnetometer" | "Magnetometer" => Ok (PermissionsPolicyFeature :: Magnetometer) , "manual-text" | "ManualText" => Ok (PermissionsPolicyFeature :: ManualText) , "media-playback-while-not-visible" | "MediaPlaybackWhileNotVisible" => Ok (PermissionsPolicyFeature :: MediaPlaybackWhileNotVisible) , "microphone" | "Microphone" => Ok (PermissionsPolicyFeature :: Microphone) , "midi" | "Midi" => Ok (PermissionsPolicyFeature :: Midi) , "on-device-speech-recognition" | "OnDeviceSpeechRecognition" => Ok (PermissionsPolicyFeature :: OnDeviceSpeechRecognition) , "otp-credentials" | "OtpCredentials" => Ok (PermissionsPolicyFeature :: OtpCredentials) , "payment" | "Payment" => Ok (PermissionsPolicyFeature :: Payment) , "picture-in-picture" | "PictureInPicture" => Ok (PermissionsPolicyFeature :: PictureInPicture) , "private-state-token-issuance" | "PrivateStateTokenIssuance" => Ok (PermissionsPolicyFeature :: PrivateStateTokenIssuance) , "private-state-token-redemption" | "PrivateStateTokenRedemption" => Ok (PermissionsPolicyFeature :: PrivateStateTokenRedemption) , "publickey-credentials-create" | "PublickeyCredentialsCreate" => Ok (PermissionsPolicyFeature :: PublickeyCredentialsCreate) , "publickey-credentials-get" | "PublickeyCredentialsGet" => Ok (PermissionsPolicyFeature :: PublickeyCredentialsGet) , "publickey-credentials-remote-client-data-json" | "PublickeyCredentialsRemoteClientDataJson" => Ok (PermissionsPolicyFeature :: PublickeyCredentialsRemoteClientDataJson) , "rewriter" | "Rewriter" => Ok (PermissionsPolicyFeature :: Rewriter) , "screen-wake-lock" | "ScreenWakeLock" => Ok (PermissionsPolicyFeature :: ScreenWakeLock) , "serial" | "Serial" => Ok (PermissionsPolicyFeature :: Serial) , "smart-card" | "SmartCard" => Ok (PermissionsPolicyFeature :: SmartCard) , "speaker-selection" | "SpeakerSelection" => Ok (PermissionsPolicyFeature :: SpeakerSelection) , "storage-access" | "StorageAccess" => Ok (PermissionsPolicyFeature :: StorageAccess) , "sub-apps" | "SubApps" => Ok (PermissionsPolicyFeature :: SubApps) , "summarizer" | "Summarizer" => Ok (PermissionsPolicyFeature :: Summarizer) , "sync-xhr" | "SyncXhr" => Ok (PermissionsPolicyFeature :: SyncXhr) , "tools" | "Tools" => Ok (PermissionsPolicyFeature :: Tools) , "translator" | "Translator" => Ok (PermissionsPolicyFeature :: Translator) , "unbounded-element" | "UnboundedElement" => Ok (PermissionsPolicyFeature :: UnboundedElement) , "unload" | "Unload" => Ok (PermissionsPolicyFeature :: Unload) , "usb" | "Usb" => Ok (PermissionsPolicyFeature :: Usb) , "usb-unrestricted" | "UsbUnrestricted" => Ok (PermissionsPolicyFeature :: UsbUnrestricted) , "vertical-scroll" | "VerticalScroll" => Ok (PermissionsPolicyFeature :: VerticalScroll) , "web-app-installation" | "WebAppInstallation" => Ok (PermissionsPolicyFeature :: WebAppInstallation) , "webnn" | "Webnn" => Ok (PermissionsPolicyFeature :: Webnn) , "web-printing" | "WebPrinting" => Ok (PermissionsPolicyFeature :: WebPrinting) , "web-share" | "WebShare" => Ok (PermissionsPolicyFeature :: WebShare) , "window-management" | "WindowManagement" => Ok (PermissionsPolicyFeature :: WindowManagement) , "writer" | "Writer" => Ok (PermissionsPolicyFeature :: Writer) , "xr-spatial-tracking" | "XrSpatialTracking" => Ok (PermissionsPolicyFeature :: XrSpatialTracking) , _ => Err (s . to_string ()) }
             }
         }
         #[doc = "LINT.ThenChange(//services/network/public/cpp/permissions_policy/permissions_policy_features.json5:PermissionsPolicy)\nReason for a permissions policy feature to be disabled."]
@@ -59594,6 +59570,10 @@ pub mod browser_protocol {
             #[serde(rename = "timestamp")]
             #[serde(skip_serializing_if = "Option::is_none")]
             pub timestamp: Option<super::network::TimeSinceEpoch>,
+            #[doc = "Frame swap timestamp as monotonic time."]
+            #[serde(rename = "monotonicTimestamp")]
+            #[serde(skip_serializing_if = "Option::is_none")]
+            pub monotonic_timestamp: Option<super::network::MonotonicTime>,
         }
         impl ScreencastFrameMetadata {
             pub fn builder() -> ScreencastFrameMetadataBuilder {
@@ -59609,6 +59589,7 @@ pub mod browser_protocol {
             scroll_offset_x: Option<f64>,
             scroll_offset_y: Option<f64>,
             timestamp: Option<super::network::TimeSinceEpoch>,
+            monotonic_timestamp: Option<super::network::MonotonicTime>,
         }
         impl ScreencastFrameMetadataBuilder {
             pub fn offset_top(mut self, offset_top: impl Into<f64>) -> Self {
@@ -59657,6 +59638,13 @@ pub mod browser_protocol {
                 self.timestamp = Some(timestamp.into());
                 self
             }
+            pub fn monotonic_timestamp(
+                mut self,
+                monotonic_timestamp: impl Into<super::network::MonotonicTime>,
+            ) -> Self {
+                self.monotonic_timestamp = Some(monotonic_timestamp.into());
+                self
+            }
             pub fn build(self) -> Result<ScreencastFrameMetadata, String> {
                 Ok(ScreencastFrameMetadata {
                     offset_top: self.offset_top.ok_or_else(|| {
@@ -59698,6 +59686,7 @@ pub mod browser_protocol {
                         )
                     })?,
                     timestamp: self.timestamp,
+                    monotonic_timestamp: self.monotonic_timestamp,
                 })
             }
         }
@@ -61869,6 +61858,100 @@ pub mod browser_protocol {
         impl WebAppManifest {
             pub const IDENTIFIER: &'static str = "Page.WebAppManifest";
         }
+        #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+        pub struct SubApp {
+            #[doc = "Display name of the sub-app."]
+            #[serde(rename = "name")]
+            pub name: String,
+            #[doc = "Scope of the sub-app."]
+            #[serde(rename = "scope")]
+            pub scope: String,
+            #[doc = "Manifest id of the sub-app."]
+            #[serde(rename = "manifestId")]
+            pub manifest_id: String,
+            #[doc = "Start URL of the sub-app."]
+            #[serde(rename = "startUrl")]
+            pub start_url: String,
+        }
+        impl SubApp {
+            pub fn new(
+                name: impl Into<String>,
+                scope: impl Into<String>,
+                manifest_id: impl Into<String>,
+                start_url: impl Into<String>,
+            ) -> Self {
+                Self {
+                    name: name.into(),
+                    scope: scope.into(),
+                    manifest_id: manifest_id.into(),
+                    start_url: start_url.into(),
+                }
+            }
+        }
+        impl SubApp {
+            pub fn builder() -> SubAppBuilder {
+                SubAppBuilder::default()
+            }
+        }
+        #[derive(Default, Clone)]
+        pub struct SubAppBuilder {
+            name: Option<String>,
+            scope: Option<String>,
+            manifest_id: Option<String>,
+            start_url: Option<String>,
+        }
+        impl SubAppBuilder {
+            pub fn name(mut self, name: impl Into<String>) -> Self {
+                self.name = Some(name.into());
+                self
+            }
+            pub fn scope(mut self, scope: impl Into<String>) -> Self {
+                self.scope = Some(scope.into());
+                self
+            }
+            pub fn manifest_id(
+                mut self,
+                manifest_id: impl Into<String>,
+            ) -> Self {
+                self.manifest_id = Some(manifest_id.into());
+                self
+            }
+            pub fn start_url(mut self, start_url: impl Into<String>) -> Self {
+                self.start_url = Some(start_url.into());
+                self
+            }
+            pub fn build(self) -> Result<SubApp, String> {
+                Ok(SubApp {
+                    name: self.name.ok_or_else(|| {
+                        format!(
+                            "Field `{}` is mandatory.",
+                            std::stringify!(name)
+                        )
+                    })?,
+                    scope: self.scope.ok_or_else(|| {
+                        format!(
+                            "Field `{}` is mandatory.",
+                            std::stringify!(scope)
+                        )
+                    })?,
+                    manifest_id: self.manifest_id.ok_or_else(|| {
+                        format!(
+                            "Field `{}` is mandatory.",
+                            std::stringify!(manifest_id)
+                        )
+                    })?,
+                    start_url: self.start_url.ok_or_else(|| {
+                        format!(
+                            "Field `{}` is mandatory.",
+                            std::stringify!(start_url)
+                        )
+                    })?,
+                })
+            }
+        }
+        impl SubApp {
+            pub const IDENTIFIER: &'static str = "Page.SubApp";
+        }
         #[doc = "The type of a frameNavigated event."]
         #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
         pub enum NavigationType {
@@ -63493,7 +63576,7 @@ pub mod browser_protocol {
         impl cdp_types::Command for GetInstallabilityErrorsParams {
             type Response = GetInstallabilityErrorsReturns;
         }
-        #[doc = "Returns the unique (PWA) app id.\nOnly returns values if the feature flag 'WebAppEnableManifestId' is enabled\n[getAppId](https://chromedevtools.github.io/devtools-protocol/tot/Page/#method-getAppId)"]
+        #[doc = "Returns the unique (PWA) app id, along with IWA bundle ID and parent app info.\nOnly returns values if the feature flag 'WebAppEnableManifestId' is enabled\n[getAppId](https://chromedevtools.github.io/devtools-protocol/tot/Page/#method-getAppId)"]
         #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
         pub struct GetAppIdParams {}
         impl GetAppIdParams {
@@ -63512,7 +63595,7 @@ pub mod browser_protocol {
                 Self::IDENTIFIER.into()
             }
         }
-        #[doc = "Returns the unique (PWA) app id.\nOnly returns values if the feature flag 'WebAppEnableManifestId' is enabled\n[getAppId](https://chromedevtools.github.io/devtools-protocol/tot/Page/#method-getAppId)"]
+        #[doc = "Returns the unique (PWA) app id, along with IWA bundle ID and parent app info.\nOnly returns values if the feature flag 'WebAppEnableManifestId' is enabled\n[getAppId](https://chromedevtools.github.io/devtools-protocol/tot/Page/#method-getAppId)"]
         #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
         pub struct GetAppIdReturns {
             #[doc = "App id, either from manifest's id attribute or computed from start_url"]
@@ -63523,6 +63606,14 @@ pub mod browser_protocol {
             #[serde(rename = "recommendedId")]
             #[serde(skip_serializing_if = "Option::is_none")]
             pub recommended_id: Option<String>,
+            #[doc = "The bundle ID for an Isolated Web App (IWA)"]
+            #[serde(rename = "bundleId")]
+            #[serde(skip_serializing_if = "Option::is_none")]
+            pub bundle_id: Option<String>,
+            #[doc = "The name of the parent app if this app is a Sub-App"]
+            #[serde(rename = "parentAppName")]
+            #[serde(skip_serializing_if = "Option::is_none")]
+            pub parent_app_name: Option<String>,
         }
         impl GetAppIdReturns {
             pub fn builder() -> GetAppIdReturnsBuilder {
@@ -63533,6 +63624,8 @@ pub mod browser_protocol {
         pub struct GetAppIdReturnsBuilder {
             app_id: Option<String>,
             recommended_id: Option<String>,
+            bundle_id: Option<String>,
+            parent_app_name: Option<String>,
         }
         impl GetAppIdReturnsBuilder {
             pub fn app_id(mut self, app_id: impl Into<String>) -> Self {
@@ -63546,15 +63639,170 @@ pub mod browser_protocol {
                 self.recommended_id = Some(recommended_id.into());
                 self
             }
+            pub fn bundle_id(mut self, bundle_id: impl Into<String>) -> Self {
+                self.bundle_id = Some(bundle_id.into());
+                self
+            }
+            pub fn parent_app_name(
+                mut self,
+                parent_app_name: impl Into<String>,
+            ) -> Self {
+                self.parent_app_name = Some(parent_app_name.into());
+                self
+            }
             pub fn build(self) -> GetAppIdReturns {
                 GetAppIdReturns {
                     app_id: self.app_id,
                     recommended_id: self.recommended_id,
+                    bundle_id: self.bundle_id,
+                    parent_app_name: self.parent_app_name,
                 }
             }
         }
         impl cdp_types::Command for GetAppIdParams {
             type Response = GetAppIdReturns;
+        }
+        #[doc = "Returns the list of installed child Sub-Apps for the inspected parent app.\n[getSubApps](https://chromedevtools.github.io/devtools-protocol/tot/Page/#method-getSubApps)"]
+        #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+        pub struct GetSubAppsParams {}
+        impl GetSubAppsParams {
+            pub const IDENTIFIER: &'static str = "Page.getSubApps";
+        }
+        impl cdp_types::Method for GetSubAppsParams {
+            fn identifier(&self) -> cdp_types::MethodId {
+                Self::IDENTIFIER.into()
+            }
+        }
+        impl cdp_types::MethodType for GetSubAppsParams {
+            fn method_id() -> cdp_types::MethodId
+            where
+                Self: Sized,
+            {
+                Self::IDENTIFIER.into()
+            }
+        }
+        #[doc = "Returns the list of installed child Sub-Apps for the inspected parent app.\n[getSubApps](https://chromedevtools.github.io/devtools-protocol/tot/Page/#method-getSubApps)"]
+        #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+        pub struct GetSubAppsReturns {
+            #[serde(rename = "subApps")]
+            #[serde(skip_serializing_if = "Vec::is_empty")]
+            pub sub_apps: Vec<SubApp>,
+        }
+        impl GetSubAppsReturns {
+            pub fn new(sub_apps: Vec<SubApp>) -> Self {
+                Self { sub_apps }
+            }
+        }
+        impl GetSubAppsReturns {
+            pub fn builder() -> GetSubAppsReturnsBuilder {
+                GetSubAppsReturnsBuilder::default()
+            }
+        }
+        #[derive(Default, Clone)]
+        pub struct GetSubAppsReturnsBuilder {
+            sub_apps: Option<Vec<SubApp>>,
+        }
+        impl GetSubAppsReturnsBuilder {
+            pub fn sub_app(mut self, sub_app: impl Into<SubApp>) -> Self {
+                let v = self.sub_apps.get_or_insert(Vec::new());
+                v.push(sub_app.into());
+                self
+            }
+            pub fn sub_apps<I, S>(mut self, sub_apps: I) -> Self
+            where
+                I: IntoIterator<Item = S>,
+                S: Into<SubApp>,
+            {
+                let v = self.sub_apps.get_or_insert(Vec::new());
+                for val in sub_apps {
+                    v.push(val.into());
+                }
+                self
+            }
+            pub fn build(self) -> Result<GetSubAppsReturns, String> {
+                Ok(GetSubAppsReturns {
+                    sub_apps: self.sub_apps.ok_or_else(|| {
+                        format!(
+                            "Field `{}` is mandatory.",
+                            std::stringify!(sub_apps)
+                        )
+                    })?,
+                })
+            }
+        }
+        impl cdp_types::Command for GetSubAppsParams {
+            type Response = GetSubAppsReturns;
+        }
+        #[doc = "Returns the list of sibling Sub-Apps sharing the same parent app if the inspected context is a Sub-App.\n[getSiblingSubApps](https://chromedevtools.github.io/devtools-protocol/tot/Page/#method-getSiblingSubApps)"]
+        #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+        pub struct GetSiblingSubAppsParams {}
+        impl GetSiblingSubAppsParams {
+            pub const IDENTIFIER: &'static str = "Page.getSiblingSubApps";
+        }
+        impl cdp_types::Method for GetSiblingSubAppsParams {
+            fn identifier(&self) -> cdp_types::MethodId {
+                Self::IDENTIFIER.into()
+            }
+        }
+        impl cdp_types::MethodType for GetSiblingSubAppsParams {
+            fn method_id() -> cdp_types::MethodId
+            where
+                Self: Sized,
+            {
+                Self::IDENTIFIER.into()
+            }
+        }
+        #[doc = "Returns the list of sibling Sub-Apps sharing the same parent app if the inspected context is a Sub-App.\n[getSiblingSubApps](https://chromedevtools.github.io/devtools-protocol/tot/Page/#method-getSiblingSubApps)"]
+        #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+        pub struct GetSiblingSubAppsReturns {
+            #[serde(rename = "subApps")]
+            #[serde(skip_serializing_if = "Vec::is_empty")]
+            pub sub_apps: Vec<SubApp>,
+        }
+        impl GetSiblingSubAppsReturns {
+            pub fn new(sub_apps: Vec<SubApp>) -> Self {
+                Self { sub_apps }
+            }
+        }
+        impl GetSiblingSubAppsReturns {
+            pub fn builder() -> GetSiblingSubAppsReturnsBuilder {
+                GetSiblingSubAppsReturnsBuilder::default()
+            }
+        }
+        #[derive(Default, Clone)]
+        pub struct GetSiblingSubAppsReturnsBuilder {
+            sub_apps: Option<Vec<SubApp>>,
+        }
+        impl GetSiblingSubAppsReturnsBuilder {
+            pub fn sub_app(mut self, sub_app: impl Into<SubApp>) -> Self {
+                let v = self.sub_apps.get_or_insert(Vec::new());
+                v.push(sub_app.into());
+                self
+            }
+            pub fn sub_apps<I, S>(mut self, sub_apps: I) -> Self
+            where
+                I: IntoIterator<Item = S>,
+                S: Into<SubApp>,
+            {
+                let v = self.sub_apps.get_or_insert(Vec::new());
+                for val in sub_apps {
+                    v.push(val.into());
+                }
+                self
+            }
+            pub fn build(self) -> Result<GetSiblingSubAppsReturns, String> {
+                Ok(GetSiblingSubAppsReturns {
+                    sub_apps: self.sub_apps.ok_or_else(|| {
+                        format!(
+                            "Field `{}` is mandatory.",
+                            std::stringify!(sub_apps)
+                        )
+                    })?,
+                })
+            }
+        }
+        impl cdp_types::Command for GetSiblingSubAppsParams {
+            type Response = GetSiblingSubAppsReturns;
         }
         #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
         pub struct GetAdScriptAncestryParams {
@@ -63641,6 +63889,119 @@ pub mod browser_protocol {
         }
         impl cdp_types::Command for GetAdScriptAncestryParams {
             type Response = GetAdScriptAncestryReturns;
+        }
+        #[doc = "Returns the words that the frame's document added to its spell check custom\ndictionary with `document.spellCheckCustomDictionary.addWords()`, sorted.\nPage script cannot read the dictionary back; this lets developers inspect\nit.\n[getSpellCheckCustomDictionary](https://chromedevtools.github.io/devtools-protocol/tot/Page/#method-getSpellCheckCustomDictionary)"]
+        #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+        pub struct GetSpellCheckCustomDictionaryParams {
+            #[serde(rename = "frameId")]
+            pub frame_id: FrameId,
+        }
+        impl GetSpellCheckCustomDictionaryParams {
+            pub fn new(frame_id: impl Into<FrameId>) -> Self {
+                Self {
+                    frame_id: frame_id.into(),
+                }
+            }
+        }
+        impl GetSpellCheckCustomDictionaryParams {
+            pub fn builder() -> GetSpellCheckCustomDictionaryParamsBuilder {
+                GetSpellCheckCustomDictionaryParamsBuilder::default()
+            }
+        }
+        #[derive(Default, Clone)]
+        pub struct GetSpellCheckCustomDictionaryParamsBuilder {
+            frame_id: Option<FrameId>,
+        }
+        impl GetSpellCheckCustomDictionaryParamsBuilder {
+            pub fn frame_id(mut self, frame_id: impl Into<FrameId>) -> Self {
+                self.frame_id = Some(frame_id.into());
+                self
+            }
+            pub fn build(
+                self,
+            ) -> Result<GetSpellCheckCustomDictionaryParams, String>
+            {
+                Ok(GetSpellCheckCustomDictionaryParams {
+                    frame_id: self.frame_id.ok_or_else(|| {
+                        format!(
+                            "Field `{}` is mandatory.",
+                            std::stringify!(frame_id)
+                        )
+                    })?,
+                })
+            }
+        }
+        impl GetSpellCheckCustomDictionaryParams {
+            pub const IDENTIFIER: &'static str =
+                "Page.getSpellCheckCustomDictionary";
+        }
+        impl cdp_types::Method for GetSpellCheckCustomDictionaryParams {
+            fn identifier(&self) -> cdp_types::MethodId {
+                Self::IDENTIFIER.into()
+            }
+        }
+        impl cdp_types::MethodType for GetSpellCheckCustomDictionaryParams {
+            fn method_id() -> cdp_types::MethodId
+            where
+                Self: Sized,
+            {
+                Self::IDENTIFIER.into()
+            }
+        }
+        #[doc = "Returns the words that the frame's document added to its spell check custom\ndictionary with `document.spellCheckCustomDictionary.addWords()`, sorted.\nPage script cannot read the dictionary back; this lets developers inspect\nit.\n[getSpellCheckCustomDictionary](https://chromedevtools.github.io/devtools-protocol/tot/Page/#method-getSpellCheckCustomDictionary)"]
+        #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+        pub struct GetSpellCheckCustomDictionaryReturns {
+            #[serde(rename = "words")]
+            #[serde(skip_serializing_if = "Vec::is_empty")]
+            pub words: Vec<String>,
+        }
+        impl GetSpellCheckCustomDictionaryReturns {
+            pub fn new(words: Vec<String>) -> Self {
+                Self { words }
+            }
+        }
+        impl GetSpellCheckCustomDictionaryReturns {
+            pub fn builder() -> GetSpellCheckCustomDictionaryReturnsBuilder {
+                GetSpellCheckCustomDictionaryReturnsBuilder::default()
+            }
+        }
+        #[derive(Default, Clone)]
+        pub struct GetSpellCheckCustomDictionaryReturnsBuilder {
+            words: Option<Vec<String>>,
+        }
+        impl GetSpellCheckCustomDictionaryReturnsBuilder {
+            pub fn word(mut self, word: impl Into<String>) -> Self {
+                let v = self.words.get_or_insert(Vec::new());
+                v.push(word.into());
+                self
+            }
+            pub fn words<I, S>(mut self, words: I) -> Self
+            where
+                I: IntoIterator<Item = S>,
+                S: Into<String>,
+            {
+                let v = self.words.get_or_insert(Vec::new());
+                for val in words {
+                    v.push(val.into());
+                }
+                self
+            }
+            pub fn build(
+                self,
+            ) -> Result<GetSpellCheckCustomDictionaryReturns, String>
+            {
+                Ok(GetSpellCheckCustomDictionaryReturns {
+                    words: self.words.ok_or_else(|| {
+                        format!(
+                            "Field `{}` is mandatory.",
+                            std::stringify!(words)
+                        )
+                    })?,
+                })
+            }
+        }
+        impl cdp_types::Command for GetSpellCheckCustomDictionaryParams {
+            type Response = GetSpellCheckCustomDictionaryReturns;
         }
         #[doc = "Returns present frame tree structure.\n[getFrameTree](https://chromedevtools.github.io/devtools-protocol/tot/Page/#method-getFrameTree)"]
         #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
@@ -67078,6 +67439,56 @@ pub mod browser_protocol {
         }
         impl cdp_types::Command for GetAnnotatedPageContentParams {
             type Response = GetAnnotatedPageContentReturns;
+        }
+        #[doc = "Configures input visualization on the page.\n[setInputVisualization](https://chromedevtools.github.io/devtools-protocol/tot/Page/#method-setInputVisualization)"]
+        #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+        pub struct SetInputVisualizationParams {
+            #[doc = "Whether to enable click visualization."]
+            #[serde(rename = "clicks")]
+            #[serde(skip_serializing_if = "Option::is_none")]
+            pub clicks: Option<bool>,
+        }
+        impl SetInputVisualizationParams {
+            pub fn builder() -> SetInputVisualizationParamsBuilder {
+                SetInputVisualizationParamsBuilder::default()
+            }
+        }
+        #[derive(Default, Clone)]
+        pub struct SetInputVisualizationParamsBuilder {
+            clicks: Option<bool>,
+        }
+        impl SetInputVisualizationParamsBuilder {
+            pub fn clicks(mut self, clicks: impl Into<bool>) -> Self {
+                self.clicks = Some(clicks.into());
+                self
+            }
+            pub fn build(self) -> SetInputVisualizationParams {
+                SetInputVisualizationParams {
+                    clicks: self.clicks,
+                }
+            }
+        }
+        impl SetInputVisualizationParams {
+            pub const IDENTIFIER: &'static str = "Page.setInputVisualization";
+        }
+        impl cdp_types::Method for SetInputVisualizationParams {
+            fn identifier(&self) -> cdp_types::MethodId {
+                Self::IDENTIFIER.into()
+            }
+        }
+        impl cdp_types::MethodType for SetInputVisualizationParams {
+            fn method_id() -> cdp_types::MethodId
+            where
+                Self: Sized,
+            {
+                Self::IDENTIFIER.into()
+            }
+        }
+        #[doc = "Configures input visualization on the page.\n[setInputVisualization](https://chromedevtools.github.io/devtools-protocol/tot/Page/#method-setInputVisualization)"]
+        #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+        pub struct SetInputVisualizationReturns {}
+        impl cdp_types::Command for SetInputVisualizationParams {
+            type Response = SetInputVisualizationReturns;
         }
         #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
         pub struct EventDomContentEventFired {

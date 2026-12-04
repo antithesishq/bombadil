@@ -33,7 +33,7 @@ pub mod revision;
 // is generally a good idea.
 
 /// Currently built CDP revision
-pub const CURRENT_REVISION: Revision = Revision(1669021);
+pub const CURRENT_REVISION: Revision = Revision(1727723);
 
 /// convenience fixups
 impl Default for CreateTargetParams {
