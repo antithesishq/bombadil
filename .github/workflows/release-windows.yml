@@ -102,14 +102,12 @@ jobs:
 
           $distServer = "${{ vars.RUSTUP_DIST_SERVER }}"
           if ($distServer) {
-            "RUSTUP_DIST_SERVER=$distServer" |
-              Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+            Write-Host "rustup mirror ignored for this cross-platform build: $distServer"
           }
 
           $updateRoot = "${{ vars.RUSTUP_UPDATE_ROOT }}"
           if ($updateRoot) {
-            "RUSTUP_UPDATE_ROOT=$updateRoot" |
-              Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+            Write-Host "rustup update root ignored: $updateRoot"
           }
 
       - uses: dtolnay/rust-toolchain@stable
@@ -140,8 +138,8 @@ jobs:
 
           $llvmRoot = Join-Path $vs "VC\Tools\Llvm"
           $candidates = @(
-            (Join-Path $llvmRoot "ARM64\bin\clang-cl.exe"),
-            (Join-Path $llvmRoot "x64\bin\clang-cl.exe")
+            (Join-Path $llvmRoot "x64\bin\clang-cl.exe"),
+            (Join-Path $llvmRoot "ARM64\bin\clang-cl.exe")
           )
           $clangCl = $candidates |
             Where-Object { Test-Path $_ } |
