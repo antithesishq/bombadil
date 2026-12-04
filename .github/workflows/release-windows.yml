@@ -180,15 +180,15 @@ jobs:
         shell: pwsh
         run: |
           npm install --global wasm-opt@2.0.1
-          $root = npm root -g
-          $dir = @(
-            "$root/wasm-opt/node_modules/@wasm-opt/win32-x64/bin"
-            "$root/@wasm-opt/win32-x64/bin"
-          ) | Where-Object { Test-Path (Join-Path $_ "wasm-opt.exe") } |
-            Select-Object -First 1
-          if (-not $dir) {
+          $root = Split-Path -Parent (npm root -g)
+          $exe = Get-ChildItem -Path $root -Filter wasm-opt.exe `
+            -Recurse -ErrorAction SilentlyContinue |
+            Select-Object -First 1 -ExpandProperty FullName
+          if (-not $exe) {
             throw "wasm-opt.exe not found under $root"
           }
+          $dir = Split-Path -Parent $exe
+          Write-Host "found $exe"
           $dir | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
 
       - uses: Swatinem/rust-cache@779680da715d629ac1d338a641029a2f4372abb5 # v2.8.2
