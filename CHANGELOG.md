@@ -1,5 +1,47 @@
 # The Bombadil Changelog
 
+## 0.8.1
+
+Minor updates:
+
+* Browser:
+    * Ignore generated ids (#509)
+    * Skip interception without instrumentation (#510)
+    * Pipeline mouse events (#514)
+
+Bug fixes:
+
+* Browser:
+    * Capture frame-controlled screenshots after pausing (#516)
+    * Close subscriptions when a subscriber falls too far behind (#477)
+    * End the run with an error when the page crashes (#508)
+    * Give instrumented blocks of one script distinct IDs (#489)
+    * Hit-test generated clicks (#491)
+    * Keep console stack traces (#485)
+    * Pass console timestamps as numbers (#484)
+    * Pass exception timestamps as numbers (#502)
+    * Reach the global object through globalThis in the prelude (#503)
+    * Replace lone surrogates in received CDP frames (#492)
+    * Replace requestAnimationFrame in workers under frame control (#518)
+    * Report each shared instrumented block ID once (#488)
+    * Use non-blocking self-send inbox for state machine (#476)
+* Terminal:
+    * Fix exit code and add flake check (#479)
+    * Include all output in the state where the program has exited (#480)
+* General:
+    * Redact cookie and secret header values (#507)
+    * Replace lone surrogates at the boa boundary (#493)
+    * Skip surrogates in charset ranges (#494)
+    * Record the last action when no state follows (#496)
+
+Internal:
+
+* CI:
+    * Pin third-party actions and scope permissions per job (#469)
+    * Run on merge queue (#506)
+* Update libghostty-rs to latest master (#482)
+* Give hit test 30 seconds (#515)
+
 ## 0.8.0
 
 Breaking changes:
