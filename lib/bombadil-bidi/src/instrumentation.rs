@@ -72,6 +72,7 @@ struct Fetched {
 
 /// Start answering the page's requests for scripts and documents with
 /// instrumented ones.
+#[hotpath::measure]
 pub fn instrument_js_coverage(
     connection: &Connection,
     context: &str,
@@ -195,6 +196,7 @@ impl Instrumenter {
     }
 
     /// Let the browser make the request itself.
+    #[hotpath::measure]
     fn resume(&self, request: &str) {
         let resumed = self.connection.post(network::ContinueRequest {
             request: request.to_string(),
@@ -205,6 +207,7 @@ impl Instrumenter {
     }
 
     /// `None` when the browser should make the request itself.
+    #[hotpath::measure]
     fn fetch(
         &self,
         kind: Kind,
@@ -280,6 +283,7 @@ impl Instrumenter {
     }
 
     /// Whether the request was answered.
+    #[hotpath::measure]
     fn answer(
         &self,
         kind: Kind,
@@ -301,33 +305,37 @@ impl Instrumenter {
         let text = (fetched.status == 200)
             .then(|| std::str::from_utf8(&fetched.body).ok())
             .flatten();
-        let instrumented = match (kind, text) {
-            (_, None) => None,
-            (Kind::Script, Some(text)) => {
-                let source_id = self.blocks.source_id(&url, &self.origin);
-                Some(instrumentation::js::instrument_source_code(
-                    source_id,
-                    text,
-                    // We can't know if the script is a module or a regular
-                    // script, so the parser decides.
-                    oxc::span::SourceType::unambiguous(),
-                )?)
-            }
-            (Kind::Document, Some(text)) => {
-                let is_html = header("content-type").map_or_else(
-                    || !text.trim_start().starts_with("<?xml"),
-                    |content_type| content_type.starts_with("text/html"),
-                );
-                if is_html {
+        let instrumented = hotpath::measure_block!(
+            "bombadil_bidi::instrumentation::transform",
+            match (kind, text) {
+                (_, None) => None,
+                (Kind::Script, Some(text)) => {
                     let source_id = self.blocks.source_id(&url, &self.origin);
-                    Some(instrumentation::html::instrument_inline_scripts(
-                        source_id, text,
+                    Some(instrumentation::js::instrument_source_code(
+                        source_id,
+                        text,
+                        // We can't know if the script is a module or a regular
+                        // script, so the parser decides.
+                        oxc::span::SourceType::unambiguous(),
                     )?)
-                } else {
-                    None
+                }
+                (Kind::Document, Some(text)) => {
+                    let is_html = header("content-type").map_or_else(
+                        || !text.trim_start().starts_with("<?xml"),
+                        |content_type| content_type.starts_with("text/html"),
+                    );
+                    if is_html {
+                        let source_id =
+                            self.blocks.source_id(&url, &self.origin);
+                        Some(instrumentation::html::instrument_inline_scripts(
+                            source_id, text,
+                        )?)
+                    } else {
+                        None
+                    }
                 }
             }
-        };
+        );
 
         let mut headers: Vec<network::Header> = fetched
             .headers
