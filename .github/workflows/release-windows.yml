@@ -179,13 +179,13 @@ jobs:
       - name: Install wasm-opt
         shell: pwsh
         run: |
-          npm install --global wasm-opt@2.0.1
-          $root = Split-Path -Parent (npm root -g)
-          $exe = Get-ChildItem -Path $root -Filter wasm-opt.exe `
+          $prefix = Join-Path $env:GITHUB_WORKSPACE ".wasm-opt"
+          npm install --prefix $prefix wasm-opt@2.0.1
+          $exe = Get-ChildItem -LiteralPath $prefix -Filter wasm-opt.exe `
             -Recurse -ErrorAction SilentlyContinue |
             Select-Object -First 1 -ExpandProperty FullName
           if (-not $exe) {
-            throw "wasm-opt.exe not found under $root"
+            throw "wasm-opt.exe not found under $prefix"
           }
           $dir = Split-Path -Parent $exe
           Write-Host "found $exe"
