@@ -311,7 +311,10 @@ jobs:
         run: |
           pwsh -NoProfile -File lib/windows/tests-exit-codes.ps1 `
             -Bombadil ./bombadil-windows-arm64.exe `
-            -Suites terminal,browser
+            -Suites terminal
+          pwsh -NoProfile -File lib/windows/tests-exit-codes.ps1 `
+            -Bombadil ./bombadil-windows-arm64.exe `
+            -Suites browser
 
   release:
     name: Publish release
