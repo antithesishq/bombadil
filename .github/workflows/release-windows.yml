@@ -180,7 +180,10 @@ jobs:
         shell: pwsh
         run: |
           $prefix = Join-Path $env:GITHUB_WORKSPACE ".wasm-opt"
-          npm install --prefix $prefix wasm-opt@2.0.1
+          # Both targets cross-compile on an x64 host, so install the platform
+          # binary directly instead of relying on wasm-opt's optional deps.
+          npm install --prefix $prefix --no-audit --no-fund `
+            "@wasm-opt/win32-x64@2.0.1"
           $exe = Get-ChildItem -LiteralPath $prefix -Filter wasm-opt.exe `
             -Recurse -ErrorAction SilentlyContinue |
             Select-Object -First 1 -ExpandProperty FullName
