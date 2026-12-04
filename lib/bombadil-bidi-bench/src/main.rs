@@ -24,6 +24,10 @@ struct Arguments {
     /// The `bombadil` executable, or else the one next to this one
     #[arg(long)]
     bombadil: Option<PathBuf>,
+    /// Run the BiDi tests without screenshots; the browser driver always
+    /// takes them
+    #[arg(long)]
+    no_screenshots: bool,
 }
 
 const CONFIGURATIONS: &[(&str, &[&str])] = &[
@@ -42,7 +46,8 @@ const CONFIGURATIONS: &[(&str, &[&str])] = &[
 
 #[derive(Deserialize)]
 struct State {
-    metadata: Metadata,
+    /// Missing from the record of a step that failed.
+    metadata: Option<Metadata>,
 }
 
 #[derive(Deserialize)]
@@ -63,6 +68,10 @@ fn run(
     let mut test = Command::new(bombadil);
     test.args(subcommand)
         .args(["--headless", "--no-sandbox", "--output-path-overwrite"])
+        .args(
+            (arguments.no_screenshots && subcommand[0] == "bidi")
+                .then_some("--no-screenshots"),
+        )
         .arg("--output-path")
         .arg(trace)
         .args(["--time-limit", &arguments.time_limit])
@@ -92,9 +101,9 @@ fn run(
         .stdout
         .split(|byte| *byte == b'\n')
         .filter(|line| !line.is_empty())
-        .map(|line| {
-            let state: State = json::from_slice(line)?;
-            Ok(state.metadata.timestamp)
+        .filter_map(|line| match json::from_slice::<State>(line) {
+            Ok(state) => state.metadata.map(|metadata| Ok(metadata.timestamp)),
+            Err(error) => Some(Err(error.into())),
         })
         .collect()
 }

@@ -10,6 +10,7 @@ use bombadil::tree::Leaves;
 use bombadil_browser::browser::actions::{
     BrowserAction, BrowserActionTemplate,
 };
+use bombadil_browser::browser::state::PendingScreenshot;
 use bombadil_browser::convert::ToSchema;
 use bombadil_browser::trace::TraceEntry;
 use bombadil_schema::browser::BrowserTraceEntry;
@@ -59,7 +60,11 @@ impl TraceWriter<BidiSession> for FileTraceWriter {
         actions_available: &Leaves<'_, BrowserActionTemplate>,
         action_previous: Option<&Picked<BrowserAction>>,
     ) -> Result<()> {
-        let screenshot = state.screenshot.get()?;
+        let screenshot = state
+            .screenshot
+            .as_ref()
+            .map(PendingScreenshot::get)
+            .transpose()?;
         let model = StepModel::new(
             actions_available,
             action_previous.map(|picked| picked.template),
@@ -68,7 +73,8 @@ impl TraceWriter<BidiSession> for FileTraceWriter {
             timestamp: state.timestamp,
             url: Cow::Borrowed(&state.url),
             action: action_previous.map(|picked| Cow::Borrowed(&picked.action)),
-            screenshot: screenshot.format.extension(),
+            screenshot: screenshot
+                .map_or("", |screenshot| screenshot.format.extension()),
             snapshots: Cow::Borrowed(snapshots),
             violations: Cow::Borrowed(violations),
             resources: Cow::Borrowed(&state.resources),
@@ -76,8 +82,10 @@ impl TraceWriter<BidiSession> for FileTraceWriter {
             action_taken: model.action_taken,
             branches: Cow::Borrowed(&state.coverage.branches),
         };
-        self.trace
-            .write_state(entry.to_schema(), Some(screenshot.data.clone()))
+        self.trace.write_state(
+            entry.to_schema(),
+            screenshot.map(|screenshot| screenshot.data.clone()),
+        )
     }
 
     fn write_error(

@@ -423,6 +423,7 @@ impl<'a> BidiIntegrationTest<'a> {
             extra_headers,
             cookies,
             instrumentation,
+            screenshots: true,
         };
         let kind = browser_kind();
         let connect_options = ConnectOptions::Managed(LaunchOptions {

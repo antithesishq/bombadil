@@ -168,6 +168,11 @@ pub struct RunOptions {
     #[arg(long)]
     pub output_path_overwrite: bool,
 
+    /// Don't capture a screenshot of every state, which makes the test
+    /// faster. The trace then has no images to inspect.
+    #[arg(long)]
+    pub no_screenshots: bool,
+
     /// Whether to exit the test when first failing property is found
     #[arg(long)]
     pub exit_on_violation: bool,
@@ -405,6 +410,7 @@ fn test(
         extra_headers,
         cookies,
         instrumentation: options.instrument_javascript,
+        screenshots: !options.no_screenshots,
     };
 
     let output_path = output_path::resolve_output_path(&options.output_path)?;

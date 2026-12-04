@@ -161,6 +161,7 @@ struct BrowserContext {
     /// Chromium's DevTools session for the page, which has metrics that no
     /// page can read about itself.
     cdp_session: Option<String>,
+    screenshots: bool,
     /// The navigation whose document is being watched for, or zero.
     navigation_watched: Arc<AtomicU64>,
     terminated: Arc<AtomicBool>,
@@ -388,6 +389,7 @@ impl Browser {
             context: context.clone(),
             specification_bundle,
             cdp_session,
+            screenshots: options.screenshots,
             navigation_watched: Arc::new(AtomicU64::new(0)),
             terminated: terminated.clone(),
         };
@@ -1081,6 +1083,7 @@ fn capture(context: &BrowserContext, state: &mut InnerState) -> Result<()> {
             last_action: &state.last_action,
             specification_bundle: &context.specification_bundle,
             cdp_session: context.cdp_session.as_deref(),
+            screenshot: context.screenshots,
             history: &mut state.history,
         },
     );

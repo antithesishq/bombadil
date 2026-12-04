@@ -134,6 +134,7 @@ impl Fixture {
                 extra_headers: vec![],
                 cookies: vec![],
                 instrumentation: InstrumentationConfig::all(),
+                screenshots: true,
             },
             connect_options: ConnectOptions::Managed(launch::LaunchOptions {
                 kind,
