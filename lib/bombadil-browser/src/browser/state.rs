@@ -69,21 +69,21 @@ impl RunState for BrowserState {
 pub type EdgeIndex = u32;
 pub type EdgeBucket = u8;
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct Coverage {
     pub edges_new: Vec<(EdgeIndex, EdgeBucket)>,
     /// IDs of the blocks run since the previous capture (sorted).
     pub branches: Vec<u32>,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct NavigationHistory {
     pub back: Vec<NavigationEntry>,
     pub current: NavigationEntry,
     pub forward: Vec<NavigationEntry>,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct NavigationEntry {
     pub id: u32,
     pub title: String,
