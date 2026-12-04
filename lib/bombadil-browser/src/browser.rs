@@ -278,18 +278,6 @@ impl Browser {
         connection
             .send(performance::EnableParams::default(), Some(&session_id))?;
 
-        if let Some(policy) = &browser_options.virtual_time_policy {
-            connection.send(
-                emulation::SetVirtualTimePolicyParams {
-                    policy: policy.into(),
-                    budget: None,
-                    max_virtual_time_task_starvation_count: None,
-                    initial_virtual_time: Some(network::TimeSinceEpoch::new(0)),
-                },
-                Some(&session_id),
-            )?;
-        }
-
         if !browser_options.extra_headers.is_empty() {
             let headers = browser_options
                 .extra_headers
@@ -316,6 +304,18 @@ impl Browser {
                 .collect::<Result<Vec<_>>>()?;
             connection.send(
                 network::SetCookiesParams::new(cookies),
+                Some(&session_id),
+            )?;
+        }
+
+        if let Some(policy) = &browser_options.virtual_time_policy {
+            connection.send(
+                emulation::SetVirtualTimePolicyParams {
+                    policy: policy.into(),
+                    budget: None,
+                    max_virtual_time_task_starvation_count: None,
+                    initial_virtual_time: Some(network::TimeSinceEpoch::new(0)),
+                },
                 Some(&session_id),
             )?;
         }

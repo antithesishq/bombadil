@@ -253,6 +253,10 @@ mod tests {
         assert!(trace_driver(&trace).is_err());
 
         // A failure to open other than a missing file is reported too.
+        #[cfg(unix)]
         assert!(trace_driver(&jsonl.join(TRACE_FILE_NAME)).is_err());
+        // Windows reports a path through a regular file as missing.
+        #[cfg(windows)]
+        assert_eq!(trace_driver(&jsonl.join(TRACE_FILE_NAME)).unwrap(), None);
     }
 }

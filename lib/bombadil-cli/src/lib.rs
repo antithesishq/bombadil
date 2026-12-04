@@ -1,5 +1,6 @@
 mod browser;
 mod browser_trace;
+mod command_line;
 mod duration;
 mod fuzz_report;
 mod inspect_server;

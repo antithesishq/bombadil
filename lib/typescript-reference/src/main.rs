@@ -90,6 +90,7 @@ impl ExportedModules {
                 normalize_lexically(&Path::new(&package.name).join(&subpath))
                     .to_str()
                     .ok_or(anyhow!("invalid utf-8 in package name or subpath"))?
+                    .replace('\\', "/")
                     .to_string()
             } else {
                 eprintln!(
