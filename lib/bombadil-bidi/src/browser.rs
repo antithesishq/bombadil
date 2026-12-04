@@ -12,7 +12,7 @@ use bidi::{CommandError, Connection, Event, EventMessage, remote_value};
 use bombadil_browser::browser::actions::BrowserAction;
 use bombadil_browser::browser::state::{
     CONSOLE_STACK_FRAMES_MAX, CallFrame, ConsoleEntries, ConsoleEntry,
-    ConsoleEntryLevel, Exception, ExceptionRemoteObject,
+    ConsoleEntryLevel, Coverage, Exception, ExceptionRemoteObject,
 };
 use bombadil_browser::instrumentation::{BlockRegistry, InstrumentationConfig};
 use bombadil_schema::Time;
@@ -132,6 +132,8 @@ struct InnerState {
     rejection_pending: Option<Time>,
     last_action: json::Value,
     history: HistoryModel,
+    /// Coverage that failed captures read, for the next state.
+    coverage_carried: Coverage,
     // Consecutive failed captures, reset on success.
     capture_failures: u32,
     /// Identifies the document that was last captured.
@@ -408,6 +410,7 @@ impl Browser {
             rejection_pending: None,
             last_action: json::Value::Null,
             history: HistoryModel::default(),
+            coverage_carried: Coverage::default(),
             capture_failures: 0,
             document: None,
             navigation: 0,
@@ -1102,6 +1105,7 @@ fn capture(context: &BrowserContext, state: &mut InnerState) -> Result<()> {
             cdp_session: context.cdp_session.as_deref(),
             screenshot: context.screenshots,
             history: &mut state.history,
+            coverage_carried: &mut state.coverage_carried,
         },
     );
     match captured {
