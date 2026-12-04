@@ -20,6 +20,7 @@ bombadil-trace = { path = "../bombadil-trace" }
 cdp_protocol = { path = "../cdp/protocol" }
 const_format.workspace = true
 crossbeam-channel.workspace = true
+hotpath.workspace = true
 log.workspace = true
 oxc.workspace = true
 rand.workspace = true

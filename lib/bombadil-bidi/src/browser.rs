@@ -201,6 +201,7 @@ const EVENTS: &[(&str, bool)] = &[
 ];
 
 impl Browser {
+    #[hotpath::measure]
     pub fn new(
         origin: &Url,
         options: &BidiOptions,
@@ -430,6 +431,7 @@ impl Browser {
         })
     }
 
+    #[hotpath::measure]
     pub fn initiate(&mut self) -> Result<()> {
         if self.create_target {
             log::info!("going to origin");
@@ -444,6 +446,7 @@ impl Browser {
         Ok(())
     }
 
+    #[hotpath::measure]
     pub fn terminate(&mut self) -> Result<()> {
         if self.terminated.swap(true, Ordering::SeqCst) {
             return Ok(());
@@ -465,6 +468,7 @@ impl Browser {
         Ok(())
     }
 
+    #[hotpath::measure]
     pub fn next_event(
         &mut self,
         timeout: Duration,
@@ -553,6 +557,7 @@ fn is_unsupported(error: &anyhow::Error) -> bool {
     })
 }
 
+#[hotpath::measure]
 fn log_entry(
     entry: bidi_log::Entry,
     exceptions: &mut u32,
@@ -637,6 +642,7 @@ fn log_entry(
     }))
 }
 
+#[hotpath::measure]
 fn inner_event(
     event: &EventMessage,
     context: &str,
@@ -764,6 +770,7 @@ fn run_state_machine(
 /// Before the first capture there is no document to tell the new one from,
 /// and the blank page a tab starts with is complete, so `document_unknown`
 /// says whether the current document is already the one we wait for.
+#[hotpath::measure]
 fn navigating(
     context: &BrowserContext,
     state: &mut InnerState,
@@ -783,6 +790,7 @@ fn navigating(
 
 /// The page became idle, so a state we owe can be captured once it has
 /// rendered.
+#[hotpath::measure]
 fn idle(context: &BrowserContext, state: &mut InnerState) {
     state.page = Page::Idle;
     if state.turn == Turn::Capturing {
@@ -790,6 +798,7 @@ fn idle(context: &BrowserContext, state: &mut InnerState) {
     }
 }
 
+#[hotpath::measure]
 fn process_event(
     context: &BrowserContext,
     state: &mut InnerState,
@@ -956,6 +965,7 @@ fn process_event(
     Ok(())
 }
 
+#[hotpath::measure]
 fn apply_action(
     action: BrowserAction,
     context: &BrowserContext,
@@ -1011,19 +1021,22 @@ fn watch_document(context: &BrowserContext, navigation: u64, document: f64) {
     thread::spawn(move || {
         while watched.load(Ordering::SeqCst) == navigation {
             thread::sleep(DOCUMENT_POLL_INTERVAL);
-            let shown = connection
-                .send(script::Evaluate {
-                    expression: "document.readyState === 'complete' \
+            let shown = hotpath::measure_block!(
+                "bombadil_bidi::browser::document_poll",
+                connection
+                    .send(script::Evaluate {
+                        expression: "document.readyState === 'complete' \
                                  ? Math.round(performance.timeOrigin * 10) : 0"
-                        .to_string(),
-                    target: script::Target {
-                        context: browsing_context.clone(),
-                    },
-                    await_promise: false,
-                    serialization_options: None,
-                    user_activation: false,
-                })
-                .and_then(crate::state::success);
+                            .to_string(),
+                        target: script::Target {
+                            context: browsing_context.clone(),
+                        },
+                        await_promise: false,
+                        serialization_options: None,
+                        user_activation: false,
+                    })
+                    .and_then(crate::state::success)
+            );
             // Evaluation fails while documents are being swapped.
             let Ok(shown) = shown else { continue };
             let shown = shown["value"].as_f64().unwrap_or(0.0);
@@ -1044,25 +1057,28 @@ fn start_quiescence_timer(epoch: u64, context: &BrowserContext) {
     let browsing_context = context.context.clone();
     let events_tx = context.events_tx.clone();
     thread::spawn(move || {
-        let frame = connection
-            .request(
-                script::Evaluate {
-                    expression: format!(
-                        "new Promise((resolve) => \
+        let frame = hotpath::measure_block!(
+            "bombadil_bidi::browser::frame_wait",
+            connection
+                .request(
+                    script::Evaluate {
+                        expression: format!(
+                            "new Promise((resolve) => \
                          requestAnimationFrame(() => resolve(0)))\
                          .then(() => console.debug('{QUIESCENCE_MARKER}', \
                          '{epoch}'))"
-                    ),
-                    target: script::Target {
-                        context: browsing_context,
+                        ),
+                        target: script::Target {
+                            context: browsing_context,
+                        },
+                        await_promise: true,
+                        serialization_options: None,
+                        user_activation: false,
                     },
-                    await_promise: true,
-                    serialization_options: None,
-                    user_activation: false,
-                },
-                FRAME_TIMEOUT,
-            )
-            .and_then(|pending| pending.wait());
+                    FRAME_TIMEOUT,
+                )
+                .and_then(|pending| pending.wait())
+        );
         match frame {
             Ok(_) => thread::sleep(QUIESCENCE_MARKER_TIMEOUT),
             Err(error) => log::debug!("no frame before capture: {error:#}"),
@@ -1071,6 +1087,7 @@ fn start_quiescence_timer(epoch: u64, context: &BrowserContext) {
     });
 }
 
+#[hotpath::measure]
 fn capture(context: &BrowserContext, state: &mut InnerState) -> Result<()> {
     state.epoch += 1;
     let captured = BidiState::capture(

@@ -130,6 +130,7 @@ fn key_value(name: &str) -> Option<&'static str> {
     })
 }
 
+#[hotpath::measure]
 pub fn apply(
     action: &BrowserAction,
     connection: &Connection,

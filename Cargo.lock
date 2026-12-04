@@ -260,11 +260,12 @@ dependencies = [
 
 [[package]]
 name = "bidi"
-version = "0.8.0"
+version = "0.8.1"
 dependencies = [
  "anyhow",
  "crossbeam-channel",
  "hegeltest",
+ "hotpath",
  "libc",
  "log",
  "mio",
@@ -509,7 +510,7 @@ dependencies = [
 
 [[package]]
 name = "bombadil-bidi"
-version = "0.8.0"
+version = "0.8.1"
 dependencies = [
  "antithesis-fuzzer",
  "anyhow",
@@ -524,6 +525,7 @@ dependencies = [
  "const_format",
  "crossbeam-channel",
  "hegeltest",
+ "hotpath",
  "libc",
  "log",
  "oxc",
@@ -538,7 +540,7 @@ dependencies = [
 
 [[package]]
 name = "bombadil-bidi-bench"
-version = "0.8.0"
+version = "0.8.1"
 dependencies = [
  "anyhow",
  "clap",
@@ -550,7 +552,7 @@ dependencies = [
 
 [[package]]
 name = "bombadil-bidi-integration-tests"
-version = "0.8.0"
+version = "0.8.1"
 dependencies = [
  "anyhow",
  "axum",
@@ -573,7 +575,7 @@ dependencies = [
 
 [[package]]
 name = "bombadil-bidi-oracle"
-version = "0.8.0"
+version = "0.8.1"
 dependencies = [
  "anyhow",
  "bombadil",

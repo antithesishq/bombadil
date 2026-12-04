@@ -14,6 +14,7 @@ pub struct Session {
 
 /// Create a session and return the address of its BiDi socket. The session is
 /// already started, so `session.new` must not be sent on the socket.
+#[hotpath::measure]
 pub fn session_new(
     web_driver: &Url,
     mut capabilities_always_match: json::Map<String, json::Value>,
@@ -69,6 +70,7 @@ pub fn session_new(
 }
 
 /// End a session, which closes its browser.
+#[hotpath::measure]
 pub fn session_delete(web_driver: &Url, session_id: &str) -> Result<()> {
     reqwest::blocking::Client::new()
         .delete(endpoint(web_driver, &format!("session/{session_id}"))?)

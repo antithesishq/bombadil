@@ -66,6 +66,7 @@ pub struct Connection {
 }
 
 impl Connection {
+    #[hotpath::measure]
     pub fn connect(url: impl IntoClientRequest) -> Result<Self> {
         let (inner, events) = ConnectionInner::connect(url)?;
         Ok(Connection {
@@ -75,12 +76,14 @@ impl Connection {
     }
 
     /// Send a command and await its response.
+    #[hotpath::measure]
     pub fn send<C: Command>(&self, command: C) -> Result<C::Response> {
         self.request(command, RESPONSE_TIMEOUT)?.wait()
     }
 
     /// Like `send`, for commands that can take long, like a navigation that
     /// waits for the page to load.
+    #[hotpath::measure]
     pub fn send_timeout<C: Command>(
         &self,
         command: C,
@@ -91,6 +94,7 @@ impl Connection {
 
     /// Submit a command without waiting for its response. The response
     /// deadline starts at submission.
+    #[hotpath::measure]
     pub fn request<C: Command>(
         &self,
         command: C,
@@ -100,6 +104,7 @@ impl Connection {
     }
 
     /// Post a command and discard its response.
+    #[hotpath::measure]
     pub fn post<C: Command>(&self, command: C) -> Result<()> {
         self.inner.post(command)
     }
@@ -110,6 +115,7 @@ impl Connection {
         self.inner.closing.store(true, Ordering::SeqCst);
     }
 
+    #[hotpath::measure]
     pub fn close(&self) -> Result<()> {
         self.events.close();
         self.inner.close()
@@ -127,6 +133,7 @@ pub struct PendingResponse<C: Command> {
 }
 
 impl<C: Command> PendingResponse<C> {
+    #[hotpath::measure]
     pub fn wait(self) -> Result<C::Response> {
         let payload = match self.reply_rx.recv_deadline(self.deadline) {
             Ok(reply) => {
@@ -423,6 +430,7 @@ fn is_retryable(error: &tungstenite::Error) -> bool {
     )
 }
 
+#[hotpath::measure]
 fn write_nonblocking(
     ws: &mut WebSocket<MaybeTlsStream<TcpStream>>,
     message: WsMessage,
@@ -437,6 +445,7 @@ fn write_nonblocking(
 }
 
 /// Returns whether a write is still pending.
+#[hotpath::measure]
 fn flush_nonblocking(
     ws: &mut WebSocket<MaybeTlsStream<TcpStream>>,
 ) -> Result<bool> {
@@ -484,6 +493,7 @@ struct Envelope<'a> {
     message: Cow<'a, str>,
 }
 
+#[hotpath::measure]
 fn handle_message(
     message: WsMessage,
     calls_in_flight: &mut CallsInFlight,

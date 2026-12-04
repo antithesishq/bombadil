@@ -30,6 +30,7 @@ pub struct BidiDriver {
 impl InterfaceDriver for BidiDriver {
     type Session = BidiSession;
 
+    #[hotpath::measure]
     fn new_session(&self, _: RunId) -> Result<(Self::Session, Verifier)> {
         let verifier = Verifier::new(&self.specification_bundle)?;
         let launched = Launched::new(&self.connect_options)?;
@@ -82,10 +83,12 @@ impl InterfaceSession for BidiSession {
 
     const STALL_TIMEOUT: Duration = NAVIGATION_TIMEOUT.saturating_mul(2);
 
+    #[hotpath::measure]
     fn terminate(&mut self) -> Result<()> {
         self.browser.terminate()
     }
 
+    #[hotpath::measure]
     fn next_event(
         &mut self,
         timeout: Duration,
@@ -115,6 +118,7 @@ impl InterfaceSession for BidiSession {
         }
     }
 
+    #[hotpath::measure]
     fn apply(
         &mut self,
         action: BrowserAction,
@@ -123,6 +127,7 @@ impl InterfaceSession for BidiSession {
         self.browser.apply(action, state.generation)
     }
 
+    #[hotpath::measure]
     fn extract_snapshots(
         &mut self,
         state: Arc<BidiState>,
