@@ -18,6 +18,31 @@ pub struct PageEntry {
     pub url: String,
 }
 
+/// Defines `pageHistory()`, which reads a [`PageHistory`] from the current
+/// document.
+pub(crate) const PAGE_HISTORY_FUNCTION: &str = r#"function pageHistory() {
+    // Ladybird's renderer crashes on a `m_current_entry_index != -1`
+    // verification failure when reading `navigation.currentEntry`, so skip
+    // the Navigation API there and model history without entry keys.
+    const navigation = navigator.userAgent.includes("Ladybird/")
+        ? undefined
+        : globalThis.navigation;
+    const current = navigation && navigation.currentEntry;
+    const entries = current ? navigation.entries() : [];
+    const loaded = performance.getEntriesByType("navigation")[0];
+    return {
+        length: history.length,
+        entries: entries.map((entry) => ({
+            key: entry.key,
+            url: entry.url ?? "",
+        })),
+        index: current && current.index >= 0 ? current.index : null,
+        url: location.href,
+        title: document.title,
+        navigation_type: loaded ? loaded.type : "navigate",
+    };
+}"#;
+
 /// The session history as the current document sees it.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct PageHistory {
@@ -63,10 +88,23 @@ impl HistoryModel {
         self.traversal_pending = delta;
     }
 
+    /// The history as last observed, or `None` before the first update or when
+    /// a navigation or traversal is pending so the history has likely changed.
+    pub(crate) fn expected(&self) -> Option<NavigationHistory> {
+        if self.entries.is_empty()
+            || !self.urls_pending.is_empty()
+            || self.traversal_pending != 0
+        {
+            return None;
+        }
+        Some(self.navigation_history())
+    }
+
     pub fn traversal_failed(&mut self) {
         self.traversal_pending = 0;
     }
 
+    #[hotpath::measure]
     pub fn update(&mut self, page: &PageHistory) -> NavigationHistory {
         let key = page.index.map(|index| page.entries[index].key.as_str());
         let current = Entry {
@@ -235,6 +273,21 @@ impl HistoryModel {
     }
 }
 
+pub(crate) fn same(a: &NavigationHistory, b: &NavigationHistory) -> bool {
+    fn same_entry(a: &NavigationEntry, b: &NavigationEntry) -> bool {
+        a.id == b.id && a.title == b.title && a.url == b.url
+    }
+
+    same_entry(&a.current, &b.current)
+        && a.back.len() == b.back.len()
+        && a.forward.len() == b.forward.len()
+        && a.back.iter().zip(&b.back).all(|(x, y)| same_entry(x, y))
+        && a.forward
+            .iter()
+            .zip(&b.forward)
+            .all(|(x, y)| same_entry(x, y))
+}
+
 #[cfg(test)]
 mod tests {
     use hegel::TestCase;
@@ -401,5 +454,33 @@ mod tests {
         let history = model.update(&page("https://site.test/", 2));
         assert!(history.back.is_empty());
         assert_eq!(history.current.url.as_str(), "https://site.test/");
+    }
+
+    #[test]
+    fn expected_tracks_pending_changes() {
+        let mut model = HistoryModel::default();
+        assert!(model.expected().is_none());
+
+        let page = PageHistory {
+            length: 1,
+            entries: vec![],
+            index: None,
+            url: "https://site.test/".to_string(),
+            title: "Home".to_string(),
+            navigation_type: "navigate".to_string(),
+        };
+        let initial = model.update(&page);
+        let expected = model.expected().expect("settled after update");
+        assert!(same(&initial, &expected));
+
+        model.navigated("https://site.test/next".to_string());
+        assert!(model.expected().is_none());
+        model.update(&page);
+        assert!(model.expected().is_some());
+
+        model.traversing(-1);
+        assert!(model.expected().is_none());
+        model.traversal_failed();
+        assert!(model.expected().is_some());
     }
 }

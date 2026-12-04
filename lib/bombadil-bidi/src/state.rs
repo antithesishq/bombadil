@@ -19,12 +19,12 @@ use bombadil_browser::instrumentation::js::{
 use bombadil_schema::Time;
 use cdp_protocol::cdp::browser_protocol::performance;
 use const_format::formatcp;
-use serde::Deserialize;
 use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 use serde_json as json;
 use url::Url;
 
-use crate::history::{HistoryModel, PageHistory};
+use crate::history::{self, HistoryModel, PAGE_HISTORY_FUNCTION, PageHistory};
 
 const SCREENSHOT_TIMEOUT: Duration = Duration::from_secs(10);
 const METRICS_TIMEOUT: Duration = Duration::from_secs(5);
@@ -64,35 +64,49 @@ pub(crate) struct PartialSnapshot {
     pub value: json::Value,
 }
 
-const HISTORY_FUNCTION: &str = r#"() => {
-    const navigation = globalThis.navigation;
-    const current = navigation && navigation.currentEntry;
-    const entries = current ? navigation.entries() : [];
-    const loaded = performance.getEntriesByType("navigation")[0];
-    return JSON.stringify({
-        bundle_defined: typeof globalThis.__bombadilRequire === "function",
-        loaded: document.readyState === "complete",
-        document: Math.round(performance.timeOrigin * 10),
-        history: {
-            length: history.length,
-            entries: entries.map((entry) => ({
-                key: entry.key,
-                url: entry.url ?? "",
-            })),
-            index: current && current.index >= 0 ? current.index : null,
-            url: location.href,
-            title: document.title,
-            navigation_type: loaded ? loaded.type : "navigate",
-        },
-    });
+/// Identifies a document by its `performance.timeOrigin` in tenths of a
+/// millisecond, so a whole number survives the trip through JSON.
+const DOCUMENT_ID: &str = "Math.round(performance.timeOrigin * 10)";
+
+/// Helpers shared by `CAPTURE_FUNCTION` and `EXTRACT_FUNCTION`.
+const PAGE_HELPERS: &str = r#"function extract(state) {
+    let snapshots = null;
+    let extract_error = null;
+    try {
+        snapshots = __bombadilRequire("@antithesishq/bombadil")
+            .runtime.runExtractors({ ...state, document, window });
+    } catch (error) {
+        // Only some browsers start the stack with the message.
+        const message = String(error);
+        const stack = String((error && error.stack) || "");
+        extract_error = stack.startsWith(message)
+            ? stack
+            : message + "\n" + stack;
+    }
+    return { snapshots, extract_error };
+}
+
+function stringify(value) {
+    return JSON.stringify(value, (_, value) =>
+        typeof value === "bigint" ? value.toString() : value);
 }"#;
 
+/// Reads the page's history and, when given a serialized `ExtractorState`,
+/// captures coverage, resources and extractor snapshots in the same call.
+/// With an empty `input`, only the history and load state are read.
 const CAPTURE_FUNCTION: &str = formatcp!(
-    r#"(input, documentExpected) => {{
-    // The document can have been replaced since we read its history.
-    if (Math.round(performance.timeOrigin * 10) !== Number(documentExpected)
-        || document.readyState !== "complete") {{
-        return "null";
+    r#"(input) => {{
+    {PAGE_HELPERS}
+    {PAGE_HISTORY_FUNCTION}
+    const result = {{
+        bundle_defined: typeof globalThis.__bombadilRequire === "function",
+        loaded: document.readyState === "complete",
+        document: {DOCUMENT_ID},
+        history: pageHistory(),
+        capture: null,
+    }};
+    if (!input || !result.loaded || !result.bundle_defined) {{
+        return stringify(result);
     }}
     const state = JSON.parse(input);
 
@@ -144,44 +158,73 @@ const CAPTURE_FUNCTION: &str = formatcp!(
         task_duration: 0,
         script_duration: 0,
     }};
+    state.resources = resources;
 
-    let snapshots = null;
-    let extract_error = null;
-    try {{
-        snapshots = __bombadilRequire("@antithesishq/bombadil")
-            .runtime.runExtractors({{ ...state, resources, document, window }});
-    }} catch (error) {{
-        // Only some browsers start the stack with the message.
-        const message = String(error);
-        const stack = String((error && error.stack) || "");
-        extract_error = stack.startsWith(message)
-            ? stack
-            : message + "\n" + stack;
-    }}
-
-    return JSON.stringify(
-        {{
-            url: location.href,
-            title: document.title,
-            content_type: document.contentType,
-            document: Math.round(performance.timeOrigin * 10),
-            edges_new: edgesNew,
-            branches,
-            resources,
-            snapshots,
-            extract_error,
-        }},
-        (_, value) => (typeof value === "bigint" ? value.toString() : value),
-    );
+    result.capture = {{
+        url: location.href,
+        title: document.title,
+        content_type: document.contentType,
+        edges_new: edgesNew,
+        branches,
+        resources,
+        extraction: extract(state),
+    }};
+    return stringify(result);
 }}"#
 );
 
+/// Re-runs the extractors on the same document when an optimistic capture ran
+/// them with a navigation history that turned out to be stale.
+const EXTRACT_FUNCTION: &str = formatcp!(
+    r#"(input, documentExpected) => {{
+    {PAGE_HELPERS}
+    if ({DOCUMENT_ID} !== Number(documentExpected)
+        || document.readyState !== "complete") {{
+        return "null";
+    }}
+    return stringify(extract(JSON.parse(input)));
+}}"#
+);
+
+/// Browser-side state fields passed to the page's extractors.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ExtractorState<'a> {
+    errors: ExtractorErrors<'a>,
+    console: &'a [json::Value],
+    navigation_history: &'a NavigationHistory,
+    last_action: &'a json::Value,
+    resources: Option<&'a Resources>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ExtractorErrors<'a> {
+    uncaught_exceptions: &'a [Exception],
+}
+
 #[derive(Deserialize)]
-struct HistoryResult {
+struct PageResponse {
     bundle_defined: bool,
     loaded: bool,
     document: f64,
     history: PageHistory,
+    capture: Option<PageCapture>,
+}
+
+#[derive(Deserialize)]
+struct Extraction {
+    snapshots: Option<Vec<PartialSnapshot>>,
+    extract_error: Option<String>,
+}
+
+impl Extraction {
+    fn into_snapshots(self) -> Result<Vec<PartialSnapshot>, String> {
+        match (self.snapshots, self.extract_error) {
+            (Some(snapshots), _) => Ok(snapshots),
+            (None, error) => Err(error.unwrap_or_default()),
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -192,17 +235,122 @@ struct PageResources {
     timestamp: f64,
 }
 
+impl PageResources {
+    fn into_resources(self) -> Resources {
+        Resources {
+            js_heap_used: self.js_heap_used,
+            js_heap_total: self.js_heap_total,
+            dom_nodes: self.dom_nodes,
+            documents: 1,
+            js_event_listeners: 0,
+            layout_objects: 0,
+            timestamp: self.timestamp,
+            thread_time: 0.0,
+            task_duration: 0.0,
+            script_duration: 0.0,
+        }
+    }
+}
+
 #[derive(Deserialize)]
-struct CaptureResult {
+struct PageCapture {
     url: String,
     title: String,
     content_type: String,
-    document: f64,
     edges_new: Vec<(EdgeIndex, EdgeBucket)>,
     branches: Vec<u32>,
     resources: PageResources,
-    snapshots: Option<Vec<PartialSnapshot>>,
-    extract_error: Option<String>,
+    extraction: Extraction,
+}
+
+/// Page-side calls for reading history, capturing state and re-running
+/// extractors.
+struct Page<'a> {
+    connection: &'a Connection,
+    context: &'a str,
+    specification_bundle: &'a str,
+}
+
+impl Page<'_> {
+    #[hotpath::measure]
+    fn read_history(&self) -> Result<(f64, PageHistory)> {
+        let response: PageResponse = call_json(
+            self.connection,
+            self.context,
+            CAPTURE_FUNCTION,
+            vec![String::new()],
+            false,
+        )
+        .context("reading the page's history")?;
+        if !response.loaded {
+            return Err(NotLoaded.into());
+        }
+        if !response.bundle_defined {
+            self.evaluate_bundle()?;
+        }
+        Ok((response.document, response.history))
+    }
+
+    #[hotpath::measure]
+    fn capture(
+        &self,
+        state: &ExtractorState<'_>,
+    ) -> Result<(f64, PageHistory, PageCapture)> {
+        let serialized = json::to_string(state)?;
+        let call = || -> Result<PageResponse> {
+            call_json(
+                self.connection,
+                self.context,
+                CAPTURE_FUNCTION,
+                vec![serialized.clone()],
+                false,
+            )
+            .context("capturing the page's state")
+        };
+        let mut response = call()?;
+        if response.loaded && !response.bundle_defined {
+            self.evaluate_bundle()?;
+            response = call()?;
+        }
+        let PageResponse {
+            loaded: true,
+            document,
+            history,
+            capture: Some(captured),
+            ..
+        } = response
+        else {
+            return Err(NotLoaded.into());
+        };
+        Ok((document, history, captured))
+    }
+
+    #[hotpath::measure]
+    fn extract(
+        &self,
+        state: &ExtractorState<'_>,
+        document: f64,
+    ) -> Result<Extraction> {
+        let extracted: Option<Extraction> = call_json(
+            self.connection,
+            self.context,
+            EXTRACT_FUNCTION,
+            vec![json::to_string(state)?, document.to_string()],
+            false,
+        )
+        .context("extracting from the page's state")?;
+        extracted.ok_or_else(|| NotLoaded.into())
+    }
+
+    fn evaluate_bundle(&self) -> Result<()> {
+        log::warn!("specification bundle not defined, evaluating it");
+        evaluate_script(
+            self.connection,
+            self.context,
+            self.specification_bundle,
+        )
+        .context("evaluating the specification bundle")
+    }
 }
 
 /// The document is still loading: a navigation is under way that we have not
@@ -231,6 +379,7 @@ pub(crate) struct CaptureInput<'a> {
 }
 
 impl BidiState {
+    #[hotpath::measure]
     pub(crate) fn capture(
         connection: &Connection,
         context: &str,
@@ -270,21 +419,6 @@ impl BidiState {
                 )
             })
             .transpose()?;
-        let HistoryResult {
-            bundle_defined,
-            loaded,
-            document,
-            history,
-        } = call_json(connection, context, HISTORY_FUNCTION, vec![], false)
-            .context("reading the page's history")?;
-        if !loaded {
-            return Err(NotLoaded.into());
-        }
-        if !bundle_defined {
-            log::warn!("specification bundle not defined, evaluating it");
-            evaluate_script(connection, context, input.specification_bundle)
-                .context("evaluating the specification bundle")?;
-        }
         let resources = metrics.and_then(|metrics| {
             metrics
                 .wait()
@@ -294,39 +428,79 @@ impl BidiState {
                 })
                 .ok()
         });
-        // Only kept if the capture succeeds.
-        let mut history_model = input.history.clone();
-        let navigation_history = history_model.update(&history);
-
+        let page = Page {
+            connection,
+            context,
+            specification_bundle: input.specification_bundle,
+        };
         let console: Vec<json::Value> = input
             .console_entries
             .iter()
             .map(ConsoleEntry::to_json)
             .collect();
-        let state_partial = json::json!({
-            "errors": {"uncaughtExceptions": &input.exceptions},
-            "console": console,
-            "navigationHistory": &navigation_history,
-            "lastAction": input.last_action,
-            "resources": &resources,
-        });
-        let captured: Option<CaptureResult> = call_json(
-            connection,
-            context,
-            CAPTURE_FUNCTION,
-            vec![state_partial.to_string(), document.to_string()],
-            false,
-        )
-        .context("capturing the page's state")?;
-        let Some(captured) = captured else {
-            return Err(NotLoaded.into());
+        // Only kept if the capture succeeds.
+        let mut history_model = input.history.clone();
+        // When no navigation or traversal is pending, capture optimistically
+        // with the last observed history and re-run extractors only if it
+        // turns out to have changed. Otherwise read history first so the
+        // extractors see the new history on the first try.
+        let (document_expected, navigation_history) =
+            match history_model.expected() {
+                Some(expected) => (None, expected),
+                None => {
+                    let (document, page_history) = page.read_history()?;
+                    (Some(document), history_model.update(&page_history))
+                }
+            };
+        let extractor_state = |navigation_history, resources| ExtractorState {
+            errors: ExtractorErrors {
+                uncaught_exceptions: &input.exceptions,
+            },
+            console: &console,
+            navigation_history,
+            last_action: input.last_action,
+            resources,
+        };
+        let (document, page_history, captured) = page.capture(
+            &extractor_state(&navigation_history, resources.as_ref()),
+        )?;
+
+        let page_resources = captured.resources.into_resources();
+        let (navigation_history, extraction) = match document_expected {
+            // The document can have been replaced since we read its history.
+            Some(expected) if expected != document => {
+                return Err(NotLoaded.into());
+            }
+            Some(_) => (navigation_history, captured.extraction),
+            None => {
+                let actual = history_model.update(&page_history);
+                let extraction = if history::same(&navigation_history, &actual)
+                {
+                    captured.extraction
+                } else {
+                    log::debug!("navigation history changed, extracting again");
+                    let resolved =
+                        resources.as_ref().unwrap_or(&page_resources);
+                    page.extract(
+                        &extractor_state(&actual, Some(resolved)),
+                        document,
+                    )?
+                };
+                (actual, extraction)
+            }
         };
         *input.history = history_model;
 
         let screenshot = screenshot.map(|screenshot| {
             PendingScreenshot::capturing(move || {
                 let data = base64::prelude::BASE64_STANDARD
-                    .decode(screenshot.wait()?.data)
+                    .decode(
+                        hotpath::measure_block!(
+                            "bombadil_bidi::state::screenshot_wait",
+                            screenshot.wait()
+                        )?
+                        .data,
+                    )
                     .map_err(|error| {
                         anyhow!("base64 decode failed: {error}")
                     })?;
@@ -353,28 +527,14 @@ impl BidiState {
                 branches,
             },
             screenshot,
-            resources: resources.unwrap_or(Resources {
-                js_heap_used: captured.resources.js_heap_used,
-                js_heap_total: captured.resources.js_heap_total,
-                dom_nodes: captured.resources.dom_nodes,
-                documents: 1,
-                js_event_listeners: 0,
-                layout_objects: 0,
-                timestamp: captured.resources.timestamp,
-                thread_time: 0.0,
-                task_duration: 0.0,
-                script_duration: 0.0,
-            }),
-            document: captured.document,
-            snapshots: match (captured.snapshots, captured.extract_error) {
-                (Some(snapshots), _) => Ok(snapshots),
-                (None, error) => Err(error.unwrap_or_default()),
-            },
+            resources: resources.unwrap_or(page_resources),
+            document,
+            snapshots: extraction.into_snapshots(),
         })
     }
 }
 
-/// Call a function that returns a JSON string, with strings as arguments.
+#[hotpath::measure]
 fn browser_resources(metrics: cdp::SendCommandResult) -> Result<Resources> {
     #[derive(Deserialize)]
     struct Metrics {
@@ -384,7 +544,9 @@ fn browser_resources(metrics: cdp::SendCommandResult) -> Result<Resources> {
     Ok(Resources::from_metrics(&metrics))
 }
 
-pub(crate) fn call_json<Output: DeserializeOwned>(
+/// Call a function that returns a JSON string, with strings as arguments.
+#[hotpath::measure]
+fn call_json<Output: DeserializeOwned>(
     connection: &Connection,
     context: &str,
     function_declaration: &str,
@@ -411,7 +573,8 @@ pub(crate) fn call_json<Output: DeserializeOwned>(
     Ok(json::from_str(text)?)
 }
 
-pub(crate) fn evaluate_script(
+#[hotpath::measure]
+fn evaluate_script(
     connection: &Connection,
     context: &str,
     script: &str,
