@@ -107,105 +107,59 @@ type ClickTarget = {
   point: { x: number; y: number };
 };
 
+const CLICKABLE_SELECTOR = [
+  "a",
+  "button:not(:disabled)",
+  "input:not(:disabled)",
+  "textarea:not(:disabled)",
+  "label[for]",
+  "[role=button]",
+  "[role=link]",
+  "[role=checkbox]",
+  "[role=radio]",
+  "[role=switch]",
+  "[role=tab]",
+  "[role=menuitem]",
+  "[role=option]",
+  "[role=treeitem]",
+].join(",");
+
 const clickablePoints = extract((state) => {
   if (!state.document.body) return [];
 
-  const ARIA_ROLES_CLICKABLE = [
-    "button",
-    "link",
-    "checkbox",
-    "radio",
-    "switch",
-    "tab",
-    "menuitem",
-    "option",
-    "treeitem",
-  ];
-
-  const FORM_CONTROL_TAGS = ["button", "input", "textarea"];
-
   const targets: ClickTarget[] = [];
-  const added = new Set<Element>();
   const points = new ClickablePoints(new Viewport(state.window));
+  const activeElement = state.document.activeElement;
 
-  // Anchors
-  for (const anchor of queryAll(state.document.body, "a")) {
-    if (!(anchor instanceof HTMLAnchorElement)) continue;
-    if (added.has(anchor)) continue;
-
-    if (anchor.target === "_blank") continue;
-    if (!isVisible(state.window, anchor)) continue;
-
-    const point = points.get(anchor);
-    if (!point) continue;
-
-    targets.push({
-      fingerprint: getFingerprint(anchor),
-      point,
-    });
-    added.add(anchor);
-  }
-
-  // Buttons, inputs, textareas, labels
-  const formControlsSelector = FORM_CONTROL_TAGS.map(
-    (tag) => `${tag}:not(:disabled)`,
-  ).join(",");
-  for (const element of queryAll(
-    state.document.body,
-    `${formControlsSelector},label[for]`,
-  )) {
-    if (added.has(element)) continue;
-    // We require visibility except for input elements, which are often hidden and overlayed with custom styling.
-    if (
-      !(element instanceof HTMLInputElement) &&
-      !isVisible(state.window, element)
-    )
-      continue;
-
-    if (element instanceof HTMLInputElement && element.type === "file") {
-      continue;
-    }
-
-    if (element instanceof HTMLLabelElement) {
+  for (const element of queryAll(state.document.body, CLICKABLE_SELECTOR)) {
+    const isInput = element instanceof HTMLInputElement;
+    if (element instanceof HTMLAnchorElement) {
+      if (element.target === "_blank") continue;
+    } else if (isInput) {
+      if (element.type === "file") continue;
+    } else if (element instanceof HTMLLabelElement) {
       const control = element.control;
       if (control && control.matches(":disabled")) continue;
     }
 
-    const point = points.get(element);
-    if (!point) continue;
-
     if (
-      element === state.document.activeElement &&
-      (element instanceof HTMLInputElement ||
-        element instanceof HTMLTextAreaElement) &&
+      element === activeElement &&
+      (isInput || element instanceof HTMLTextAreaElement) &&
       element.value
     ) {
       continue;
     }
 
-    targets.push({
-      fingerprint: getFingerprint(element),
-      point,
-    });
-    added.add(element);
-  }
-
-  // ARIA role elements
-  const ariaSelector = ARIA_ROLES_CLICKABLE.map(
-    (role) => `[role=${role}]`,
-  ).join(",");
-  for (const element of queryAll(state.document.body, ariaSelector)) {
-    if (added.has(element)) continue;
-    if (!isVisible(state.window, element)) continue;
-
     const point = points.get(element);
     if (!point) continue;
 
+    // We require visibility except for input elements, which are often hidden and overlayed with custom styling.
+    if (!isInput && !isVisible(state.window, element)) continue;
+
     targets.push({
       fingerprint: getFingerprint(element),
       point,
     });
-    added.add(element);
   }
 
   return targets;

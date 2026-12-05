@@ -1,33 +1,101 @@
 // Like querySelectorAll, but searches recursively into shadow roots and iframes.
 export function queryAll(root: Element, selector: string): Element[] {
-  const queue: Element[] = [root];
   const results: Element[] = [];
-  while (queue.length > 0) {
-    const element = queue.pop()!;
-    if (element.matches(selector)) {
-      results.push(element);
+  const seen = new Set<Element>();
+  const isInsideShadowHostLightDom = (
+    el: Element,
+    stopAt: Element | ShadowRoot,
+  ): boolean => {
+    let cur: Element | null = el;
+    while (cur && cur !== stopAt) {
+      const parent: Element | null = cur.parentElement;
+      if (parent && parent.shadowRoot) {
+        return true;
+      }
+      cur = parent;
     }
-    if (element.shadowRoot) {
-      for (const child of Array.from(element.shadowRoot.children)) {
-        queue.push(child);
+    return false;
+  };
+  const visitContainer = (container: Element | ShadowRoot) => {
+    if (container instanceof Element) {
+      if (container.matches(selector) && !seen.has(container)) {
+        seen.add(container);
+        results.push(container);
       }
-    } else if (element instanceof HTMLSlotElement) {
-      // Follow assigned nodes instead of the slot's own children
-      for (const assigned of element.assignedElements({ flatten: true })) {
-        queue.push(assigned);
+      if (container.shadowRoot) {
+        visitContainer(container.shadowRoot);
+        return;
       }
-    } else if (
-      element instanceof HTMLIFrameElement &&
-      element.contentDocument &&
-      element.contentDocument.body
-    ) {
-      queue.push(element.contentDocument.body);
-    } else {
-      for (const child of Array.from(element.children)) {
-        queue.push(child);
+      if (container.localName === "slot") {
+        const assigned = (container as HTMLSlotElement).assignedElements({
+          flatten: true,
+        });
+        for (let i = 0; i < assigned.length; i++) {
+          visitContainer(assigned[i]!);
+        }
+        return;
+      }
+      if (container.localName === "iframe") {
+        const doc = (container as HTMLIFrameElement).contentDocument;
+        if (doc && doc.body) {
+          visitContainer(doc.body);
+        }
+        return;
       }
     }
-  }
+    const isShadow = container instanceof ShadowRoot;
+    const matched = container.querySelectorAll(selector);
+    for (let i = 0; i < matched.length; i++) {
+      const el = matched[i]!;
+      // Skip light-DOM children of a shadow host (they are only visited if
+      // assigned to a <slot> inside the shadow root).
+      if (isInsideShadowHostLightDom(el, container)) {
+        continue;
+      }
+      // Skip fallback content inside a <slot> that has assigned elements.
+      if (isShadow) {
+        const slot = el.parentElement?.closest("slot");
+        if (slot && slot.assignedElements({ flatten: false }).length > 0) {
+          continue;
+        }
+      }
+      if (!seen.has(el)) {
+        seen.add(el);
+        results.push(el);
+      }
+    }
+    const stack: Element[] = [];
+    let child = container.firstElementChild;
+    while (child) {
+      stack.push(child);
+      child = child.nextElementSibling;
+    }
+    while (stack.length > 0) {
+      const element = stack.pop()!;
+      if (element.shadowRoot) {
+        visitContainer(element.shadowRoot);
+      } else if (element.localName === "slot") {
+        const assigned = (element as HTMLSlotElement).assignedElements({
+          flatten: true,
+        });
+        for (let i = 0; i < assigned.length; i++) {
+          visitContainer(assigned[i]!);
+        }
+      } else if (element.localName === "iframe") {
+        const doc = (element as HTMLIFrameElement).contentDocument;
+        if (doc && doc.body) {
+          visitContainer(doc.body);
+        }
+      } else {
+        let c = element.firstElementChild;
+        while (c) {
+          stack.push(c);
+          c = c.nextElementSibling;
+        }
+      }
+    }
+  };
+  visitContainer(root);
   return results;
 }
 
