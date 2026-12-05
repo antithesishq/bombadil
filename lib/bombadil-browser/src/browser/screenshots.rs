@@ -288,12 +288,17 @@ pub fn screencast_start(
                                 + Duration::from_secs_f64(*timestamp.inner())
                         })
                         .unwrap_or_else(SystemTime::now);
+                    let decoded = base64::prelude::BASE64_STANDARD
+                        .decode(&event.data)
+                        .map_err(|e| {
+                            anyhow!("screencast base64 decode failed: {e}")
+                        })?;
                     *latest_frame
                         .lock()
                         .map_err(|_| anyhow!("latest frame lock poisoned"))? =
                         Some(Arc::new(ScreencastFrame {
                             timestamp,
-                            data: event.data,
+                            data: Arc::new(decoded),
                         }));
                     connection.post(
                         page::ScreencastFrameAckParams::new(event.session_id),
@@ -318,13 +323,13 @@ pub fn screencast_start(
 #[derive(Clone, Debug)]
 pub struct ScreencastFrame {
     pub timestamp: SystemTime,
-    pub data: Binary,
+    pub data: Arc<Vec<u8>>,
 }
 
 pub fn screencast_frames(
     connection: &cdp::Connection,
-) -> Result<mpmc::Receiver<Arc<ScreencastFrame>>> {
-    let (tx, rx) = mpmc::bounded::<Arc<ScreencastFrame>>(32);
+) -> Result<mpmc::Receiver<SystemTime>> {
+    let (tx, rx) = mpmc::bounded::<SystemTime>(32);
     let frames = connection.events.subscribe::<page::EventScreencastFrame>();
 
     thread::spawn(move || {
@@ -335,13 +340,7 @@ pub fn screencast_frames(
             };
             let timestamp =
                 UNIX_EPOCH + Duration::from_secs_f64(*timestamp.inner());
-            if tx
-                .send(Arc::new(ScreencastFrame {
-                    data: event.data,
-                    timestamp,
-                }))
-                .is_err()
-            {
+            if tx.send(timestamp).is_err() {
                 break;
             }
         }
