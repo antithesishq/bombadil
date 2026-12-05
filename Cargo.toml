@@ -63,7 +63,7 @@ libghostty-vt = { git = "https://github.com/Uzaaft/libghostty-rs", rev = "32a75a
 log = "0.4.29"
 memchr = "2.8.3"
 mime_guess = "2.0"
-mio = { version = "1", features = ["os-poll", "os-ext"] }
+mio = { version = "1", features = ["net", "os-poll", "os-ext"] }
 num-traits = "0.2"
 open = "5.0"
 oxc = { version = "0.125.0", features = ["codegen", "semantic", "transformer"] }
@@ -83,6 +83,7 @@ reqwest = { version = "0.13.4", features = ["blocking", "json"] }
 scraper = "0.27.0"
 serde = "1.0.228"
 serde_json = { version = "1.0.145", features = ["raw_value"] }
+shell-words = "1.1.1"
 supports-color = "3.0.2"
 tempfile = "3.22.0"
 tokio = "1.48.0"
@@ -94,6 +95,12 @@ url = "2.5.7"
 wasm-bindgen = "=0.2.121"
 wasm-bindgen-futures = "0.4"
 web-sys = "0.3"
+windows-sys = { version = "0.61", features = [
+  "Win32_Foundation",
+  "Win32_Storage_FileSystem",
+  "Win32_System_JobObjects",
+  "Win32_System_Threading",
+] }
 yew = "0.23"
 zerocopy = { version = "0.8.57", features = ["derive"] }
 

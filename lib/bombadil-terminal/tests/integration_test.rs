@@ -23,6 +23,10 @@ use tempfile::NamedTempFile;
 const MAX_SCROLLBACK: usize = 1_000;
 const TEST_TIMEOUT: Duration = Duration::from_secs(10);
 
+fn fixture() -> &'static str {
+    env!("CARGO_BIN_EXE_bombadil-terminal-fixture")
+}
+
 static INIT: Once = Once::new();
 
 fn setup() {
@@ -136,7 +140,7 @@ impl TerminalIntegrationTest {
 
 #[test]
 fn test_eventually_ready() {
-    TerminalIntegrationTest::new("sh", &["-c", "printf 'ready\\n'"])
+    TerminalIntegrationTest::new(fixture(), &["ready"])
         .specification(
             r#"
 import { eventually } from "@antithesishq/bombadil";
@@ -176,7 +180,7 @@ export const noop = actions(() => [{ TypeText: { CharSet: [{ Literal: "" }] } }]
 
 #[test]
 fn test_yes() {
-    TerminalIntegrationTest::new("yes", &[])
+    TerminalIntegrationTest::new(fixture(), &["yes"])
         .specification(
             r#"
 import { eventually } from "@antithesishq/bombadil";
@@ -204,19 +208,10 @@ export const noop = actions(() => [{ TypeText: { CharSet: [{ Literal: "" }] } }]
 
 #[test]
 fn test_colored_segments() {
-    TerminalIntegrationTest::new(
-        "sh",
-        // Color-styled strings, each emitted separately with a short pause in
-        // between. Each string embeds a non-ASCII grapheme so the test covers
-        // multi-byte/multi-codepoint cell handling.
-        &[
-            "-c",
-            "printf '\\033[31mred hot ❤️ chili peppers\\033[0m'; sleep 0.005; \
-             printf '\\033[32mgrant 緑 green\\033[0m'; sleep 0.005; \
-             printf '\\033[33myellow submarine 👨‍👩‍👧‍👦\\033[0m'; sleep 0.005; \
-             printf '\\033[34mkind of blue 😎\\033[0m\\n'",
-        ],
-    )
+    // Color-styled strings, each emitted separately with a short pause in
+    // between. Each string embeds a non-ASCII grapheme so the test covers
+    // multi-byte/multi-codepoint cell handling.
+    TerminalIntegrationTest::new(fixture(), &["colored"])
     .specification(
         r#"
 import { eventually } from "@antithesishq/bombadil";
@@ -282,10 +277,7 @@ export const noop = actions(() => [{ TypeText: { CharSet: [{ Literal: "" }] } }]
 
 #[test]
 fn test_cursor_state() {
-    TerminalIntegrationTest::new(
-        "sh",
-        &["-c", "printf 'abc\\033[2;5H\\033[3 q\\033]12;#010203\\007'"],
-    )
+    TerminalIntegrationTest::new(fixture(), &["cursor"])
     .specification(
         r#"
 import { eventually } from "@antithesishq/bombadil";
@@ -323,14 +315,7 @@ export const noop = actions(() => [{ TypeText: { CharSet: [{ Literal: "" }] } }]
 #[test]
 fn test_wide_char_wraps_at_right_margin() {
     // Emoji doesn't fit first line as it's wide, so it wraps and ends up on second line.
-    TerminalIntegrationTest::new(
-        "sh",
-        &[
-            "-c",
-            "i=0; while [ $i -lt 79 ]; do printf x; i=$((i+1)); done; \
-             printf '😎\\n'",
-        ],
-    )
+    TerminalIntegrationTest::new(fixture(), &["wide"])
     .specification(
         r#"
 import { always, eventually } from "@antithesishq/bombadil";
@@ -384,10 +369,8 @@ export const noop = actions(() => [{ TypeText: { CharSet: [{ Literal: "" }] } }]
             },
             scrollback_lines_max: MAX_SCROLLBACK,
             quiescence_timeout: Duration::from_millis(10),
-            program: "sh".to_string(),
-            arguments: ["-c", "printf 'abc\\033[3'; sleep 10"]
-                .map(String::from)
-                .to_vec(),
+            program: fixture().to_string(),
+            arguments: ["mid-escape"].map(String::from).to_vec(),
         },
     )
     .unwrap();
@@ -438,14 +421,8 @@ export const noop = actions(() => [{ TypeText: { CharSet: [{ Literal: "" }] } }]
                 },
                 scrollback_lines_max: MAX_SCROLLBACK,
                 quiescence_timeout: Duration::from_millis(10),
-                program: "sh".to_string(),
-                arguments: vec![
-                    "-c".into(),
-                    "stty -echo; printf READY; read input; \
-                     printf '\\033[H\\033[2J\\033[?2026hPART'; sleep 0.05; \
-                     printf '\\rFINAL\\033[?2026l'; read input"
-                        .into(),
-                ],
+                program: fixture().to_string(),
+                arguments: vec!["synchronized".into()],
             },
         )
         .unwrap();
@@ -456,7 +433,12 @@ export const noop = actions(() => [{ TypeText: { CharSet: [{ Literal: "" }] } }]
             panic!("expected initial state");
         };
         session
-            .apply(TerminalAction::TypeText { text: "\n".into() }, initial)
+            .apply(
+                TerminalAction::TypeText {
+                    text: if cfg!(windows) { "\r" } else { "\n" }.into(),
+                },
+                initial,
+            )
             .unwrap();
         let state = loop {
             let Some(DriverEvent::StateChanged(state)) =
@@ -507,14 +489,7 @@ export const noop = actions(() => [{ TypeText: { CharSet: [{ Literal: "" }] } }]
 /// exit is seen with the cursor still unread.
 #[test]
 fn test_exit_state_includes_final_output() {
-    TerminalIntegrationTest::new(
-        "sh",
-        &[
-            "-c",
-            "printf '\\033[?25l\\033[?2026hFRAME\\033[?2026l'; sleep 0.2; \
-             printf '\\033[?25h'",
-        ],
-    )
+    TerminalIntegrationTest::new(fixture(), &["final-output"])
     .specification(
         r#"
 import { always } from "@antithesishq/bombadil";
@@ -531,6 +506,24 @@ export const noop = actions(() => [{ TypeText: { CharSet: [{ Literal: "" }] } }]
 "#,
     )
     .run();
+}
+
+#[test]
+fn test_exit_code() {
+    TerminalIntegrationTest::new(fixture(), &["exit-code", "7"])
+        .specification(
+            r#"
+import { eventually } from "@antithesishq/bombadil";
+import { actions, extract } from "@antithesishq/bombadil/terminal";
+
+const exitCode = extract((state) => state.exitStatus?.code ?? null);
+
+export const eventuallyExitCode = eventually(() => exitCode.current === 7);
+
+export const noop = actions(() => [{ TypeText: { CharSet: [{ Literal: "" }] } }]);
+"#,
+        )
+        .run();
 }
 
 struct IntegrationTestStrategy {

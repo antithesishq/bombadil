@@ -3,6 +3,12 @@ name = "bombadil-terminal"
 version.workspace = true
 edition.workspace = true
 
+[[bin]]
+name = "bombadil-terminal-fixture"
+path = "tests/support/terminal_fixture.rs"
+test = false
+bench = false
+
 [dependencies]
 antithesis_sdk.workspace = true
 anyhow.workspace = true

@@ -1,0 +1,539 @@
+name: Release Cross-Platform
+
+on:
+  push:
+    tags:
+      - "windows-v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing windows-v* tag to build and publish
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-cross-platform-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: Prepare release
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.tag.outputs.name }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+
+      - name: Validate tag
+        id: tag
+        run: |
+          tag="${{ inputs.tag || github.ref_name }}"
+          if [[ ! "$tag" =~ ^windows-v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Tag '$tag' must match windows-v<version>"
+            exit 1
+          fi
+          if [[ "$(git rev-parse HEAD)" != "$(git rev-parse "$tag^{commit}")" ]]; then
+            echo "::error::Checked-out commit does not match tag $tag"
+            exit 1
+          fi
+          cargo_version=$(grep '^version' Cargo.toml | head -1 | sed 's/.*"\(.*\)"/\1/')
+          tag_version="${tag#windows-v}"
+          tag_version="${tag_version%%-*}"
+          tag_version="${tag_version%%.pre*}"
+          if [[ "$cargo_version" != "$tag_version" ]]; then
+            echo "::error::Tag version ($tag_version) does not match Cargo.toml version ($cargo_version)"
+            exit 1
+          fi
+          echo "name=$tag" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build (windows-${{ matrix.arch }})
+    needs: prepare
+    runs-on: windows-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            target: x86_64-pc-windows-msvc
+            msvc_arch: amd64
+            asset: bombadil-windows-x64.exe
+          - arch: arm64
+            target: aarch64-pc-windows-msvc
+            msvc_arch: amd64_arm64
+            asset: bombadil-windows-arm64.exe
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ needs.prepare.outputs.tag }}
+
+      # Optional mirrors are configured as repository variables so the same
+      # workflow works in forks that need them and in repositories that do not.
+      - name: Configure Cargo home and optional mirrors
+        shell: pwsh
+        run: |
+          $cargoHome = Join-Path $env:GITHUB_WORKSPACE ".cargo-home"
+          New-Item -ItemType Directory -Force $cargoHome | Out-Null
+          "CARGO_HOME=$cargoHome" |
+            Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+          $mirror = "${{ vars.CARGO_REGISTRY_MIRROR }}"
+          if ($mirror) {
+            $config = @(
+              "[source.crates-io]"
+              'replace-with = "mirror"'
+              ""
+              "[source.mirror]"
+              "registry = `"$mirror`""
+              ""
+              "[net]"
+              "git-fetch-with-cli = true"
+              "retry = 5"
+            ) -join "`n"
+            Set-Content -Path (Join-Path $cargoHome "config.toml") `
+              -Value $config -Encoding utf8
+          }
+
+          $distServer = "${{ vars.RUSTUP_DIST_SERVER }}"
+          if ($distServer) {
+            Write-Host "rustup mirror ignored for this cross-platform build: $distServer"
+          }
+
+          $updateRoot = "${{ vars.RUSTUP_UPDATE_ROOT }}"
+          if ($updateRoot) {
+            Write-Host "rustup update root ignored: $updateRoot"
+          }
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown,${{ matrix.target }}
+
+      - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1
+        with:
+          arch: ${{ matrix.msvc_arch }}
+
+      # aws-lc requires clang-cl for aarch64-pc-windows-msvc. The Windows
+      # images ship the LLVM component; select it explicitly so C crates and
+      # aws-lc use the same compiler as rustc.
+      - name: Select clang-cl for ARM64
+        if: matrix.target == 'aarch64-pc-windows-msvc'
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          if (-not (Test-Path $vswhere)) {
+            throw "vswhere.exe not found"
+          }
+          $vs = & $vswhere -latest -products * `
+            -requires Microsoft.VisualStudio.Component.VC.Tools.ARM64 `
+            -property installationPath
+          if (-not $vs) {
+            throw "Visual Studio with ARM64 C++ tools not found"
+          }
+
+          $llvmRoot = Join-Path $vs "VC\Tools\Llvm"
+          $candidates = @(
+            (Join-Path $llvmRoot "x64\bin\clang-cl.exe"),
+            (Join-Path $llvmRoot "ARM64\bin\clang-cl.exe")
+          )
+          $clangCl = $candidates |
+            Where-Object { Test-Path $_ } |
+            Select-Object -First 1
+          if (-not $clangCl) {
+            $clangCl = Get-ChildItem -Path $llvmRoot `
+              -Filter clang-cl.exe -Recurse -ErrorAction SilentlyContinue |
+              Select-Object -First 1 -ExpandProperty FullName
+          }
+          if (-not $clangCl) {
+            throw "clang-cl.exe not found under $llvmRoot"
+          }
+
+          $llvmBin = Split-Path -Parent $clangCl
+          $llvmBin | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+          "CC=$clangCl" |
+            Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "CXX=$clangCl" |
+            Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+          $llvmLib = Join-Path $llvmBin "llvm-lib.exe"
+          if (Test-Path $llvmLib) {
+            "AR=$llvmLib" |
+              Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          }
+
+      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2
+        with:
+          version: 0.17.0
+
+      - uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2
+        with:
+          tool: trunk@0.22.2,wasm-bindgen-cli@0.2.121
+
+      - name: Install wasm-opt
+        shell: pwsh
+        run: |
+          $prefix = Join-Path $env:GITHUB_WORKSPACE ".wasm-opt"
+          # Both targets cross-compile on an x64 host, so install the platform
+          # binary directly instead of relying on wasm-opt's optional deps.
+          npm install --prefix $prefix --no-audit --no-fund `
+            "@wasm-opt/win32-x64@2.0.1"
+          $exe = Get-ChildItem -LiteralPath $prefix -Filter wasm-opt.exe `
+            -Recurse -ErrorAction SilentlyContinue |
+            Select-Object -First 1 -ExpandProperty FullName
+          if (-not $exe) {
+            throw "wasm-opt.exe not found under $prefix"
+          }
+          $dir = Split-Path -Parent $exe
+          Write-Host "found $exe"
+          $dir | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+
+      - uses: Swatinem/rust-cache@779680da715d629ac1d338a641029a2f4372abb5 # v2.8.2
+        with:
+          workspaces: .
+          key: ${{ matrix.target }}
+          cache-on-failure: true
+
+      - name: Fetch dependencies
+        run: cargo fetch --locked
+
+      - name: Build binary
+        run: cargo build --release --locked --target ${{ matrix.target }} -p bombadil-cli
+
+      - name: Verify and package binary
+        shell: pwsh
+        run: |
+          $exe = "target/${{ matrix.target }}/release/bombadil.exe"
+          if (-not (Test-Path $exe)) {
+            throw "expected binary at $exe"
+          }
+
+          $stream = [System.IO.File]::OpenRead((Resolve-Path $exe))
+          try {
+            $reader = [System.IO.BinaryReader]::new($stream)
+            $stream.Position = 0x3c
+            $peOffset = $reader.ReadInt32()
+            $stream.Position = $peOffset + 4
+            $machine = $reader.ReadUInt16()
+          }
+          finally {
+            $stream.Dispose()
+          }
+
+          $expectedMachine = switch ("${{ matrix.target }}") {
+            "x86_64-pc-windows-msvc" { 0x8664 }
+            "aarch64-pc-windows-msvc" { 0xAA64 }
+            default { throw "unknown target" }
+          }
+          if ($machine -ne $expectedMachine) {
+            throw ("unexpected PE machine type: 0x{0:X4}, expected 0x{1:X4}" -f `
+              $machine, $expectedMachine)
+          }
+          Write-Host ("PE machine: 0x{0:X4}" -f $machine)
+
+          $asset = "${{ matrix.asset }}"
+          Copy-Item -LiteralPath $exe -Destination $asset
+          $hash = (Get-FileHash -LiteralPath $asset -Algorithm SHA256).Hash.ToLower()
+          "$hash  $asset" |
+            Set-Content -Path "$asset.sha256" -Encoding ascii
+
+          Write-Host "built $asset"
+          Get-Content "$asset.sha256"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: bombadil-windows-${{ matrix.arch }}
+          path: |
+            ${{ matrix.asset }}
+            ${{ matrix.asset }}.sha256
+          if-no-files-found: error
+          retention-days: 7
+
+  smoke-x64:
+    name: Smoke test (windows-x64)
+    needs: [prepare, build]
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ needs.prepare.outputs.tag }}
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: bombadil-windows-x64
+
+      - name: Test binary runs
+        run: ./bombadil-windows-x64.exe --version
+
+      - name: Terminal exit codes
+        run: |
+          pwsh -NoProfile -File lib/windows/tests-exit-codes.ps1 `
+            -Bombadil ./bombadil-windows-x64.exe `
+            -Suites terminal
+
+  smoke-arm64:
+    name: Smoke test (windows-arm64)
+    needs: [prepare, build]
+    runs-on: windows-11-arm
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ needs.prepare.outputs.tag }}
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: bombadil-windows-arm64
+
+      - name: Locate Chrome
+        shell: pwsh
+        run: |
+          $chrome = @(
+            "${env:ProgramFiles}\Google\Chrome\Application\chrome.exe",
+            "${env:ProgramFiles(x86)}\Google\Chrome\Application\chrome.exe",
+            "${env:LOCALAPPDATA}\Google\Chrome\Application\chrome.exe"
+          ) | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $chrome) {
+            throw "Google Chrome not found"
+          }
+          "CHROME=$chrome" |
+            Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Test binary runs
+        run: ./bombadil-windows-arm64.exe --version
+
+      - name: Terminal and browser exit codes
+        run: |
+          pwsh -NoProfile -File lib/windows/tests-exit-codes.ps1 `
+            -Bombadil ./bombadil-windows-arm64.exe `
+            -Suites terminal
+          pwsh -NoProfile -File lib/windows/tests-exit-codes.ps1 `
+            -Bombadil ./bombadil-windows-arm64.exe `
+            -Suites browser
+
+  build-nix:
+    name: Build (${{ matrix.artifact }})
+    needs: prepare
+    runs-on: ${{ matrix.runs_on }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - artifact: bombadil-x86_64-linux
+            runs_on: ubuntu-latest
+            system: x86_64-linux
+          - artifact: bombadil-aarch64-linux
+            runs_on: ubuntu-24.04-arm
+            system: aarch64-linux
+          - artifact: bombadil-aarch64-darwin
+            runs_on: macos-15
+            system: aarch64-darwin
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ needs.prepare.outputs.tag }}
+
+      - uses: ./.github/actions/setup-nix
+        with:
+          scope: release-${{ matrix.system }}
+
+      - name: Build package
+        run: nix build -L .#default
+
+      - name: Smoke test binary
+        run: |
+          chmod +x result/bin/bombadil
+          result/bin/bombadil --version
+          result/bin/bombadil terminal test \
+            --specification examples/cat.ts \
+            --output-path terminal-test-output \
+            head -n 100
+          test -s terminal-test-output
+          result/bin/bombadil trace terminal-test-output > trace.out
+          test "$(grep -c '^#' trace.out)" -gt 0
+
+      - name: Package binary
+        run: |
+          asset="${{ matrix.artifact }}"
+          cp result/bin/bombadil "$asset"
+          chmod +x "$asset"
+          shasum -a 256 "$asset" | awk '{print $1}' > "$asset.sha256"
+          echo "  $asset" >> "$asset.sha256"
+          cat "$asset.sha256"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: |
+            ${{ matrix.artifact }}
+            ${{ matrix.artifact }}.sha256
+          if-no-files-found: error
+          retention-days: 7
+
+  # nixpkgs-unstable no longer supports x86_64-darwin, so the Intel Mac build
+  # uses the native macOS toolchain. The Apple Silicon build keeps using Nix,
+  # matching the repository's existing CI.
+  build-intel-macos:
+    name: Build (bombadil-x86_64-darwin)
+    needs: prepare
+    runs-on: macos-15-intel
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ needs.prepare.outputs.tag }}
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2
+        with:
+          version: 0.17.0
+
+      - uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2
+        with:
+          tool: trunk@0.22.2,wasm-bindgen-cli@0.2.121
+
+      # install-action has no x86_64-darwin binaryen candidate, so unpack the
+      # official release directly. trunk needs wasm-opt from binaryen.
+      - name: Install binaryen
+        run: |
+          curl --fail --location --silent --show-error --retry 5 \
+            --output binaryen.tar.gz \
+            https://github.com/WebAssembly/binaryen/releases/download/version_123/binaryen-version_123-x86_64-macos.tar.gz
+          tar -xzf binaryen.tar.gz
+          echo "$PWD/binaryen-version_123/bin" >> "$GITHUB_PATH"
+          "$PWD/binaryen-version_123/bin/wasm-opt" --version
+
+      - uses: Swatinem/rust-cache@779680da715d629ac1d338a641029a2f4372abb5 # v2.8.2
+        with:
+          workspaces: .
+          key: x86_64-darwin
+          cache-on-failure: true
+
+      - name: Fetch dependencies
+        run: cargo fetch --locked
+
+      - name: Build binary
+        run: cargo build --release --locked -p bombadil-cli
+
+      - name: Smoke test binary
+        run: |
+          ./target/release/bombadil --version
+          ./target/release/bombadil terminal test \
+            --specification examples/cat.ts \
+            --output-path terminal-test-output \
+            head -n 100
+          test -s terminal-test-output
+          ./target/release/bombadil trace terminal-test-output > trace.out
+          test "$(grep -c '^#' trace.out)" -gt 0
+
+      - name: Package binary
+        run: |
+          asset=bombadil-x86_64-darwin
+          cp target/release/bombadil "$asset"
+          shasum -a 256 "$asset" | awk '{print $1}' > "$asset.sha256"
+          echo "  $asset" >> "$asset.sha256"
+          cat "$asset.sha256"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: bombadil-x86_64-darwin
+          path: |
+            bombadil-x86_64-darwin
+            bombadil-x86_64-darwin.sha256
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    name: Publish release
+    if: startsWith(github.ref, 'refs/tags/windows-v') || inputs.tag != ''
+    needs:
+      - prepare
+      - build
+      - smoke-x64
+      - smoke-arm64
+      - build-nix
+      - build-intel-macos
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ needs.prepare.outputs.tag }}
+          fetch-depth: 1
+
+      - name: Resolve commit
+        id: commit
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: bombadil-*
+          path: artifacts
+          merge-multiple: true
+
+      - name: List release assets
+        run: ls -l artifacts
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
+        with:
+          tag_name: ${{ needs.prepare.outputs.tag }}
+          name: Bombadil ${{ needs.prepare.outputs.tag }} cross-platform
+          prerelease: true
+          make_latest: "false"
+          body: |
+            Cross-platform builds of Bombadil 0.8.0, produced entirely on
+            GitHub Actions.
+
+            Assets:
+
+            - `bombadil-x86_64-linux` for x86_64 Linux (static)
+            - `bombadil-aarch64-linux` for ARM64 Linux (static)
+            - `bombadil-aarch64-darwin` for Apple Silicon macOS
+            - `bombadil-x86_64-darwin` for Intel macOS
+            - `bombadil-windows-x64.exe` for x86_64 Windows
+            - `bombadil-windows-arm64.exe` for ARM64 Windows
+            - Matching `.sha256` files
+
+            Linux and macOS binaries are built natively with Nix on
+            `ubuntu-latest`, `ubuntu-24.04-arm`, `macos-15`, and
+            `macos-15-intel`. Windows binaries are cross-compiled on
+            `windows-latest` with `x86_64-pc-windows-msvc` and
+            `aarch64-pc-windows-msvc`. Every binary is smoke-tested on its
+            native runner; Windows ARM64 additionally covers terminal and
+            browser exit-code tests.
+
+            To install on Linux or macOS:
+
+            ```bash
+            chmod +x bombadil-<target>
+            mv bombadil-<target> ~/.local/bin/bombadil
+            ```
+
+            This is a fork preview for the cross-platform work in PR #519,
+            not an official upstream Bombadil release.
+
+            Commit: `${{ steps.commit.outputs.sha }}`
+          files: |
+            artifacts/bombadil-windows-x64.exe
+            artifacts/bombadil-windows-x64.exe.sha256
+            artifacts/bombadil-windows-arm64.exe
+            artifacts/bombadil-windows-arm64.exe.sha256
+            artifacts/bombadil-x86_64-linux
+            artifacts/bombadil-x86_64-linux.sha256
+            artifacts/bombadil-aarch64-linux
+            artifacts/bombadil-aarch64-linux.sha256
+            artifacts/bombadil-aarch64-darwin
+            artifacts/bombadil-aarch64-darwin.sha256
+            artifacts/bombadil-x86_64-darwin
+            artifacts/bombadil-x86_64-darwin.sha256
