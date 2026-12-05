@@ -776,6 +776,28 @@ export const inputEventuallyHasText = eventually(
 }
 
 #[test]
+fn test_page_serialization() {
+    // The page can't change how extractor values reach us.
+    BrowserIntegrationTest::new("page-serialization")
+        .expect_error("neverBad")
+        .specification(
+            r#"
+import { always } from "@antithesishq/bombadil";
+import { actions, extract } from "@antithesishq/bombadil/browser";
+
+export const wait = actions(() => ["Wait"]);
+
+const status = extract(
+  (state) => state.document.querySelector("\#status").textContent,
+);
+
+export const neverBad = always(() => status.current !== "bad");
+"#,
+        )
+        .run();
+}
+
+#[test]
 fn test_lone_surrogate() {
     // The run only ends, in the expected violation, once the halves in the
     // page and of the typed text have all been read as U+FFFD.
