@@ -66,12 +66,12 @@ pub const HITS_CACHE_SIZE: usize = 64 * 1024;
 const LOCATION_PREVIOUS: &str = "previous";
 
 const PRELUDE: &str = formatcp!(
-    "window.{NAMESPACE} = window.{NAMESPACE} || {{
-        {EDGES_PREVIOUS}: new window.Uint8Array({EDGE_MAP_SIZE}),
-        {EDGES_CURRENT}: new window.Uint8Array({EDGE_MAP_SIZE}),
+    "globalThis.{NAMESPACE} = globalThis.{NAMESPACE} || {{
+        {EDGES_PREVIOUS}: new globalThis.Uint8Array({EDGE_MAP_SIZE}),
+        {EDGES_CURRENT}: new globalThis.Uint8Array({EDGE_MAP_SIZE}),
         {LOCATION_PREVIOUS}: 0,
-        {HITS}: new window.Set(),
-        {HITS_CACHE}: new window.Int32Array({HITS_CACHE_SIZE}).fill(-1),
+        {HITS}: new globalThis.Set(),
+        {HITS_CACHE}: new globalThis.Int32Array({HITS_CACHE_SIZE}).fill(-1),
     }};"
 );
 
@@ -700,9 +700,6 @@ mod tests {
             .unwrap()
             .text;
         let mut context = Context::default();
-        context
-            .eval(Source::from_bytes("var window = globalThis;"))
-            .unwrap();
         context.eval(Source::from_bytes(&code)).unwrap();
         let edges = context
             .eval(Source::from_bytes("__bombadil__.edges_current"))
@@ -725,6 +722,13 @@ mod tests {
             "if ({first}) {{}} else {{}}\nif ({second}) {{}} else {{}}"
         );
         assert_eq!(coverage_hits(source_id, &source), 2);
+    }
+
+    #[test]
+    fn top_level_window_binding_does_not_break_prelude() {
+        let source =
+            "function window() {}\nif (true) {} else {}\nif (false) {} else {}";
+        assert_eq!(coverage_hits(SourceId("window".into()), source), 2);
     }
 
     #[derive(Clone, Copy, Debug, PartialEq)]
@@ -1476,7 +1480,7 @@ mod tests {
 
         let mut context = Context::default();
         let prelude = format!(
-            "var window = globalThis; var app = {{}}; var reads = {};
+            "var app = {{}}; var reads = {};
             Object.defineProperty(globalThis, 'x', {{
                 get: () => reads.length > 0 ? reads.shift() : '',
             }});",

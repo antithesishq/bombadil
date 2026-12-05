@@ -1,13 +1,13 @@
 ---
 source: lib/bombadil-browser/src/instrumentation/js.rs
-expression: instrumented.snapshot()
+expression: "snapshot(indoc::indoc!\n{r#\"\n            function f30245(x) { if (x) {} }\n            function g1155(x) { for (;;) {} }\n        \"#})"
 ---
-window.__bombadil__ = window.__bombadil__ || {
-	edges_previous: new window.Uint8Array(65536),
-	edges_current: new window.Uint8Array(65536),
+globalThis.__bombadil__ = globalThis.__bombadil__ || {
+	edges_previous: new globalThis.Uint8Array(65536),
+	edges_current: new globalThis.Uint8Array(65536),
 	previous: 0,
-	hits: new window.Set(),
-	hits_cache: new window.Int32Array(65536).fill(-1)
+	hits: new globalThis.Set(),
+	hits_cache: new globalThis.Int32Array(65536).fill(-1)
 };
 function f30245(x) {
 	if (x) {
