@@ -279,26 +279,33 @@ impl BrowserAction {
                     }
                     builder.build().map_err(|err| anyhow!(err))
                 };
-                connection.send(
+                let key_down = connection.request(
                     build_params(
                         input::DispatchKeyEventType::RawKeyDown,
                         None,
                     )?,
                     Some(session_id),
                 )?;
-                if let Some(text) = text {
-                    connection.send(
+                let key_char = if let Some(text) = text {
+                    Some(connection.request(
                         build_params(
                             input::DispatchKeyEventType::Char,
                             Some(text),
                         )?,
                         Some(session_id),
-                    )?;
-                }
-                connection.send(
+                    )?)
+                } else {
+                    None
+                };
+                let key_up = connection.request(
                     build_params(input::DispatchKeyEventType::KeyUp, None)?,
                     Some(session_id),
                 )?;
+                key_down.wait()?;
+                if let Some(key_char) = key_char {
+                    key_char.wait()?;
+                }
+                key_up.wait()?;
             }
             BrowserAction::SetFileInputFiles { selector, files } => {
                 let document = connection.send(
