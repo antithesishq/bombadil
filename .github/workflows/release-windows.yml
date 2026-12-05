@@ -399,7 +399,7 @@ jobs:
 
       - uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2
         with:
-          tool: trunk@0.22.2,wasm-bindgen-cli@0.2.121,binaryen@123
+          tool: trunk@0.22.2,wasm-bindgen-cli@0.2.121,binaryen@version_123
 
       - uses: Swatinem/rust-cache@779680da715d629ac1d338a641029a2f4372abb5 # v2.8.2
         with:
