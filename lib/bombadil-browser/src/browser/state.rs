@@ -1,6 +1,4 @@
-use crate::instrumentation::js::{
-    EDGES_CURRENT, EDGES_PREVIOUS, HITS, HITS_CACHE, NAMESPACE,
-};
+use crate::instrumentation::js::{NAMESPACE, SNAPSHOT_FN};
 use anyhow::{Context, Result, anyhow};
 use bombadil::driver::RunState;
 use bombadil_schema::Time;
@@ -410,53 +408,7 @@ impl BrowserState {
             session_id,
             call_frame_id,
             formatcp!(
-                "
-                (() => {{
-                    const snapshot = (edgesNew, branches) => ({{
-                        url: window.location.href,
-                        title: document.title,
-                        content_type: document.contentType,
-                        edges_new: edgesNew,
-                        branches,
-                    }});
-                    const coverage = window.{NAMESPACE};
-                    if (!coverage) return snapshot([], []);
-
-                    const branches = Array.from(coverage.{HITS});
-                    coverage.{HITS}.clear();
-                    coverage.{HITS_CACHE}.fill(-1);
-
-                    // Bucket current hits into [1,8], similar to AFL.
-                    function bucket(hits) {{
-                        if (hits <= 3) return hits;
-                        let msb = 0;
-                        let n = hits;
-                        while (n > 0) {{
-                            n = n >> 1;
-                            msb++;
-                        }}
-                        return Math.min(msb + 1, 8);
-                    }}
-
-                    const differences = [];
-                    for (let edge = 0; edge < coverage.{EDGES_CURRENT}.length; edge++) {{
-                        const current = bucket(coverage.{EDGES_CURRENT}[edge]);
-                        coverage.{EDGES_CURRENT}[edge] = current;
-
-                        if (current !== coverage.{EDGES_PREVIOUS}[edge]) {{
-                            differences.push([edge, current]);
-                        }}
-                    }}
-
-                    // Reuse the previous buffer for the next capture.
-                    const reusable = coverage.{EDGES_PREVIOUS};
-                    coverage.{EDGES_PREVIOUS} = coverage.{EDGES_CURRENT};
-                    reusable.fill(0);
-                    coverage.{EDGES_CURRENT} = reusable;
-
-                    return snapshot(differences, branches);
-                }})()
-                "
+                "typeof window.{NAMESPACE}?.{SNAPSHOT_FN} === \"function\" ? window.{NAMESPACE}.{SNAPSHOT_FN}() : JSON.stringify({{ url: window.location.href, title: document.title, content_type: document.contentType, edges_new: [], branches: [] }})"
             ),
         ).context("requesting capture runtime state")?;
         let navigation_history = connection
@@ -465,18 +417,35 @@ impl BrowserState {
 
         // Navigation history is independent of runtime evaluation. Metrics must
         // follow the coverage and transition-hash work in the runtime snapshot.
-        let runtime_state: RuntimeStateSnapshot = parse_expression_response(
-            runtime_state
+        let runtime_state: RuntimeStateSnapshot =
+            hotpath::measure_block!("state::runtime_eval", {
+                let raw: String = parse_expression_response(
+                    runtime_state
+                        .wait()
+                        .context("evaluating capture runtime state")?,
+                )
+                .context("parsing capture runtime state")?;
+                json::from_str(&raw)
+                    .or_else(|err| {
+                        match stdx::json::replace_lone_surrogates(&raw) {
+                            Some(sanitized) => json::from_str(&sanitized),
+                            None => Err(err),
+                        }
+                    })
+                    .context("deserializing capture runtime state")
+            })?;
+        let navigation_history_result = hotpath::measure_block!(
+            "state::nav_history",
+            navigation_history
                 .wait()
-                .context("evaluating capture runtime state")?,
-        )
-        .context("parsing capture runtime state")?;
-        let navigation_history_result = navigation_history
-            .wait()
-            .context("reading capture navigation history")?;
-        let performance_metrics_result = connection
-            .send(performance::GetMetricsParams {}, Some(session_id))
-            .context("reading capture performance metrics")?;
+                .context("reading capture navigation history")
+        )?;
+        let performance_metrics_result = hotpath::measure_block!(
+            "state::perf_metrics",
+            connection
+                .send(performance::GetMetricsParams {}, Some(session_id))
+                .context("reading capture performance metrics")
+        )?;
 
         let url = Url::parse(&runtime_state.url)?;
 

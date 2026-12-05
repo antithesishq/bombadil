@@ -2,15 +2,85 @@
 source: lib/bombadil-browser/src/instrumentation/js.rs
 expression: snapshot(source_text)
 ---
-globalThis.__bombadil__ = globalThis.__bombadil__ || {
-	edges_previous: new globalThis.Uint8Array(65536),
-	edges_current: new globalThis.Uint8Array(65536),
-	previous: 0,
-	hits: new globalThis.Set(),
-	hits_cache: new globalThis.Int32Array(65536).fill(-1)
-};
+globalThis.__bombadil__ = globalThis.__bombadil__ || (() => {
+	const ep = new globalThis.Uint8Array(65536);
+	const ec = new globalThis.Uint8Array(65536);
+	const hitSet = new globalThis.Set();
+	const hc = new globalThis.Int32Array(65536).fill(-1);
+	const stringify = globalThis.JSON.stringify;
+	const arrayFrom = globalThis.Array.from;
+	const bucket = new globalThis.Uint8Array(256);
+	for (let i = 1; i < 256; i++) {
+		if (i <= 3) bucket[i] = i;
+		else {
+			let m = 0, n = i;
+			while (n > 0) {
+				n >>= 1;
+				m++;
+			}
+			bucket[i] = Math.min(m + 1, 8);
+		}
+	}
+	const mask = 65536 - 1;
+	const hcMask = 65536 - 1;
+	const words = 65536 >> 2;
+	let ep32 = new globalThis.Uint32Array(ep.buffer);
+	let ec32 = new globalThis.Uint32Array(ec.buffer);
+	const state = {
+		edges_previous: ep,
+		edges_current: ec,
+		previous: 0,
+		hits: hitSet,
+		hits_cache: hc,
+		j: stringify,
+		h(id) {
+			state.edges_current[(id ^ state.previous) & mask] += 1;
+			state.previous = id >> 1;
+			const slot = id & hcMask;
+			if (hc[slot] !== id) {
+				hc[slot] = id;
+				hitSet.add(id);
+			}
+		},
+		s() {
+			const branches = arrayFrom(hitSet);
+			for (let i = 0; i < branches.length; i++) {
+				hc[branches[i] & hcMask] = -1;
+			}
+			hitSet.clear();
+			const cur = state.edges_current;
+			const prev = state.edges_previous;
+			const cur32 = ec32;
+			const prev32 = ep32;
+			const diff = [];
+			for (let w = 0; w < words; w++) {
+				if ((cur32[w] | prev32[w]) === 0) continue;
+				const base = w << 2;
+				for (let j = 0; j < 4; j++) {
+					const e = base + j;
+					const c = bucket[cur[e]];
+					cur[e] = c;
+					if (c !== prev[e]) diff.push([e, c]);
+				}
+				prev32[w] = 0;
+			}
+			state.edges_previous = cur;
+			state.edges_current = prev;
+			ep32 = cur32;
+			ec32 = prev32;
+			return stringify({
+				url: window.location.href,
+				title: document.title,
+				content_type: document.contentType,
+				edges_new: diff,
+				branches
+			});
+		}
+	};
+	return state;
+})();
 async function example(a) {
-	return a ? (__bombadil__.edges_current[((1447678055 ^ __bombadil__.previous) >>> 0) % 65536] += 1, __bombadil__.previous = 1447678055 >> 1, __bombadil__.hits_cache[53351] === 1447678055 || (__bombadil__.hits_cache[53351] = 1447678055, __bombadil__.hits.add(1447678055)), await bar()) : (__bombadil__.edges_current[((1015584228 ^ __bombadil__.previous) >>> 0) % 65536] += 1, __bombadil__.previous = 1015584228 >> 1, __bombadil__.hits_cache[38372] === 1015584228 || (__bombadil__.hits_cache[38372] = 1015584228, __bombadil__.hits.add(1015584228)), await baz());
+	return a ? (__bombadil__.h(1447678055), await bar()) : (__bombadil__.h(1015584228), await baz());
 }
 
 ---- blocks ----

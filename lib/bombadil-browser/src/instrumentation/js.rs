@@ -5,13 +5,11 @@ use std::sync::Arc;
 
 use const_format::formatcp;
 use oxc::allocator;
-use oxc::ast::ast::{
-    AssignmentOperator, AssignmentTarget, Expression, Statement,
-};
-use oxc::codegen::Codegen;
+use oxc::ast::ast::{AssignmentTarget, Expression, Statement};
+use oxc::codegen::{Codegen, CodegenOptions};
 use oxc::semantic::SemanticBuilder;
 use oxc::{
-    allocator::{Allocator, CloneIn, TakeIn},
+    allocator::{Allocator, TakeIn},
     ast::ast::{self},
     parser::Parser,
     span::{GetSpan, SPAN, SourceType, Span},
@@ -63,16 +61,90 @@ pub const HITS: &str = "hits";
 pub const HITS_CACHE: &str = "hits_cache";
 pub const HITS_CACHE_SIZE: usize = 64 * 1024;
 
+const _: () =
+    assert!(EDGE_MAP_SIZE.is_power_of_two() && EDGE_MAP_SIZE.is_multiple_of(4));
+const _: () = assert!(HITS_CACHE_SIZE.is_power_of_two());
+
 const LOCATION_PREVIOUS: &str = "previous";
 
+pub const HIT_HOOK: &str = "h";
+pub const SNAPSHOT_FN: &str = "s";
+
 const PRELUDE: &str = formatcp!(
-    "globalThis.{NAMESPACE} = globalThis.{NAMESPACE} || {{
-        {EDGES_PREVIOUS}: new globalThis.Uint8Array({EDGE_MAP_SIZE}),
-        {EDGES_CURRENT}: new globalThis.Uint8Array({EDGE_MAP_SIZE}),
-        {LOCATION_PREVIOUS}: 0,
-        {HITS}: new globalThis.Set(),
-        {HITS_CACHE}: new globalThis.Int32Array({HITS_CACHE_SIZE}).fill(-1),
-    }};"
+    "globalThis.{NAMESPACE} = globalThis.{NAMESPACE} || (() => {{
+        const ep = new globalThis.Uint8Array({EDGE_MAP_SIZE});
+        const ec = new globalThis.Uint8Array({EDGE_MAP_SIZE});
+        const hitSet = new globalThis.Set();
+        const hc = new globalThis.Int32Array({HITS_CACHE_SIZE}).fill(-1);
+        const stringify = globalThis.JSON.stringify;
+        const arrayFrom = globalThis.Array.from;
+        const bucket = new globalThis.Uint8Array(256);
+        for (let i = 1; i < 256; i++) {{
+            if (i <= 3) bucket[i] = i;
+            else {{
+                let m = 0, n = i;
+                while (n > 0) {{ n >>= 1; m++; }}
+                bucket[i] = Math.min(m + 1, 8);
+            }}
+        }}
+        const mask = {EDGE_MAP_SIZE} - 1;
+        const hcMask = {HITS_CACHE_SIZE} - 1;
+        const words = {EDGE_MAP_SIZE} >> 2;
+        let ep32 = new globalThis.Uint32Array(ep.buffer);
+        let ec32 = new globalThis.Uint32Array(ec.buffer);
+        const state = {{
+            {EDGES_PREVIOUS}: ep,
+            {EDGES_CURRENT}: ec,
+            {LOCATION_PREVIOUS}: 0,
+            {HITS}: hitSet,
+            {HITS_CACHE}: hc,
+            j: stringify,
+            {HIT_HOOK}(id) {{
+                state.{EDGES_CURRENT}[(id ^ state.{LOCATION_PREVIOUS}) & mask] += 1;
+                state.{LOCATION_PREVIOUS} = id >> 1;
+                const slot = id & hcMask;
+                if (hc[slot] !== id) {{
+                    hc[slot] = id;
+                    hitSet.add(id);
+                }}
+            }},
+            {SNAPSHOT_FN}() {{
+                const branches = arrayFrom(hitSet);
+                for (let i = 0; i < branches.length; i++) {{
+                    hc[branches[i] & hcMask] = -1;
+                }}
+                hitSet.clear();
+                const cur = state.{EDGES_CURRENT};
+                const prev = state.{EDGES_PREVIOUS};
+                const cur32 = ec32;
+                const prev32 = ep32;
+                const diff = [];
+                for (let w = 0; w < words; w++) {{
+                    if ((cur32[w] | prev32[w]) === 0) continue;
+                    const base = w << 2;
+                    for (let j = 0; j < 4; j++) {{
+                        const e = base + j;
+                        const c = bucket[cur[e]];
+                        cur[e] = c;
+                        if (c !== prev[e]) diff.push([e, c]);
+                    }}
+                    prev32[w] = 0;
+                }}
+                state.{EDGES_PREVIOUS} = cur;
+                state.{EDGES_CURRENT} = prev;
+                ep32 = cur32;
+                ec32 = prev32;
+                return stringify({{
+                    url: window.location.href,
+                    title: document.title,
+                    content_type: document.contentType,
+                    edges_new: diff,
+                    branches,
+                }});
+            }},
+        }};
+        return state;
+    }})();"
 );
 
 pub fn instrument_source_code(
@@ -82,14 +154,26 @@ pub fn instrument_source_code(
 ) -> InstrumentationResult<Instrumented> {
     let allocator = Allocator::default();
     let mut program = parse(&allocator, source_text, source_type)?;
-    let blocks =
+    let (blocks, line_count) =
         instrument_program(&allocator, &mut program, source_id, source_text)?;
 
     let prelude = parse(&allocator, PRELUDE, source_type)?;
     program.body.splice(0..0, prelude.body);
 
+    // Only minify output when the input itself is already minified (large file
+    // with very long lines), so human-formatted scripts preserve readable line
+    // numbers in runtime stack traces while large minified bundles avoid
+    // multi-megabyte pretty-printing bloat.
+    let options = if source_text.len() > 4096
+        && source_text.len() / line_count.max(1) > 200
+    {
+        CodegenOptions::minify()
+    } else {
+        CodegenOptions::default()
+    };
+
     Ok(Instrumented {
-        text: Codegen::new().build(&program).code,
+        text: Codegen::new().with_options(options).build(&program).code,
         blocks,
     })
 }
@@ -112,7 +196,7 @@ fn instrument_program<'a>(
     program: &mut ast::Program<'a>,
     source_id: SourceId,
     source_text: &str,
-) -> InstrumentationResult<Vec<Block>> {
+) -> InstrumentationResult<(Vec<Block>, usize)> {
     let semantic = SemanticBuilder::new()
         .with_check_syntax_error(true)
         .build(program);
@@ -123,9 +207,11 @@ fn instrument_program<'a>(
     }
     let scopes = semantic.semantic.into_scoping();
     let top = Function::new(&source_id, "<top>".into());
+    let starts = line_starts(source_text);
+    let line_count = starts.len();
     let mut instrumenter = Instrumenter {
         source_id,
-        line_starts: line_starts(source_text),
+        line_starts: starts,
         function_indexes: HashMap::from([(top.path.clone(), 0)]),
         functions: vec![top],
         scopes: vec![0],
@@ -134,7 +220,7 @@ fn instrument_program<'a>(
     };
     traverse_mut(&mut instrumenter, allocator, program, scopes, ());
 
-    Ok(instrumenter.blocks)
+    Ok((instrumenter.blocks, line_count))
 }
 
 /// Byte offset of each line start. Lines end at LF, CR, CRLF, U+2028 or
@@ -331,17 +417,6 @@ impl Instrumenter {
         ctx: &mut TraverseCtx<'b, ()>,
         span: Span,
     ) -> allocator::Vec<'b, Expression<'b>> {
-        let antithesis_member = |name: &'static str| -> Expression {
-            ctx.ast
-                .member_expression_static(
-                    SPAN,
-                    ctx.ast.expression_identifier(SPAN, NAMESPACE),
-                    ctx.ast.identifier_name(SPAN, name),
-                    false,
-                )
-                .into()
-        };
-
         let id = self.new_block(span);
 
         let branch_id = ctx.ast.expression_numeric_literal(
@@ -351,134 +426,24 @@ impl Instrumenter {
             ast::NumberBase::Decimal,
         );
 
-        let edge_index = ctx.ast.expression_binary(
-            SPAN,
-            ctx.ast.expression_binary(
-                SPAN,
-                ctx.ast.expression_binary(
-                    SPAN,
-                    branch_id.clone_in_with_semantic_ids(ctx.ast.allocator),
-                    ast::BinaryOperator::BitwiseXOR,
-                    antithesis_member(LOCATION_PREVIOUS),
-                ),
-                ast::BinaryOperator::ShiftRightZeroFill,
-                ctx.ast.expression_numeric_literal(
-                    SPAN,
-                    0.0,
-                    None,
-                    ast::NumberBase::Decimal,
-                ),
-            ),
-            ast::BinaryOperator::Remainder,
-            ctx.ast.expression_numeric_literal(
-                SPAN,
-                EDGE_MAP_SIZE as f64,
-                None,
-                ast::NumberBase::Decimal,
-            ),
-        );
-
-        let edge_addition = ctx.ast.expression_assignment(
-            SPAN,
-            AssignmentOperator::Addition,
-            AssignmentTarget::ComputedMemberExpression(
-                ctx.ast.alloc_computed_member_expression(
-                    SPAN,
-                    antithesis_member(EDGES_CURRENT),
-                    edge_index,
-                    false,
-                ),
-            ),
-            ctx.ast.expression_numeric_literal(
-                SPAN,
-                1.0,
-                None,
-                ast::NumberBase::Decimal,
-            ),
-        );
-
-        let location_previous_update = ctx.ast.expression_assignment(
-            SPAN,
-            AssignmentOperator::Assign,
-            AssignmentTarget::StaticMemberExpression(
-                ctx.ast.alloc_static_member_expression(
-                    SPAN,
-                    ctx.ast.expression_identifier(SPAN, NAMESPACE),
-                    ctx.ast.identifier_name(SPAN, LOCATION_PREVIOUS),
-                    false,
-                ),
-            ),
-            ctx.ast.expression_binary(
-                SPAN,
-                branch_id.clone_in_with_semantic_ids(ctx.ast.allocator),
-                ast::BinaryOperator::ShiftRight,
-                ctx.ast.expression_numeric_literal(
-                    SPAN,
-                    1.0,
-                    None,
-                    ast::NumberBase::Decimal,
-                ),
-            ),
-        );
-
-        let hits_cache_slot = || {
-            ctx.ast.alloc_computed_member_expression(
-                SPAN,
-                antithesis_member(HITS_CACHE),
-                ctx.ast.expression_numeric_literal(
-                    SPAN,
-                    (id as usize % HITS_CACHE_SIZE) as f64,
-                    None,
-                    ast::NumberBase::Decimal,
-                ),
-                false,
-            )
-        };
-        let hit_add = ctx.ast.expression_call(
+        let hit_call = ctx.ast.expression_call(
             SPAN,
             ctx.ast
                 .member_expression_static(
                     SPAN,
-                    antithesis_member(HITS),
-                    ctx.ast.identifier_name(SPAN, "add"),
+                    ctx.ast.expression_identifier(SPAN, NAMESPACE),
+                    ctx.ast.identifier_name(SPAN, HIT_HOOK),
                     false,
                 )
                 .into(),
             None::<
                 oxc::allocator::Box<'_, ast::TSTypeParameterInstantiation<'_>>,
             >,
-            ctx.ast.vec1(ast::Argument::from(
-                branch_id.clone_in_with_semantic_ids(ctx.ast.allocator),
-            )),
+            ctx.ast.vec1(ast::Argument::from(branch_id)),
             false,
         );
-        let hit = ctx.ast.expression_logical(
-            SPAN,
-            ctx.ast.expression_binary(
-                SPAN,
-                Expression::ComputedMemberExpression(hits_cache_slot()),
-                ast::BinaryOperator::StrictEquality,
-                branch_id.clone_in_with_semantic_ids(ctx.ast.allocator),
-            ),
-            ast::LogicalOperator::Or,
-            ctx.ast.expression_sequence(
-                SPAN,
-                ctx.ast.vec_from_array([
-                    ctx.ast.expression_assignment(
-                        SPAN,
-                        AssignmentOperator::Assign,
-                        AssignmentTarget::ComputedMemberExpression(
-                            hits_cache_slot(),
-                        ),
-                        branch_id.clone_in_with_semantic_ids(ctx.ast.allocator),
-                    ),
-                    hit_add,
-                ]),
-            ),
-        );
 
-        ctx.ast
-            .vec_from_array([edge_addition, location_previous_update, hit])
+        ctx.ast.vec1(hit_call)
     }
 
     /// Adds the following three statements to the start of block, or wraps a single statement
@@ -685,11 +650,11 @@ mod tests {
     }
 
     fn hook_ids(code: &str) -> Vec<u32> {
-        let hook = formatcp!("{NAMESPACE}.{EDGES_CURRENT}[((");
+        let hook = formatcp!("{NAMESPACE}.{HIT_HOOK}(");
         code.split(hook)
             .skip(1)
             .map(|rest| {
-                let digits = rest.split(' ').next().unwrap();
+                let digits = rest.split(')').next().unwrap();
                 digits.parse().expect(digits)
             })
             .collect()
