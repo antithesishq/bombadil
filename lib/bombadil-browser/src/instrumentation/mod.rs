@@ -133,9 +133,16 @@ struct CacheState {
     total_bytes: usize,
 }
 
+/// Maximum entries in the HTTP-header fast-path cache.
+const HTTP_CACHE_MAX_ENTRIES: usize = 1024;
+
 #[derive(Debug, Default)]
 struct InstrumentationCache {
     state: Mutex<CacheState>,
+    /// Fast lookup for HTTP-cacheable scripts (strong `ETag` or public
+    /// long-lived `Cache-Control`) so we can fulfill directly without calling
+    /// `Fetch.getResponseBody`.
+    http_entries: Mutex<HashMap<String, (Arc<str>, String)>>,
     ready: Condvar,
 }
 
@@ -168,6 +175,34 @@ impl BlockRegistry {
 
     fn lock(&self) -> std::sync::MutexGuard<'_, BlockTable> {
         self.table.lock().expect("block registry poisoned")
+    }
+
+    pub fn get_http_cached(&self, key: &str) -> Option<(Arc<str>, String)> {
+        self.cache
+            .http_entries
+            .lock()
+            .expect("http cache lock poisoned")
+            .get(key)
+            .cloned()
+    }
+
+    pub fn put_http_cached(
+        &self,
+        key: String,
+        encoded_body: Arc<str>,
+        etag: String,
+    ) {
+        let mut entries = self
+            .cache
+            .http_entries
+            .lock()
+            .expect("http cache lock poisoned");
+        if entries.len() >= HTTP_CACHE_MAX_ENTRIES
+            && !entries.contains_key(&key)
+        {
+            entries.clear();
+        }
+        entries.insert(key, (encoded_body, etag));
     }
 
     /// Returns the cached base64-encoded instrumented response body for `key`,
