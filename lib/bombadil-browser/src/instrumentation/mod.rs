@@ -7,8 +7,10 @@ use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write as _;
 use std::io::{self, Write};
 use std::iter;
-use std::sync::{Arc, mpsc};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, mpsc};
 
+use base64::Engine;
+use base64::prelude::BASE64_STANDARD;
 use bombadil::model::FeatureHasher;
 use source_id::{SourceId, SourceIds};
 use stdx::hash::{FNV_OFFSET, fnv1a64_from};
@@ -122,11 +124,90 @@ impl BlockIdPrefix {
     }
 }
 
-/// Every block instrumented so far, in registration order, shared between
-/// clones. Outlives a run, since browsers serve cached scripts without
-/// instrumenting them again.
+/// Every block instrumented so far, in registration order, and the
+/// instrumented scripts, shared between clones. Outlives a run, since
+/// browsers serve cached scripts without instrumenting them again, and the
+/// next run loads the same scripts.
 #[derive(Clone, Debug, Default)]
-pub struct BlockRegistry(std::sync::Arc<std::sync::Mutex<BlockTable>>);
+pub struct BlockRegistry {
+    table: Arc<Mutex<BlockTable>>,
+    scripts: Arc<Scripts>,
+}
+
+/// A script or HTML document as served: its URL and a hash of its body.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct ScriptKey {
+    pub source_id: SourceId,
+    pub body_hash: u64,
+}
+
+/// A large bundle is tens of megabytes once instrumented and encoded.
+const SCRIPTS_BYTES_MAX: usize = 256 << 20;
+
+/// Instrumented scripts, base64-encoded, the way both CDP and BiDi take a
+/// response body. Emptied before a script that would take it over
+/// [`SCRIPTS_BYTES_MAX`].
+#[derive(Debug, Default)]
+struct Scripts {
+    state: Mutex<ScriptsState>,
+    /// Notified when a script stops being [`Script::Instrumenting`].
+    instrumented: Condvar,
+}
+
+#[derive(Debug, Default)]
+struct ScriptsState {
+    scripts: HashMap<ScriptKey, Script>,
+    bytes: usize,
+}
+
+#[derive(Debug)]
+enum Script {
+    /// A thread is instrumenting it.
+    Instrumenting,
+    Instrumented(Arc<str>),
+}
+
+impl Scripts {
+    fn lock(&self) -> MutexGuard<'_, ScriptsState> {
+        self.state.lock().expect("scripts poisoned")
+    }
+}
+
+/// A script that a thread is instrumenting. Dropped without
+/// [`Pending::finish`], when instrumenting fails or panics, it lets the
+/// waiting threads instrument it themselves.
+struct Pending<'a> {
+    scripts: &'a Scripts,
+    key: Option<ScriptKey>,
+}
+
+impl Pending<'_> {
+    fn finish(mut self, encoded: Arc<str>) {
+        let key = self.key.take().expect("pending script finished twice");
+        let mut state = self.scripts.lock();
+        state.scripts.remove(&key);
+        if encoded.len() <= SCRIPTS_BYTES_MAX {
+            if state.bytes + encoded.len() > SCRIPTS_BYTES_MAX {
+                state.scripts.retain(|_, script| {
+                    matches!(script, Script::Instrumenting)
+                });
+                state.bytes = 0;
+            }
+            state.bytes += encoded.len();
+            state.scripts.insert(key, Script::Instrumented(encoded));
+        }
+        self.scripts.instrumented.notify_all();
+    }
+}
+
+impl Drop for Pending<'_> {
+    fn drop(&mut self) {
+        if let Some(key) = self.key.take() {
+            self.scripts.lock().scripts.remove(&key);
+            self.scripts.instrumented.notify_all();
+        }
+    }
+}
 
 #[derive(Debug, Default)]
 struct BlockTable {
@@ -252,10 +333,13 @@ impl Components {
 
 impl BlockRegistry {
     pub fn with_coverage_components(scripts: CoverageComponents) -> Self {
-        BlockRegistry(Arc::new(std::sync::Mutex::new(BlockTable {
-            components: Some(Components::new(scripts)),
-            ..BlockTable::default()
-        })))
+        BlockRegistry {
+            table: Arc::new(Mutex::new(BlockTable {
+                components: Some(Components::new(scripts)),
+                ..BlockTable::default()
+            })),
+            scripts: Arc::default(),
+        }
     }
 
     /// A registry that sends each new block on the returned channel, in
@@ -277,8 +361,56 @@ impl BlockRegistry {
         self.lock().new_blocks = None;
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, BlockTable> {
-        self.0.lock().expect("block registry poisoned")
+    fn lock(&self) -> MutexGuard<'_, BlockTable> {
+        self.table.lock().expect("block registry poisoned")
+    }
+
+    /// The script, instrumented and base64-encoded, if it was before.
+    pub fn instrumented(&self, key: &ScriptKey) -> Option<Arc<str>> {
+        match self.scripts.lock().scripts.get(key) {
+            Some(Script::Instrumented(encoded)) => Some(encoded.clone()),
+            _ => None,
+        }
+    }
+
+    /// The script, instrumented by `instrument` unless it was before, and
+    /// base64-encoded. Registers the blocks of a script instrumented now.
+    /// Parallel runs load the same scripts at the same time, so a thread that
+    /// finds the script being instrumented waits for it.
+    pub fn instrument<E>(
+        &self,
+        key: ScriptKey,
+        instrument: impl FnOnce() -> Result<Instrumented, E>,
+    ) -> Result<Arc<str>, E> {
+        let mut state = self.scripts.lock();
+        loop {
+            match state.scripts.get(&key) {
+                Some(Script::Instrumented(encoded)) => {
+                    return Ok(encoded.clone());
+                }
+                Some(Script::Instrumenting) => {
+                    state = self
+                        .scripts
+                        .instrumented
+                        .wait(state)
+                        .expect("scripts poisoned");
+                }
+                None => break,
+            }
+        }
+        state.scripts.insert(key.clone(), Script::Instrumenting);
+        drop(state);
+
+        let pending = Pending {
+            scripts: &self.scripts,
+            key: Some(key),
+        };
+        let instrumented = instrument()?;
+        self.register(instrumented.blocks);
+        let encoded: Arc<str> =
+            BASE64_STANDARD.encode(instrumented.text).into();
+        pending.finish(encoded.clone());
+        Ok(encoded)
     }
 
     /// Registers the blocks we haven't seen before.
@@ -907,5 +1039,108 @@ mod tests {
             tc.draw(vecs(blocks_of_few_functions()).print_as_debug()),
         );
         assert!(registry.function_hashes(&tc.draw(ids_ran())).is_empty());
+    }
+
+    #[derive(Debug)]
+    struct ScriptRequest {
+        script: u8,
+        fails: bool,
+    }
+
+    #[hegel::composite]
+    fn script_requests(tc: &TestCase) -> ScriptRequest {
+        ScriptRequest {
+            script: tc.draw_silent(integers::<u8>().max_value(3)),
+            fails: tc.draw_silent(booleans()),
+        }
+    }
+
+    fn script_key(script: u8) -> ScriptKey {
+        ScriptKey {
+            source_id: SourceId(format!("/{script}.js").into()),
+            body_hash: u64::from(script),
+        }
+    }
+
+    fn script_text(script: u8) -> String {
+        format!("instrumented script {script}")
+    }
+
+    #[hegel::test]
+    fn registry_instruments_a_script_until_it_succeeds_once(tc: TestCase) {
+        let requests =
+            tc.draw(vecs(script_requests()).max_size(24).print_as_debug());
+        let registry = BlockRegistry::default();
+        let mut instrumented = BTreeSet::new();
+        for ScriptRequest { script, fails } in requests {
+            let mut calls = 0;
+            let result = registry.instrument(script_key(script), || {
+                calls += 1;
+                if fails {
+                    return Err(());
+                }
+                Ok(Instrumented {
+                    text: script_text(script),
+                    blocks: Vec::new(),
+                })
+            });
+            let encoded = BASE64_STANDARD.encode(script_text(script));
+            if instrumented.contains(&script) {
+                assert_eq!(calls, 0);
+                assert_eq!(result.as_deref(), Ok(encoded.as_str()));
+            } else if fails {
+                assert_eq!(calls, 1);
+                assert_eq!(result, Err(()));
+            } else {
+                assert_eq!(calls, 1);
+                assert_eq!(result.as_deref(), Ok(encoded.as_str()));
+                instrumented.insert(script);
+            }
+            assert_eq!(
+                registry.instrumented(&script_key(script)).is_some(),
+                instrumented.contains(&script)
+            );
+        }
+    }
+
+    #[test]
+    fn registry_instruments_a_script_once_for_threads_asking_at_once() {
+        let registry = BlockRegistry::default();
+        let calls = std::sync::atomic::AtomicUsize::new(0);
+        let threads = 4;
+        let barrier = std::sync::Barrier::new(threads);
+        let results: Vec<_> = std::thread::scope(|scope| {
+            let handles: Vec<_> = (0..threads)
+                .map(|_| {
+                    scope.spawn(|| {
+                        barrier.wait();
+                        registry.instrument(script_key(0), || {
+                            calls.fetch_add(
+                                1,
+                                std::sync::atomic::Ordering::SeqCst,
+                            );
+                            // Long enough for the others to find it being
+                            // instrumented.
+                            std::thread::sleep(
+                                std::time::Duration::from_millis(50),
+                            );
+                            Ok::<_, ()>(Instrumented {
+                                text: script_text(0),
+                                blocks: Vec::new(),
+                            })
+                        })
+                    })
+                })
+                .collect();
+            handles
+                .into_iter()
+                .map(|handle| handle.join().unwrap())
+                .collect()
+        });
+        assert_eq!(calls.into_inner(), 1);
+        let encoded = BASE64_STANDARD.encode(script_text(0));
+        for result in results {
+            assert_eq!(result.as_deref(), Ok(encoded.as_str()));
+        }
     }
 }
