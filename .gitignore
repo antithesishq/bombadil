@@ -7,7 +7,6 @@ lib/cdp/target
 /.vscode
 .claude
 AGENTS.md
-CLAUDE.md
 /chrome 
 .hegel
 .cache
