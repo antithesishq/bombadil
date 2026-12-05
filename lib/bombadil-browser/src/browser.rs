@@ -1,6 +1,5 @@
 use anyhow::{Context, ensure};
 use anyhow::{Result, anyhow, bail};
-use base64::Engine;
 use bombadil_schema::Time;
 use cdp::MethodType;
 use cdp::types::try_match;
@@ -1477,8 +1476,8 @@ fn start_quiescence_timer(
         context.frame_control.clone(),
         move |result| {
             match result {
-                Ok(quiescence::QuiescedState { elapsed, frame }) => {
-                    if !frame_control && frame.is_none() {
+                Ok(quiescence::QuiescedState { elapsed, has_frame }) => {
+                    if !frame_control && !has_frame {
                         log::debug!(
                             "failed to select new frame for '{reason}' and generation {generation}"
                         );
@@ -1546,13 +1545,10 @@ fn capture_browser_state(
         .clone();
     match frame {
         Some(frame) => {
-            let data = base64::prelude::BASE64_STANDARD
-                .decode(&frame.data)
-                .map_err(|e| anyhow!("screencast base64 decode failed: {e}"))?;
             state.shared.screenshot =
                 Some(PendingScreenshot::Ready(Screenshot {
                     format: screenshots::SCREENSHOT_FORMAT,
-                    data: data.into(),
+                    data: frame.data.clone(),
                 }));
         }
         None if context.frame_control.is_some() => {}
