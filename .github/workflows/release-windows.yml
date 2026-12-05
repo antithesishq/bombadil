@@ -1,4 +1,4 @@
-name: Release Windows
+name: Release Cross-Platform
 
 on:
   push:
@@ -15,7 +15,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: release-windows-${{ inputs.tag || github.ref_name }}
+  group: release-cross-platform-${{ inputs.tag || github.ref_name }}
   cancel-in-progress: false
 
 jobs:
@@ -316,6 +316,69 @@ jobs:
             -Bombadil ./bombadil-windows-arm64.exe `
             -Suites browser
 
+  build-nix:
+    name: Build (${{ matrix.artifact }})
+    needs: prepare
+    runs-on: ${{ matrix.runs_on }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - artifact: bombadil-x86_64-linux
+            runs_on: ubuntu-latest
+            system: x86_64-linux
+          - artifact: bombadil-aarch64-linux
+            runs_on: ubuntu-24.04-arm
+            system: aarch64-linux
+          - artifact: bombadil-aarch64-darwin
+            runs_on: macos-15
+            system: aarch64-darwin
+          - artifact: bombadil-x86_64-darwin
+            runs_on: macos-15-intel
+            system: x86_64-darwin
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ needs.prepare.outputs.tag }}
+
+      - uses: ./.github/actions/setup-nix
+        with:
+          scope: release-${{ matrix.system }}
+
+      - name: Build package
+        run: nix build -L .#default
+
+      - name: Smoke test binary
+        run: |
+          chmod +x result/bin/bombadil
+          result/bin/bombadil --version
+          result/bin/bombadil terminal test \
+            --specification examples/cat.ts \
+            --output-path terminal-test-output \
+            head -n 100
+          test -s terminal-test-output
+          result/bin/bombadil trace terminal-test-output > trace.out
+          test "$(grep -c '^#' trace.out)" -gt 0
+
+      - name: Package binary
+        run: |
+          asset="${{ matrix.artifact }}"
+          cp result/bin/bombadil "$asset"
+          chmod +x "$asset"
+          shasum -a 256 "$asset" | awk '{print $1}' > "$asset.sha256"
+          echo "  $asset" >> "$asset.sha256"
+          cat "$asset.sha256"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: |
+            ${{ matrix.artifact }}
+            ${{ matrix.artifact }}.sha256
+          if-no-files-found: error
+          retention-days: 7
+
   release:
     name: Publish release
     if: startsWith(github.ref, 'refs/tags/windows-v') || inputs.tag != ''
@@ -324,6 +387,7 @@ jobs:
       - build
       - smoke-x64
       - smoke-arm64
+      - build-nix
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -339,7 +403,7 @@ jobs:
 
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          pattern: bombadil-windows-*
+          pattern: bombadil-*
           path: artifacts
           merge-multiple: true
 
@@ -350,24 +414,39 @@ jobs:
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:
           tag_name: ${{ needs.prepare.outputs.tag }}
-          name: Bombadil ${{ needs.prepare.outputs.tag }} for Windows
+          name: Bombadil ${{ needs.prepare.outputs.tag }} cross-platform
           prerelease: true
           make_latest: "false"
           body: |
-            Windows builds of Bombadil 0.8.0, produced entirely on GitHub Actions.
+            Cross-platform builds of Bombadil 0.8.0, produced entirely on
+            GitHub Actions.
 
             Assets:
 
+            - `bombadil-x86_64-linux` for x86_64 Linux (static)
+            - `bombadil-aarch64-linux` for ARM64 Linux (static)
+            - `bombadil-aarch64-darwin` for Apple Silicon macOS
+            - `bombadil-x86_64-darwin` for Intel macOS
             - `bombadil-windows-x64.exe` for x86_64 Windows
             - `bombadil-windows-arm64.exe` for ARM64 Windows
             - Matching `.sha256` files
 
-            Both binaries are cross-compiled on `windows-latest` with
-            `x86_64-pc-windows-msvc` and `aarch64-pc-windows-msvc`. The ARM64
-            binary is also exercised on the native `windows-11-arm` runner,
-            including terminal and browser exit-code tests.
+            Linux and macOS binaries are built natively with Nix on
+            `ubuntu-latest`, `ubuntu-24.04-arm`, `macos-15`, and
+            `macos-15-intel`. Windows binaries are cross-compiled on
+            `windows-latest` with `x86_64-pc-windows-msvc` and
+            `aarch64-pc-windows-msvc`. Every binary is smoke-tested on its
+            native runner; Windows ARM64 additionally covers terminal and
+            browser exit-code tests.
 
-            This is a fork preview for the Windows support work in PR #519,
+            To install on Linux or macOS:
+
+            ```bash
+            chmod +x bombadil-<target>
+            mv bombadil-<target> ~/.local/bin/bombadil
+            ```
+
+            This is a fork preview for the cross-platform work in PR #519,
             not an official upstream Bombadil release.
 
             Commit: `${{ steps.commit.outputs.sha }}`
@@ -376,3 +455,11 @@ jobs:
             artifacts/bombadil-windows-x64.exe.sha256
             artifacts/bombadil-windows-arm64.exe
             artifacts/bombadil-windows-arm64.exe.sha256
+            artifacts/bombadil-x86_64-linux
+            artifacts/bombadil-x86_64-linux.sha256
+            artifacts/bombadil-aarch64-linux
+            artifacts/bombadil-aarch64-linux.sha256
+            artifacts/bombadil-aarch64-darwin
+            artifacts/bombadil-aarch64-darwin.sha256
+            artifacts/bombadil-x86_64-darwin
+            artifacts/bombadil-x86_64-darwin.sha256
