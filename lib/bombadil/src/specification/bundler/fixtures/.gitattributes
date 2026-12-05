@@ -1,0 +1,3 @@
+# Bundles embed the exact bytes of fixture files, so these must not be
+# converted on checkout.
+* -text

@@ -116,23 +116,16 @@ struct ScreenshotLocation {
 /// [`appended_to`](Self::appended_to) tells appending apart.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct FileStamp {
-    /// The file's device and inode (Unix only).
-    identity: Option<(u64, u64)>,
+    /// The file's device and inode, or volume and file ID on Windows.
+    identity: Option<(u64, [u8; 16])>,
     length: u64,
     modified: Option<SystemTime>,
 }
 
 impl FileStamp {
-    fn of(metadata: &std::fs::Metadata) -> Self {
-        #[cfg(unix)]
-        let identity = {
-            use std::os::unix::fs::MetadataExt;
-            Some((metadata.dev(), metadata.ino()))
-        };
-        #[cfg(not(unix))]
-        let identity = None;
+    fn of(path: &std::path::Path, metadata: &std::fs::Metadata) -> Self {
         FileStamp {
-            identity,
+            identity: stdx::fs::file_identity(path),
             length: metadata.len(),
             modified: metadata.modified().ok(),
         }
@@ -370,7 +363,7 @@ async fn scan(
         let metadata = tokio::fs::metadata(file)
             .await
             .with_context(|| format!("failed to read {}", file.display()))?;
-        FileStamp::of(&metadata)
+        FileStamp::of(file, &metadata)
     };
     if let Some(scan) = latest.as_ref()
         && if for_trace {
@@ -440,7 +433,7 @@ fn scan_trace(
         }
     };
     // The stamp of the file read, even if the path is replaced meanwhile.
-    let stamp = FileStamp::of(&metadata);
+    let stamp = FileStamp::of(file, &metadata);
     let result = scan_states(file, &opened, generation, body_bytes_max)
         .map_err(|error| truncated(format!("{error:#}")));
     if let Ok(scanned) = &result {
@@ -1382,11 +1375,11 @@ mod tests {
         let path = directory.path().join(TRACE_FILE_NAME);
         let state = (metadata("u", "jpeg"), Some(&b"a"[..]));
         std::fs::write(&path, trace(std::slice::from_ref(&state))).unwrap();
-        let a_stamp = FileStamp::of(&std::fs::metadata(&path).unwrap());
+        let a_stamp = FileStamp::of(&path, &std::fs::metadata(&path).unwrap());
         let replacement = directory.path().join("replacement");
         std::fs::write(&replacement, trace(&[state.clone(), state])).unwrap();
         std::fs::rename(&replacement, &path).unwrap();
-        let b_stamp = FileStamp::of(&std::fs::metadata(&path).unwrap());
+        let b_stamp = FileStamp::of(&path, &std::fs::metadata(&path).unwrap());
         let scan = scan_trace(&path, a_stamp, 1, PAGE_BODY_BYTES_MAX);
         assert!(scan.result.is_ok());
         assert_eq!(scan.stamp, b_stamp);

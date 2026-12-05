@@ -97,6 +97,44 @@ jobs:
           name: bombadil-aarch64-darwin
           path: result/bin/bombadil
 
+  build-x86_64-windows:
+    name: Build (x86_64-windows)
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.17.0
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: trunk@0.22.2,wasm-bindgen-cli@0.2.121
+      - name: Install wasm-opt
+        run: |
+          npm install --global wasm-opt@2.0.1
+          $root = npm root -g
+          $dir = @(
+            "$root/wasm-opt/node_modules/@wasm-opt/win32-x64/bin"
+            "$root/@wasm-opt/win32-x64/bin"
+          ) | Where-Object { Test-Path (Join-Path $_ "wasm-opt.exe") } |
+            Select-Object -First 1
+          if (-not $dir) {
+            throw "wasm-opt.exe not found under $root"
+          }
+          $dir | Out-File -FilePath $env:GITHUB_PATH -Append
+      - name: Fetch dependencies
+        run: cargo fetch --locked
+      - name: Build binary
+        run: cargo build --release -p bombadil-cli
+      - name: Upload binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: bombadil-x86_64-windows
+          path: target/release/bombadil.exe
+
   build-docker:
     name: Build Docker image
     runs-on: ubuntu-latest
@@ -206,6 +244,76 @@ jobs:
           scope: check-tests-browser-headless-shell-x86_64-linux
           cachix-auth-token: ${{ secrets.CACHIX_AUTH_TOKEN }}
       - run: nix build -L .#checks.x86_64-linux.tests-browser-headless-shell
+
+  check-windows:
+    name: Check (windows)
+    runs-on: windows-latest
+    timeout-minutes: 90
+    env:
+      CLICOLOR_FORCE: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+          components: rustfmt, clippy
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.17.0
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: trunk@0.22.2,wasm-bindgen-cli@0.2.121
+      - name: Install wasm-opt
+        run: |
+          npm install --global wasm-opt@2.0.1
+          $root = npm root -g
+          $dir = @(
+            "$root/wasm-opt/node_modules/@wasm-opt/win32-x64/bin"
+            "$root/@wasm-opt/win32-x64/bin"
+          ) | Where-Object { Test-Path (Join-Path $_ "wasm-opt.exe") } |
+            Select-Object -First 1
+          if (-not $dir) {
+            throw "wasm-opt.exe not found under $root"
+          }
+          $dir | Out-File -FilePath $env:GITHUB_PATH -Append
+      - name: Fetch dependencies
+        run: cargo fetch --locked
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+      - name: Clippy
+        run: cargo clippy --workspace --exclude bombadil-inspect --all-targets -- -D warnings
+      - name: Unit tests
+        run: cargo test --workspace --exclude bombadil-browser-integration-tests -- --test-threads=1
+      - uses: browser-actions/setup-chrome@c785b87e244131f27c9f19c1a33e2ead956ab7ce # v1.7.3
+        id: setup-chrome
+        with:
+          chrome-version: stable
+      - name: Point tests at Chrome
+        run: echo "CHROME=${{ steps.setup-chrome.outputs.chrome-path }}" >> $env:GITHUB_ENV
+      - name: Browser integration tests
+        run: cargo test -p bombadil-browser-integration-tests --test integration_tests -- --test-threads=1
+      - name: Install chrome-headless-shell
+        run: |
+          $versions = Invoke-RestMethod `
+            https://googlechromelabs.github.io/chrome-for-testing/last-known-good-versions.json
+          $version = $versions.channels.Stable.version
+          $url = "https://storage.googleapis.com/chrome-for-testing-public/$version/win64/chrome-headless-shell-win64.zip"
+          $zip = Join-Path $env:RUNNER_TEMP "chrome-headless-shell.zip"
+          Invoke-WebRequest -Uri $url -OutFile $zip
+          Expand-Archive -Path $zip -DestinationPath $env:RUNNER_TEMP
+          $shell = Join-Path $env:RUNNER_TEMP `
+            "chrome-headless-shell-win64\chrome-headless-shell.exe"
+          if (-not (Test-Path -LiteralPath $shell)) {
+            throw "chrome-headless-shell was not extracted from $url"
+          }
+          # The tests look for `chrome-headless-shell.exe` on PATH.
+          Split-Path -Parent $shell | Out-File -FilePath $env:GITHUB_PATH -Append
+      - name: Browser integration tests (chrome-headless-shell)
+        env:
+          # The full-browser tests must still find regular Chrome on PATH.
+          CHROME: ""
+          BOMBADIL_TEST_CHROME_VARIANT: headless-shell
+        run: cargo test -p bombadil-browser-integration-tests --test integration_tests -- --test-threads=1
 
   build-npm-package:
     runs-on: ubuntu-latest
@@ -513,9 +621,115 @@ jobs:
           name: docker-smoke-output
           path: docker-smoke-output/
 
+  smoke-test-windows:
+    name: Smoke test (windows)
+    needs: build-x86_64-windows
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: bombadil-x86_64-windows
+      - uses: browser-actions/setup-chrome@c785b87e244131f27c9f19c1a33e2ead956ab7ce # v1.7.3
+        id: setup-chrome
+        with:
+          chrome-version: stable
+      - name: Test binary runs
+        run: ./bombadil.exe --version
+      - name: Browser test and trace
+        env:
+          CHROME: ${{ steps.setup-chrome.outputs.chrome-path }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $false
+          ./bombadil.exe browser test `
+            lib/bombadil-browser-integration-tests/tests/console-error/index.html `
+            --headless --no-sandbox --output-path smoke-browser.bin `
+            --exit-on-violation --time-limit 20s
+          $code = $LASTEXITCODE
+          if ($LASTEXITCODE -ne 2) {
+            throw "expected exit code 2, got $code"
+          }
+          ./bombadil.exe trace smoke-browser.bin --state 0 --json |
+            Out-Null
+          $trace = $LASTEXITCODE
+          if ($trace -ne 0) {
+            throw "trace exited with $trace"
+          }
+      - name: Terminal test and trace
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $false
+          ./bombadil.exe terminal test `
+            --specification examples/cat.ts `
+            --output-path smoke-terminal.bin `
+            cmd /c "echo hello world"
+          $test = $LASTEXITCODE
+          if ($test -ne 0) {
+            throw "terminal test exited with $test"
+          }
+          ./bombadil.exe trace smoke-terminal.bin --screen |
+            Out-Null
+          $trace = $LASTEXITCODE
+          if ($trace -ne 0) {
+            throw "trace exited with $trace"
+          }
+      - name: Exit codes
+        env:
+          CHROME: ${{ steps.setup-chrome.outputs.chrome-path }}
+        run: pwsh -NoProfile -File lib/windows/tests-exit-codes.ps1 -Bombadil ./bombadil.exe
+      - name: Fuzz, shrink, and trace
+        env:
+          CHROME: ${{ steps.setup-chrome.outputs.chrome-path }}
+        run: pwsh -NoProfile -File lib/windows/tests-fuzz.ps1 -Bombadil ./bombadil.exe
+      - name: Reproduce command
+        env:
+          CHROME: ${{ steps.setup-chrome.outputs.chrome-path }}
+        run: pwsh -NoProfile -File lib/windows/tests-reproduce.ps1 -Bombadil ./bombadil.exe
+      - name: Upload smoke test output
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-test-windows-output
+          path: |
+            smoke-browser.bin
+            smoke-terminal.bin
+
+  inspect-test-windows:
+    name: Inspect UI test (windows, ${{ matrix.mode }})
+    needs: build-x86_64-windows
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [managed, external-create-target, external-attach]
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: bombadil-x86_64-windows
+      - uses: browser-actions/setup-chrome@c785b87e244131f27c9f19c1a33e2ead956ab7ce # v1.7.3
+        id: setup-chrome
+        with:
+          chrome-version: stable
+      - name: Test inspect UI
+        env:
+          CHROME: ${{ steps.setup-chrome.outputs.chrome-path }}
+          MODE: ${{ matrix.mode }}
+          TIME_LIMIT: ${{ (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/')) && '1m' || '20s' }}
+        run: |
+          pwsh -NoProfile -File lib/windows/tests-inspect-ui.ps1 `
+            -Bombadil ./bombadil.exe -Mode $env:MODE -TimeLimit $env:TIME_LIMIT
+
   test-npm-package:
     name: Test npm package (${{ matrix.os }})
-    needs: [build-x86_64-linux, build-aarch64-darwin, build-npm-package]
+    needs:
+      [
+        build-x86_64-linux,
+        build-aarch64-darwin,
+        build-x86_64-windows,
+        build-npm-package,
+      ]
     strategy:
       matrix:
         include:
@@ -525,6 +739,9 @@ jobs:
           - os: macos-15
             artifact: bombadil-aarch64-darwin
             binary: bombadil-darwin-arm64
+          - os: windows-latest
+            artifact: bombadil-x86_64-windows
+            binary: bombadil-windows-x64.exe
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/download-artifact@v4
@@ -537,11 +754,16 @@ jobs:
         with:
           node-version: "24"
       - name: Test npm package end to end
+        shell: bash
         run: |
           mkdir -p pkg
           tar -xzf bombadil-npm-package.tar.gz -C pkg
           mkdir -p pkg/binaries
-          cp bombadil pkg/binaries/${{ matrix.binary }}
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            cp bombadil.exe pkg/binaries/${{ matrix.binary }}
+          else
+            cp bombadil pkg/binaries/${{ matrix.binary }}
+          fi
           chmod +x pkg/binaries/${{ matrix.binary }}
           mkdir test-install
           cd test-install
@@ -561,11 +783,15 @@ jobs:
         build-x86_64-linux,
         build-aarch64-linux,
         build-aarch64-darwin,
+        build-x86_64-windows,
+        check-windows,
         build-npm-package,
         build-docker,
         build-manual,
         smoke-test,
         smoke-test-docker,
+        smoke-test-windows,
+        inspect-test-windows,
         test-npm-package,
       ]
     runs-on: ubuntu-latest
@@ -581,6 +807,7 @@ jobs:
             chmod +x artifacts/bombadil-$target/bombadil
             mv artifacts/bombadil-$target/bombadil artifacts/bombadil-$target/bombadil-$target
           done
+          mv artifacts/bombadil-x86_64-windows/bombadil.exe artifacts/bombadil-x86_64-windows/bombadil-x86_64-windows.exe
       - name: Create GitHub Release
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:
@@ -590,6 +817,7 @@ jobs:
             artifacts/bombadil-x86_64-linux/bombadil-x86_64-linux
             artifacts/bombadil-aarch64-linux/bombadil-aarch64-linux
             artifacts/bombadil-aarch64-darwin/bombadil-aarch64-darwin
+            artifacts/bombadil-x86_64-windows/bombadil-x86_64-windows.exe
             artifacts/bombadil-npm-package/bombadil-npm-package.tar.gz
             artifacts/bombadil-docker-image/bombadil-docker-image.tar.gz
             artifacts/bombadil-aarch64-darwin/bombadil-aarch64-darwin
@@ -603,6 +831,7 @@ jobs:
         build-x86_64-linux,
         build-aarch64-linux,
         build-aarch64-darwin,
+        build-x86_64-windows,
         build-npm-package,
         release,
       ]
@@ -626,6 +855,7 @@ jobs:
           cp artifacts/bombadil-x86_64-linux/bombadil  pkg/binaries/bombadil-linux-x64
           cp artifacts/bombadil-aarch64-linux/bombadil pkg/binaries/bombadil-linux-arm64
           cp artifacts/bombadil-aarch64-darwin/bombadil pkg/binaries/bombadil-darwin-arm64
+          cp artifacts/bombadil-x86_64-windows/bombadil.exe pkg/binaries/bombadil-windows-x64.exe
           chmod +x pkg/binaries/*
       - name: Publish to npm
         run: |
@@ -702,18 +932,22 @@ jobs:
       - build-x86_64-linux
       - build-aarch64-linux
       - build-aarch64-darwin
+      - build-x86_64-windows
       - build-docker
       - check-fmt
       - check-clippy
+      - check-windows
       - check-tests-unit
       - check-tests-browser
       - check-tests-exit-codes
       - build-npm-package
       - build-manual
       - inspect-test
+      - inspect-test-windows
       - fuzz-test
       - smoke-test
       - smoke-test-docker
+      - smoke-test-windows
       - test-npm-package
     runs-on: ubuntu-latest
     steps:

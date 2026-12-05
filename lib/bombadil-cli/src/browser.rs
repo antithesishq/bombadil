@@ -39,6 +39,8 @@ use bombadil::{
 use bombadil_browser::strategy::{
     ExitReason, TestMode, TestResult, TestStrategy,
 };
+
+use crate::command_line;
 use bombadil_browser::{
     browser::actions::BrowserAction,
     instrumentation::{self, BlockRegistry, InstrumentationConfig},
@@ -360,16 +362,29 @@ impl FromStr for Origin {
     type Err = url::ParseError;
 
     fn from_str(s: &str) -> std::result::Result<Self, Self::Err> {
-        Url::parse(s)
-            .or(Url::parse(&format!(
-                "file://{}",
-                std::path::absolute(s)
-                    .expect("invalid path")
-                    .to_str()
-                    .expect("invalid path")
-            )))
-            .map(|url| Origin { url })
+        #[cfg(windows)]
+        if is_windows_path(s) {
+            return file_url(s);
+        }
+        match Url::parse(s) {
+            Ok(url) => Ok(Origin { url }),
+            Err(_) => file_url(s),
+        }
     }
+}
+
+#[cfg(windows)]
+fn is_windows_path(s: &str) -> bool {
+    let bytes = s.as_bytes();
+    bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':'
+}
+
+fn file_url(s: &str) -> std::result::Result<Origin, url::ParseError> {
+    let path = std::path::absolute(s)
+        .map_err(|_| url::ParseError::RelativeUrlWithoutBase)?;
+    Url::from_file_path(path)
+        .map(|url| Origin { url })
+        .map_err(|_| url::ParseError::RelativeUrlWithoutBase)
 }
 
 pub fn run(command: BrowserCommand) -> Result<()> {
@@ -694,7 +709,7 @@ fn reproduce_command(
         shell_quote(target.origin.url.as_str()),
     ];
     if let Some(path) = &target.specification_file {
-        args.push(path.display().to_string());
+        args.push(command_line::quote_path(path));
     }
     if target.width != DEFAULT_WIDTH {
         args.push(format!("--width {}", target.width));
@@ -718,7 +733,10 @@ fn reproduce_command(
     args.extend(header_args(extra_headers));
     args.extend(cookie_args(cookies));
     for allow_url in &target.allow_urls {
-        args.push(format!("--allow-url '{allow_url}'"));
+        args.push(format!(
+            "--allow-url {}",
+            shell_quote(&allow_url.to_string())
+        ));
     }
     ReproduceCommand {
         args,
@@ -728,7 +746,7 @@ fn reproduce_command(
 }
 
 fn shell_quote(value: &str) -> String {
-    format!("'{}'", value.replace('\'', "'\"'\"'"))
+    command_line::quote(value)
 }
 
 fn resolve_test_mode(test_options: &TestOptions) -> Result<TestMode> {
@@ -888,7 +906,7 @@ fn browser_test(
         }
     };
 
-    let output_display = output_path.display();
+    let output_display = command_line::quote_path(&output_path);
     let inspect_command = styled::maybe_italic(format!(
         "bombadil browser inspect {output_display}"
     ));
@@ -1115,7 +1133,7 @@ fn browser_shrink(
         "Inspect the shrunk trace using:\n\n  {}\n",
         styled::maybe_italic(format!(
             "bombadil browser inspect {}",
-            options.output_path.display()
+            command_line::quote_path(&options.output_path)
         ))
     );
     Ok(())
@@ -1129,25 +1147,38 @@ mod tests {
         generators::{booleans, optional, sampled_from, text, vecs},
     };
 
+    #[cfg(windows)]
+    fn split_args(args: &[String]) -> Vec<String> {
+        command_line::split_windows_command_line(&args.join(" "))
+    }
+
+    #[cfg(not(windows))]
+    fn split_args(args: &[String]) -> Vec<String> {
+        shell_words::split(&args.join(" ")).unwrap()
+    }
+
     fn secrets<Raw: AsRef<str>>(raw: &[Raw]) -> Vec<Secret> {
         raw.iter()
             .map(|raw| raw.as_ref().to_string().into())
             .collect()
     }
 
-    /// Splits the command the way `sh` would.
-    fn shell_words(command: &str) -> Vec<String> {
-        let output = std::process::Command::new("sh")
-            .arg("-c")
-            .arg(format!("printf '%s\\0' {command}"))
-            .output()
-            .unwrap();
-        assert!(output.status.success(), "{output:?}");
-        String::from_utf8(output.stdout)
-            .unwrap()
-            .split_terminator('\0')
-            .map(str::to_string)
-            .collect()
+    #[test]
+    fn origin_accepts_urls_and_files() {
+        let url: Origin = "https://example.com/a".parse().unwrap();
+        assert_eq!(url.url.as_str(), "https://example.com/a");
+
+        let file: Origin = "fixture.html".parse().unwrap();
+        assert_eq!(file.url.scheme(), "file");
+        assert!(file.url.path().ends_with("/fixture.html"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn origin_accepts_windows_paths() {
+        let origin: Origin = r"D:\work\fixture.html".parse().unwrap();
+        assert_eq!(origin.url.scheme(), "file");
+        assert_eq!(origin.url.path(), "/D:/work/fixture.html");
     }
 
     /// A valid header name, often a secret one.
@@ -1222,7 +1253,7 @@ mod tests {
         ))
         .unwrap();
         let args: Vec<String> = header_args(&headers).collect();
-        let words = shell_words(&args.join(" "));
+        let words = split_args(&args);
 
         assert_eq!(words.len(), 2 * raw.len());
         for (index, (name, value)) in raw.iter().enumerate() {
@@ -1240,7 +1271,7 @@ mod tests {
 
         let cookies = parse_cookies(&secrets(&raw)).unwrap();
         let args: Vec<String> = cookie_args(&cookies).collect();
-        let words = shell_words(&args.join(" "));
+        let words = split_args(&args);
 
         assert_eq!(words.len(), 2 * raw.len());
         for (index, cookie) in cookies.into_iter().enumerate() {
