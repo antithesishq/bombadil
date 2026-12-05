@@ -3,21 +3,19 @@ use cdp_protocol::cdp::{
     browser_protocol::target::SessionId,
     js_protocol::runtime::{self},
 };
-use serde_json as json;
 use std::{
-    sync::Arc,
     thread,
     time::{Duration, SystemTime},
 };
 
 use crate::browser::{
-    screenshots::{FrameControl, ScreencastFrame, screencast_frames},
+    screenshots::{FrameControl, screencast_frames},
     state::Exception,
 };
 
 pub struct QuiescedState {
     pub elapsed: Duration,
-    pub frame: Option<Arc<ScreencastFrame>>,
+    pub has_frame: bool,
 }
 
 /// Await the next quiesced browser state. This tries to be as fast as
@@ -43,24 +41,14 @@ pub fn next_state<F: FnOnce(Result<QuiescedState>) + Send + 'static>(
                 .return_by_value(true)
                 .timeout(runtime::TimeDelta::new(50))
                 .expression(
-                    r#"
-    (async () => {
-      const start = performance.now();
-      return await new Promise((resolve) => requestAnimationFrame(() => resolve(performance.now() - start)));
-    })()
-    "#,
+                    r#"new Promise((resolve) => requestAnimationFrame(() => resolve()))"#,
                 )
                 .build().map_err(|_| anyhow!( "failed building evaluate method call for"))?;
 
-            let result = connection.send(evaluation, Some(&session_id))?;
-            if log::log_enabled!(log::Level::Debug)
-                && let Some(value) = result.result.value
-                && let Ok(millis) = json::from_value::<f64>(value)
-            {
-                log::debug!(
-                    "requestAnimationFrame completion took {millis:.2}ms"
-                );
-            }
+            let result = hotpath::measure_block!(
+                "quiescence::raf",
+                connection.send(evaluation, Some(&session_id))
+            )?;
 
             if let Some(exception_details) = result.exception_details {
                 bail!(
@@ -69,32 +57,23 @@ pub fn next_state<F: FnOnce(Result<QuiescedState>) + Send + 'static>(
                 );
             }
 
-            let mut frame_latest = None;
-            while let Ok(frame) = frames_rx.try_recv() {
-                // Unfortunately there's no robust way to compare timestamps
-                // of screencast frames from Chrome with our local clock. We
-                // can't be sure these frames are before or after the action
-                // we took in case the system clocks get skewed.
-                if frame.timestamp.duration_since(start).is_ok() {
-                    frame_latest = Some(frame);
+            let after_raf = SystemTime::now();
+            let mut has_frame = false;
+            while let Ok(timestamp) = frames_rx.try_recv() {
+                if timestamp.duration_since(after_raf).is_ok() {
+                    has_frame = true;
                 }
             }
-
-            let frame_selected =
-                match frames_rx.recv_timeout(Duration::from_millis(20)) {
-                    Ok(frame) => Some(frame),
-                    Err(_) => {
-                        log::debug!("timed out waiting for screencast frame");
-                        frame_latest
-                    }
-                };
+            if !has_frame {
+                has_frame = hotpath::measure_block!(
+                    "quiescence::screencast_wait",
+                    frames_rx.recv_timeout(Duration::from_millis(20)).is_ok()
+                );
+            }
 
             let elapsed =
                 SystemTime::now().duration_since(start).unwrap_or_default();
-            Ok(QuiescedState {
-                elapsed,
-                frame: frame_selected,
-            })
+            Ok(QuiescedState { elapsed, has_frame })
         };
 
         on_quiesced(run());
@@ -142,7 +121,7 @@ fn next_state_frame_control<
                 elapsed: SystemTime::now()
                     .duration_since(start)
                     .unwrap_or_default(),
-                frame: None,
+                has_frame: false,
             })
         };
         on_quiesced(run());
