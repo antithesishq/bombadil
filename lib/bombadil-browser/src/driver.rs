@@ -65,20 +65,26 @@ impl InterfaceDriver for BrowserDriver {
             })
         };
 
-        let chromium = match &self.debugger_options {
-            DebuggerOptions::External { remote_debugger } => {
-                Chromium::connect(remote_debugger)?
+        let chromium = hotpath::measure_block!(
+            "session::chromium_launch",
+            match &self.debugger_options {
+                DebuggerOptions::External { remote_debugger } => {
+                    Chromium::connect(remote_debugger)?
+                }
+                DebuggerOptions::Managed { launch_options } => {
+                    Chromium::launch(launch_options)?
+                }
             }
-            DebuggerOptions::Managed { launch_options } => {
-                Chromium::launch(launch_options)?
-            }
-        };
-        let mut browser = Browser::new(
-            &self.origin,
-            &self.browser_options,
-            &chromium,
-            &self.blocks,
-        )?;
+        );
+        let mut browser = hotpath::measure_block!(
+            "session::browser_new",
+            Browser::new(
+                &self.origin,
+                &self.browser_options,
+                &chromium,
+                &self.blocks,
+            )?
+        );
         browser.ensure_script_evaluated(&self.specification_bundle)?;
 
         browser.initiate()?;
@@ -189,20 +195,32 @@ impl InterfaceSession for BrowserSession {
             .map_err(|error| self.crash_or(error))
     }
 
+    #[hotpath::measure]
     fn extract_snapshots(
         &mut self,
         state: Arc<BrowserState>,
         last_action: Option<&BrowserAction>,
     ) -> Result<Vec<Snapshot>> {
         let extract = || {
-            if !await_bundle_defined(&state)
-                .context("failed to run extractors")?
-            {
+            if let Some(snapshots) = hotpath::measure_block!(
+                "extract::run_extractors",
+                try_run_extractors(state.clone(), last_action)?
+            ) {
+                return Ok(snapshots);
+            }
+            if !hotpath::measure_block!(
+                "extract::await_bundle",
+                await_bundle_defined(&state)
+                    .context("failed to run extractors")?
+            ) {
                 log::warn!("specification bundle not defined, reevaluating...");
                 let bundle: &str = &self.specification_bundle;
                 state.evaluate_script(bundle)?;
             }
-            run_extractors(state.clone(), last_action)
+            hotpath::measure_block!(
+                "extract::run_extractors",
+                run_extractors(state.clone(), last_action)
+            )
         };
         extract().map_err(|error| self.crash_or(error))
     }
@@ -216,13 +234,14 @@ impl InterfaceSession for BrowserSession {
 struct PartialSnapshot {
     index: usize,
     name: Option<String>,
+    #[serde(default)]
     value: json::Value,
 }
 
-fn run_extractors(
+fn try_run_extractors(
     state: Arc<BrowserState>,
     last_action: Option<&BrowserAction>,
-) -> Result<Vec<Snapshot>> {
+) -> Result<Option<Vec<Snapshot>>> {
     let console_entries: Vec<json::Value> = state
         .console_entries
         .iter()
@@ -239,12 +258,26 @@ fn run_extractors(
         "resources": &state.resources,
     });
 
-    let partial_snapshots: Vec<PartialSnapshot> = state
-            .evaluate_function_call(
-                "(state) => __bombadilRequire('@antithesishq/bombadil').runtime.runExtractors({ ...state, document, window })",
-                vec![state_partial]
-            )
-            ?;
+    let partial_snapshots_json: Option<String> = state
+        .evaluate_function_call(
+            "(state) => typeof globalThis.__bombadilRequire === 'function' ? (globalThis.__bombadil__?.j ?? JSON.stringify)(__bombadilRequire('@antithesishq/bombadil').runtime.runExtractors({ ...state, document, window }), (_, v) => typeof v === 'bigint' ? v.toString() : v) : null",
+            vec![state_partial],
+        )?;
+
+    let Some(partial_snapshots_json) = partial_snapshots_json else {
+        return Ok(None);
+    };
+    let partial_snapshots: Vec<PartialSnapshot> =
+        json::from_str(&partial_snapshots_json)
+            .or_else(|err| {
+                match stdx::json::replace_lone_surrogates(
+                    &partial_snapshots_json,
+                ) {
+                    Some(sanitized) => json::from_str(&sanitized),
+                    None => Err(err),
+                }
+            })
+            .context("deserializing extractor snapshots")?;
 
     let time = Time::from_system_time(state.timestamp);
     let results: Vec<Snapshot> = partial_snapshots
@@ -257,7 +290,15 @@ fn run_extractors(
         })
         .collect();
 
-    Ok(results)
+    Ok(Some(results))
+}
+
+fn run_extractors(
+    state: Arc<BrowserState>,
+    last_action: Option<&BrowserAction>,
+) -> Result<Vec<Snapshot>> {
+    try_run_extractors(state, last_action)?
+        .ok_or_else(|| anyhow!("specification bundle not defined"))
 }
 
 /// Ensure __bombadilRequire is available (wait for bundle script to execute
