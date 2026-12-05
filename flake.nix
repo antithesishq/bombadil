@@ -106,7 +106,7 @@
           release = pkgs.callPackage ./lib/release/default.nix { };
           nix-build-push = pkgs.callPackage ./lib/nix/cachix-push.nix { };
         }
-        // pkgs.lib.optionalAttrs pkgs.stdenv.isLinux {
+        // pkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
           docker = pkgs.callPackage ./lib/nix/docker.nix { bombadil = bombadil.bin-dynamic; };
         };
 
@@ -188,7 +188,7 @@
                   # Pre-warm cachix from a local build: `nix-build-push [targets...]`
                   self.packages.${system}.nix-build-push
                 ]
-                ++ pkgs.lib.optionals pkgs.stdenv.isLinux [
+                ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux [
                   # Runtime
                   pkgs.chromium
                   (pkgs.callPackage lib/nix/chrome-headless-shell.nix { })
