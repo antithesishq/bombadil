@@ -195,6 +195,11 @@ impl InterfaceSession for BrowserSession {
         last_action: Option<&BrowserAction>,
     ) -> Result<Vec<Snapshot>> {
         let extract = || {
+            // The bundle is defined in all but freshly loaded documents, so we
+            // only wait for it when the extractors turn out to be missing.
+            if let Some(snapshots) = run_extractors(&state, last_action)? {
+                return Ok(snapshots);
+            }
             if !await_bundle_defined(&state)
                 .context("failed to run extractors")?
             {
@@ -202,7 +207,8 @@ impl InterfaceSession for BrowserSession {
                 let bundle: &str = &self.specification_bundle;
                 state.evaluate_script(bundle)?;
             }
-            run_extractors(state.clone(), last_action)
+            run_extractors(&state, last_action)?
+                .ok_or_else(|| anyhow!("specification bundle not defined"))
         };
         extract().map_err(|error| self.crash_or(error))
     }
@@ -220,10 +226,12 @@ struct PartialSnapshot {
     excluded: bool,
 }
 
+/// Runs the extractors in the page, or returns `None` when the specification
+/// bundle is not defined there yet.
 fn run_extractors(
-    state: Arc<BrowserState>,
+    state: &BrowserState,
     last_action: Option<&BrowserAction>,
-) -> Result<Vec<Snapshot>> {
+) -> Result<Option<Vec<Snapshot>>> {
     let console_entries: Vec<json::Value> = state
         .console_entries
         .iter()
@@ -241,12 +249,17 @@ fn run_extractors(
         "mediaQueries": &state.media_queries,
     });
 
-    let partial_snapshots: Vec<PartialSnapshot> = state
-            .evaluate_function_call(
-                "(state) => __bombadilRequire('@antithesishq/bombadil').runtime.runExtractors({ ...state, document, window })",
-                vec![state_partial]
-            )
-            ?;
+    let Some(partial_snapshots): Option<Vec<PartialSnapshot>> = state
+        .evaluate_function_call(
+            "(state) => typeof globalThis.__bombadilRequire === 'function' \
+             ? __bombadilRequire('@antithesishq/bombadil')\
+             .runtime.runExtractors({ ...state, document, window }) \
+             : null",
+            vec![state_partial],
+        )?
+    else {
+        return Ok(None);
+    };
 
     let time = Time::from_system_time(state.timestamp);
     let results: Vec<Snapshot> = partial_snapshots
@@ -260,21 +273,20 @@ fn run_extractors(
         })
         .collect();
 
-    Ok(results)
+    Ok(Some(results))
 }
 
 /// Ensure __bombadilRequire is available (wait for bundle script to execute
 /// after reload/navigation).
 fn await_bundle_defined(state: &BrowserState) -> Result<bool> {
-    for n in 0..5 {
+    for n in 1..5 {
+        thread::sleep(Duration::from_millis(200 * n as u64));
         let defined = state.evaluate_function_call::<bool>(
             r#"() => typeof globalThis.__bombadilRequire === 'function'"#,
             vec![],
         )?;
         if defined {
             return Ok(true);
-        } else {
-            thread::sleep(Duration::from_millis(200 * n as u64));
         }
     }
     Ok(false)
