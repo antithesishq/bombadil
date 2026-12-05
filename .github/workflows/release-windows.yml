@@ -334,9 +334,6 @@ jobs:
           - artifact: bombadil-aarch64-darwin
             runs_on: macos-15
             system: aarch64-darwin
-          - artifact: bombadil-x86_64-darwin
-            runs_on: macos-15-intel
-            system: x86_64-darwin
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -379,6 +376,71 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # nixpkgs-unstable no longer supports x86_64-darwin, so the Intel Mac build
+  # uses the native macOS toolchain. The Apple Silicon build keeps using Nix,
+  # matching the repository's existing CI.
+  build-intel-macos:
+    name: Build (bombadil-x86_64-darwin)
+    needs: prepare
+    runs-on: macos-15-intel
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ needs.prepare.outputs.tag }}
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2
+        with:
+          version: 0.17.0
+
+      - uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2
+        with:
+          tool: trunk@0.22.2,wasm-bindgen-cli@0.2.121,binaryen@123
+
+      - uses: Swatinem/rust-cache@779680da715d629ac1d338a641029a2f4372abb5 # v2.8.2
+        with:
+          workspaces: .
+          key: x86_64-darwin
+          cache-on-failure: true
+
+      - name: Fetch dependencies
+        run: cargo fetch --locked
+
+      - name: Build binary
+        run: cargo build --release --locked -p bombadil-cli
+
+      - name: Smoke test binary
+        run: |
+          ./target/release/bombadil --version
+          ./target/release/bombadil terminal test \
+            --specification examples/cat.ts \
+            --output-path terminal-test-output \
+            head -n 100
+          test -s terminal-test-output
+          ./target/release/bombadil trace terminal-test-output > trace.out
+          test "$(grep -c '^#' trace.out)" -gt 0
+
+      - name: Package binary
+        run: |
+          asset=bombadil-x86_64-darwin
+          cp target/release/bombadil "$asset"
+          shasum -a 256 "$asset" | awk '{print $1}' > "$asset.sha256"
+          echo "  $asset" >> "$asset.sha256"
+          cat "$asset.sha256"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: bombadil-x86_64-darwin
+          path: |
+            bombadil-x86_64-darwin
+            bombadil-x86_64-darwin.sha256
+          if-no-files-found: error
+          retention-days: 7
+
   release:
     name: Publish release
     if: startsWith(github.ref, 'refs/tags/windows-v') || inputs.tag != ''
@@ -388,6 +450,7 @@ jobs:
       - smoke-x64
       - smoke-arm64
       - build-nix
+      - build-intel-macos
     runs-on: ubuntu-latest
     permissions:
       contents: write
