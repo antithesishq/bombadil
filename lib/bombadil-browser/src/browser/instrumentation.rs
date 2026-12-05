@@ -7,14 +7,13 @@ use cdp_protocol::cdp::browser_protocol::target::SessionId;
 use crossbeam_channel as mpmc;
 use log;
 use oxc::span::SourceType;
-use serde_json as json;
-use std::collections::HashMap;
 use std::thread;
 use url::Url;
 
 use crate::instrumentation;
-use crate::instrumentation::BlockRegistry;
-use crate::instrumentation::InstrumentationConfig;
+use crate::instrumentation::{
+    BlockRegistry, InstrumentationCacheKey, InstrumentationConfig,
+};
 
 pub fn instrument_js_coverage(
     connection: cdp::Connection,
@@ -76,29 +75,36 @@ pub fn instrument_js_coverage(
                     .context("failed continuing request");
             }
 
-            let headers: HashMap<String, String> =
-                json::from_value(event.request.headers.inner().clone())?;
+            let body_response = hotpath::measure_block!(
+                "inst::get_response_body",
+                connection
+                    .send(
+                        fetch::GetResponseBodyParams::builder()
+                            .request_id(event.request_id.clone())
+                            .build()
+                            .map_err(|error| {
+                                anyhow!(
+                                    "failed building GetResponseBodyParams: {}",
+                                    error
+                                )
+                            })?,
+                        Some(&session_id),
+                    )
+                    .context("failed getting response body")
+            )?;
 
-            let body_response = connection
-                .send(
-                    fetch::GetResponseBodyParams::builder()
-                        .request_id(event.request_id.clone())
-                        .build()
-                        .map_err(|error| {
-                            anyhow!(
-                                "failed building GetResponseBodyParams: {}",
-                                error
-                            )
-                        })?,
-                    Some(&session_id),
+            let decode_body = || -> Result<String> {
+                hotpath::measure_block!(
+                    "inst::decode_body",
+                    if body_response.base64_encoded {
+                        let bytes = body_response.body.as_bytes();
+                        Ok(String::from_utf8(
+                            BASE64_STANDARD.decode(bytes)?,
+                        )?)
+                    } else {
+                        Ok(body_response.body.clone())
+                    }
                 )
-                .context("failed getting response body")?;
-
-            let body = if body_response.base64_encoded {
-                let bytes = body_response.body.as_bytes();
-                String::from_utf8(BASE64_STANDARD.decode(bytes)?)?
-            } else {
-                body_response.body.clone()
             };
 
             let source_id = blocks.source_id(
@@ -106,11 +112,43 @@ pub fn instrument_js_coverage(
                     .context("request URL does not parse")?,
                 &origin,
             );
-            let etag = content_etag(headers, &body);
+            let raw_body_hash =
+                stdx::hash::fnv1a64(body_response.body.bytes());
+            let etag = event
+                .request
+                .headers
+                .inner()
+                .get("etag")
+                .and_then(|value| value.as_str())
+                .map(|etag| format!("{}", stdx::hash::fnv1a64(etag.bytes())))
+                .unwrap_or_else(|| format!("{raw_body_hash}"));
 
-            let is_html_document = event.resource_type
-                == network::ResourceType::Document
-                && event
+            let encoded_body: String = if event.resource_type
+                == network::ResourceType::Script
+            {
+                let key = InstrumentationCacheKey {
+                    source_id: source_id.0.clone(),
+                    is_html: false,
+                    body_len: body_response.body.len(),
+                    body_hash: raw_body_hash,
+                };
+                let cached = blocks.get_or_instrument(key, || -> Result<_> {
+                    let body = decode_body()?;
+                    let instrumented = hotpath::measure_block!(
+                        "inst::instrument_js",
+                        instrumentation::js::instrument_source_code(
+                            source_id,
+                            &body,
+                            // As we can't know if the script is an ES module or a regular script,
+                            // we use this source type to let the parser decide.
+                            SourceType::unambiguous(),
+                        )
+                    )?;
+                    Ok((instrumented.text, instrumented.blocks))
+                })?;
+                cached.to_string()
+            } else if event.resource_type == network::ResourceType::Document {
+                let content_type_is_html = event
                     .response_headers
                     .as_ref()
                     .and_then(|headers| {
@@ -118,46 +156,39 @@ pub fn instrument_js_coverage(
                             h.name.eq_ignore_ascii_case("content-type")
                         })
                     })
-                    .map(|h| h.value.starts_with("text/html"))
-                    .unwrap_or_else(|| !body.trim_start().starts_with("<?xml"));
+                    .map(|h| h.value.starts_with("text/html"));
 
-            let body_instrumented = if event.resource_type
-                == network::ResourceType::Script
-            {
-                if !config.instrument_files {
-                    log::debug!(
-                        "skipping script file (disabled): {}",
-                        event.request.url
-                    );
-                    body.clone()
+                if content_type_is_html == Some(false) {
+                    // Non-HTML documents (XML, PDF, etc.) are passed
+                    // through without instrumentation.
+                    if body_response.base64_encoded {
+                        body_response.body.clone()
+                    } else {
+                        BASE64_STANDARD.encode(&body_response.body)
+                    }
                 } else {
-                    let instrumented =
-                        instrumentation::js::instrument_source_code(
-                            source_id,
-                            &body,
-                            // As we can't know if the script is an ES module or a regular script,
-                            // we use this source type to let the parser decide.
-                            SourceType::unambiguous(),
-                        )?;
-                    blocks.register(instrumented.blocks);
-                    instrumented.text
+                    let key = InstrumentationCacheKey {
+                        source_id: source_id.0.clone(),
+                        is_html: true,
+                        body_len: body_response.body.len(),
+                        body_hash: raw_body_hash,
+                    };
+                    let cached =
+                        blocks.get_or_instrument(key, || -> Result<_> {
+                            let body = decode_body()?;
+                            if content_type_is_html.is_none()
+                                && body.trim_start().starts_with("<?xml")
+                            {
+                                return Ok((body, Vec::new()));
+                            }
+                            let instrumented =
+                                instrumentation::html::instrument_inline_scripts(
+                                    source_id, &body,
+                                )?;
+                            Ok((instrumented.text, instrumented.blocks))
+                        })?;
+                    cached.to_string()
                 }
-            } else if is_html_document {
-                if config.instrument_inline {
-                    let instrumented =
-                        instrumentation::html::instrument_inline_scripts(
-                            source_id, &body,
-                        )?;
-                    blocks.register(instrumented.blocks);
-                    instrumented.text
-                } else {
-                    log::debug!("skipping inline scripts (disabled)");
-                    body.clone()
-                }
-            } else if event.resource_type == network::ResourceType::Document {
-                // Non-HTML documents (XML, PDF, etc.) are passed
-                // through without instrumentation.
-                body.clone()
             } else {
                 bail!(
                     "should only intercept script and document resources, but got {:?}",
@@ -187,7 +218,7 @@ pub fn instrument_js_coverage(
 
             let mut builder = fetch::FulfillRequestParams::builder()
                 .request_id(event.request_id.clone())
-                .body(BASE64_STANDARD.encode(body_instrumented))
+                .body(encoded_body)
                 .response_code(200)
                 .response_header(fetch::HeaderEntry {
                     name: "etag".to_string(),
@@ -206,17 +237,20 @@ pub fn instrument_js_coverage(
                 }
             }
 
-            connection
-                .send(
-                    builder.build().map_err(|error| {
-                        anyhow!(
-                            "failed building FulfillRequestParams: {}",
-                            error
-                        )
-                    })?,
-                    Some(&session_id),
-                )
-                .context("failed fulfilling request")?;
+            hotpath::measure_block!(
+                "inst::fulfill_request",
+                connection
+                    .send(
+                        builder.build().map_err(|error| {
+                            anyhow!(
+                                "failed building FulfillRequestParams: {}",
+                                error
+                            )
+                        })?,
+                        Some(&session_id),
+                    )
+                    .context("failed fulfilling request")
+            )?;
             log::debug!(
                 "intercepted and instrumented request: {}",
                 event.request.url
@@ -281,9 +315,4 @@ pub fn instrument_js_coverage(
     Ok(error_rx)
 }
 
-/// A hash of the original ETag, or of the body when there is none, so the
-/// browser revalidates when content changes.
-fn content_etag(headers: HashMap<String, String>, body: &str) -> String {
-    let content = headers.get("etag").map_or(body, String::as_str);
-    format!("{}", stdx::hash::fnv1a64(content.bytes()))
-}
+
