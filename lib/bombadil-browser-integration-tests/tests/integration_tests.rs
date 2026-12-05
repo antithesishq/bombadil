@@ -727,6 +727,28 @@ fn test_no_action_available() {
 }
 
 #[test]
+fn test_no_clicks_on_blank_links() {
+    BrowserIntegrationTest::new("blank-links")
+        .time_limit(Duration::from_secs(5))
+        .specification(
+            r#"
+import { always } from "@antithesishq/bombadil";
+import { actions } from "@antithesishq/bombadil/browser";
+import { lastAction } from "@antithesishq/bombadil/browser/defaults/actions";
+export { clicks } from "@antithesishq/bombadil/browser/defaults/actions";
+
+export const wait = actions(() => ["Wait"]);
+
+export const neverClicks = always(() => {
+  const action = lastAction.current;
+  return !action || typeof action !== "object" || !("Click" in action);
+});
+"#,
+        )
+        .run();
+}
+
+#[test]
 fn test_back_from_non_html() {
     BrowserIntegrationTest::new("back-from-non-html")
         .time_limit(Duration::from_secs(30))

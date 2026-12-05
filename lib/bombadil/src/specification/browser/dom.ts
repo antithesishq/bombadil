@@ -1,34 +1,98 @@
-// Like querySelectorAll, but searches recursively into shadow roots and iframes.
+/**
+ * Like `querySelectorAll`, but searches the page as it's rendered: into
+ * shadow roots, through slots to the elements assigned to them (or to their
+ * fallback content), and into same-origin iframes. The light-DOM children of
+ * a shadow host are only reached through the slots they're assigned to.
+ *
+ * The native `querySelectorAll` does the matching, as it's much faster than
+ * matching one element at a time, but it doesn't cross any of these
+ * boundaries. We find them in a walk of our own, leave out the matches past
+ * them, and search past each boundary separately.
+ */
 export function queryAll(root: Element, selector: string): Element[] {
-  const queue: Element[] = [root];
   const results: Element[] = [];
-  while (queue.length > 0) {
-    const element = queue.pop()!;
-    if (element.matches(selector)) {
-      results.push(element);
-    }
+
+  const visit = (element: Element) => {
+    if (element.matches(selector)) results.push(element);
+    if (!cross(element)) search(element);
+  };
+
+  // Searches what's past a boundary, returning false for other elements.
+  const cross = (element: Element): boolean => {
     if (element.shadowRoot) {
-      for (const child of Array.from(element.shadowRoot.children)) {
-        queue.push(child);
-      }
-    } else if (element instanceof HTMLSlotElement) {
-      // Follow assigned nodes instead of the slot's own children
-      for (const assigned of element.assignedElements({ flatten: true })) {
-        queue.push(assigned);
+      search(element.shadowRoot);
+    } else if (element.localName === "slot") {
+      for (const assigned of (element as HTMLSlotElement).assignedElements({
+        flatten: true,
+      })) {
+        visit(assigned);
       }
     } else if (
-      element instanceof HTMLIFrameElement &&
-      element.contentDocument &&
-      element.contentDocument.body
+      element.localName === "iframe" &&
+      (element as HTMLIFrameElement).contentDocument?.body
     ) {
-      queue.push(element.contentDocument.body);
+      visit((element as HTMLIFrameElement).contentDocument!.body);
     } else {
-      for (const child of Array.from(element.children)) {
-        queue.push(child);
+      return false;
+    }
+    return true;
+  };
+
+  // Searches the descendants of `container`.
+  const search = (container: Element | ShadowRoot) => {
+    const boundaries = new Set<Element>();
+    const stack: Element[] = [];
+    for (let child = container.firstElementChild; child; ) {
+      stack.push(child);
+      child = child.nextElementSibling;
+    }
+    while (stack.length > 0) {
+      const element = stack.pop()!;
+      if (isBoundary(element)) {
+        boundaries.add(element);
+        continue;
+      }
+      for (let child = element.firstElementChild; child; ) {
+        stack.push(child);
+        child = child.nextElementSibling;
       }
     }
-  }
+
+    const matches = container.querySelectorAll(selector);
+    for (let i = 0; i < matches.length; i++) {
+      const element = matches[i]!;
+      if (!isPast(element, container, boundaries)) results.push(element);
+    }
+    for (const boundary of boundaries) cross(boundary);
+  };
+
+  visit(root);
   return results;
+}
+
+function isBoundary(element: Element): boolean {
+  return (
+    element.shadowRoot !== null ||
+    element.localName === "slot" ||
+    (element.localName === "iframe" &&
+      !!(element as HTMLIFrameElement).contentDocument?.body)
+  );
+}
+
+// Whether a descendant of `container` is past one of its boundaries.
+function isPast(
+  element: Element,
+  container: Element | ShadowRoot,
+  boundaries: Set<Element>,
+): boolean {
+  for (
+    let ancestor = element.parentElement;
+    ancestor && ancestor !== container;
+    ancestor = ancestor.parentElement
+  ) {
+    if (boundaries.has(ancestor)) return true;
+  }
+  return false;
 }
 
 export function isVisible(window: Window, element: Element): boolean {
