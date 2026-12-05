@@ -399,7 +399,18 @@ jobs:
 
       - uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2
         with:
-          tool: trunk@0.22.2,wasm-bindgen-cli@0.2.121,binaryen@github-release/123
+          tool: trunk@0.22.2,wasm-bindgen-cli@0.2.121
+
+      # install-action has no x86_64-darwin binaryen candidate, so unpack the
+      # official release directly. trunk needs wasm-opt from binaryen.
+      - name: Install binaryen
+        run: |
+          curl --fail --location --silent --show-error --retry 5 \
+            --output binaryen.tar.gz \
+            https://github.com/WebAssembly/binaryen/releases/download/version_123/binaryen-version_123-x86_64-macos.tar.gz
+          tar -xzf binaryen.tar.gz
+          echo "$PWD/binaryen-version_123/bin" >> "$GITHUB_PATH"
+          "$PWD/binaryen-version_123/bin/wasm-opt" --version
 
       - uses: Swatinem/rust-cache@779680da715d629ac1d338a641029a2f4372abb5 # v2.8.2
         with:
