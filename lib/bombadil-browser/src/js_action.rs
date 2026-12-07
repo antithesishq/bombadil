@@ -39,10 +39,17 @@ pub enum JsAction {
         code: f64,
     },
     #[serde(rename_all = "camelCase")]
+    Scroll {
+        origin: JsPoint,
+        delta: JsPoint,
+    },
+    /// Use `Scroll`.
+    #[serde(rename_all = "camelCase")]
     ScrollUp {
         origin: JsPoint,
         distance: JsRange,
     },
+    /// Use `Scroll`.
     #[serde(rename_all = "camelCase")]
     ScrollDown {
         origin: JsPoint,
@@ -130,16 +137,36 @@ impl TryInto<BrowserActionTemplate> for JsAction {
                 }
                 BrowserAction::PressKey { code: code as u8 }
             }
+            JsAction::Scroll { origin, delta } => BrowserAction::Scroll {
+                origin: origin.try_into()?,
+                delta: Point {
+                    x: delta_range(delta.x)?,
+                    y: delta_range(delta.y)?,
+                },
+            },
             JsAction::ScrollUp { origin, distance } => {
-                BrowserAction::ScrollUp {
+                log::warn!(
+                    "the `ScrollUp` action is deprecated and will be removed in a future version, use `Scroll` with a negative `delta.y`"
+                );
+                let distance: RangeInclusive<f64> = distance.try_into()?;
+                BrowserAction::Scroll {
                     origin: origin.try_into()?,
-                    distance: distance.try_into()?,
+                    delta: Point {
+                        x: 0.0..=0.0,
+                        y: -distance.end()..=-distance.start(),
+                    },
                 }
             }
             JsAction::ScrollDown { origin, distance } => {
-                BrowserAction::ScrollDown {
+                log::warn!(
+                    "the `ScrollDown` action is deprecated and will be removed in a future version, use `Scroll` with a positive `delta.y`"
+                );
+                BrowserAction::Scroll {
                     origin: origin.try_into()?,
-                    distance: distance.try_into()?,
+                    delta: Point {
+                        x: 0.0..=0.0,
+                        y: distance.try_into()?,
+                    },
                 }
             }
             JsAction::Wait => BrowserAction::Wait,
@@ -303,6 +330,23 @@ impl TryFrom<JsPoint> for Point<RangeInclusive<f64>> {
     }
 }
 
+/// Like the other ranges, except that a delta can be negative.
+fn delta_range(range: JsRange) -> anyhow::Result<RangeInclusive<f64>> {
+    let (start, end) = match range {
+        JsRange::Fixed(delta) => (delta, delta),
+        JsRange::Range(range) => range,
+    };
+    ensure!(
+        start.is_finite() && end.is_finite(),
+        "delta has to be a finite number"
+    );
+    ensure!(
+        start <= end,
+        "low part must be less than or equal to high part of delta"
+    );
+    Ok(start..=end)
+}
+
 #[cfg(test)]
 mod tests {
     use anyhow::Result;
@@ -370,6 +414,18 @@ mod tests {
         let action: JsAction = serde_json::from_str(json).unwrap();
         let result: Result<BrowserActionTemplate> = action.try_into();
         assert!(matches!(result, Ok(BrowserAction::TypeText { .. })));
+    }
+
+    #[test]
+    fn test_deprecated_scrolls_become_scroll() {
+        let deprecated = r#"{"ScrollUp": {"origin": {"x": 1, "y": 2}, "distance": [10, 20]}}"#;
+        let current = r#"{"Scroll": {"origin": {"x": 1, "y": 2}, "delta": {"x": 0, "y": [-20, -10]}}}"#;
+        let templates = [deprecated, current].map(|json| {
+            let action: JsAction = serde_json::from_str(json).unwrap();
+            let template: BrowserActionTemplate = action.try_into().unwrap();
+            format!("{template:?}")
+        });
+        assert_eq!(templates[0], templates[1]);
     }
 
     #[test]
