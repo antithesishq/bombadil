@@ -39,6 +39,70 @@ struct ChromiumProcess {
     child: process::Child,
     _user_data_directory: TempDir,
     _crash_dumps_dir: TempDir,
+    #[cfg(windows)]
+    job: Option<WindowsJob>,
+}
+
+#[cfg(windows)]
+struct WindowsJob(windows_sys::Win32::Foundation::HANDLE);
+
+#[cfg(windows)]
+unsafe impl Send for WindowsJob {}
+
+#[cfg(windows)]
+impl WindowsJob {
+    fn new(child: &process::Child) -> Result<Self> {
+        use std::mem::size_of;
+        use std::os::windows::io::AsRawHandle;
+
+        use windows_sys::Win32::System::JobObjects::{
+            AssignProcessToJobObject, CreateJobObjectW,
+            JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+            JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+            JobObjectExtendedLimitInformation, SetInformationJobObject,
+        };
+
+        // SAFETY: null attributes and name request an anonymous job.
+        let handle =
+            unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) };
+        if handle.is_null() {
+            return Err(std::io::Error::last_os_error().into());
+        }
+        let job = Self(handle);
+        let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+        limits.BasicLimitInformation.LimitFlags =
+            JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        // SAFETY: `limits` is the correctly sized structure for this class.
+        let configured = unsafe {
+            SetInformationJobObject(
+                job.0,
+                JobObjectExtendedLimitInformation,
+                (&raw const limits).cast(),
+                size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+            )
+        };
+        if configured == 0 {
+            return Err(std::io::Error::last_os_error().into());
+        }
+        // SAFETY: both handles remain valid for the duration of the call.
+        let assigned =
+            unsafe { AssignProcessToJobObject(job.0, child.as_raw_handle()) };
+        if assigned == 0 {
+            return Err(std::io::Error::last_os_error().into());
+        }
+        Ok(job)
+    }
+}
+
+#[cfg(windows)]
+impl Drop for WindowsJob {
+    fn drop(&mut self) {
+        use windows_sys::Win32::Foundation::CloseHandle;
+        // SAFETY: `self.0` is owned by this value and closed exactly once.
+        unsafe {
+            CloseHandle(self.0);
+        }
+    }
 }
 
 impl Chromium {
@@ -152,10 +216,27 @@ impl Chromium {
                 .collect::<Vec<_>>()
                 .join(" ")
         );
+        let child = command.spawn()?;
+        // Assigning the browser to a job makes sure its helper processes are
+        // terminated with it. Some environments forbid the assignment, in
+        // which case the browser still runs and only the child is killed on
+        // drop.
+        #[cfg(windows)]
+        let job = match WindowsJob::new(&child) {
+            Ok(job) => Some(job),
+            Err(error) => {
+                log::warn!(
+                    "failed to put chromium/chrome in a job object: {error}"
+                );
+                None
+            }
+        };
         let mut process = ChromiumProcess {
-            child: command.spawn()?,
+            child,
             _user_data_directory: user_data_directory,
             _crash_dumps_dir: crash_dumps_dir,
+            #[cfg(windows)]
+            job,
         };
 
         let (listening_tx, listening_rx) = mpmc::bounded(1);
@@ -217,7 +298,25 @@ impl Drop for ChromiumProcess {
             }
         };
         #[cfg(not(unix))]
-        let result = child.kill();
+        let result = {
+            // Closing the job terminates every process assigned to it,
+            // including Chrome's renderer and utility subprocesses. The
+            // child itself is reaped below.
+            #[cfg(windows)]
+            {
+                match self.job.take() {
+                    Some(job) => {
+                        drop(job);
+                        Ok(())
+                    }
+                    None => child.kill(),
+                }
+            }
+            #[cfg(not(windows))]
+            {
+                child.kill()
+            }
+        };
         if let Err(error) = result {
             log::error!("failed to kill chromium/chrome process: {}", error);
         } else {
@@ -287,4 +386,37 @@ fn available_port() -> Option<u16> {
         .ok()
         .and_then(|listener| listener.local_addr().ok())
         .map(|addr: SocketAddr| addr.port())
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+    use std::time::Instant;
+
+    #[test]
+    fn closing_the_job_kills_the_process() {
+        let mut child = process::Command::new("cmd")
+            .args(["/c", "ping -n 60 127.0.0.1 > NUL"])
+            .stdin(Stdio::null())
+            .spawn()
+            .unwrap();
+        let job = WindowsJob::new(&child).unwrap();
+        let pid = child.id();
+
+        drop(job);
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let exited = loop {
+            if let Ok(Some(_)) = child.try_wait() {
+                break true;
+            }
+            if Instant::now() > deadline {
+                break false;
+            }
+            thread::sleep(Duration::from_millis(50));
+        };
+        if !exited {
+            child.kill().ok();
+        }
+        assert!(exited, "closing the job left process {pid} running");
+    }
 }

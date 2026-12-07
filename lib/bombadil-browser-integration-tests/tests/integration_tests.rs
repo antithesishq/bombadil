@@ -1244,7 +1244,8 @@ export const downloadCompletes = eventually(
 fn test_file_picker() {
     let test_file = NamedTempFile::new().unwrap();
     std::fs::write(test_file.path(), b"test file content").unwrap();
-    let file_path = test_file.path().display();
+    let file_path =
+        serde_json::to_string(&test_file.path().to_string_lossy()).unwrap();
 
     let specification = format!(
         r#"
@@ -1268,7 +1269,7 @@ export const fileActions = actions(() => {{
     {{
       SetFileInputFiles: {{
         selector: "\#file-input",
-        files: ["{file_path}"],
+        files: [{file_path}],
       }},
     }},
   ];
@@ -1567,12 +1568,14 @@ fn test_file_origin_excludes_sibling_files() {
 
 #[test]
 fn test_allow_url_opens_up_the_file_directory() {
-    let directory =
-        BrowserIntegrationTest::fixture_directory("file-origin-sibling");
+    let directory = Url::from_directory_path(
+        BrowserIntegrationTest::fixture_directory("file-origin-sibling"),
+    )
+    .unwrap();
     BrowserIntegrationTest::new("file-origin-sibling")
         .file_origin()
         .allow_urls(vec![
-            MatchPattern::parse(&format!("file://{directory}/*")).unwrap(),
+            MatchPattern::parse(&format!("{directory}*")).unwrap(),
         ])
         .time_limit(Duration::from_secs(15))
         .specification(FILE_ORIGIN_SIBLING_SPEC)

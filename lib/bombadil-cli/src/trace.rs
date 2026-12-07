@@ -1320,12 +1320,23 @@ mod tests {
 
         // A directory is not a trace input, even if it contains a valid trace.
         write_trace(directory.path(), true);
+        // Unix reports the directory; Windows reports a sharing violation.
+        #[cfg(unix)]
         assert!(
             error(directory.path())
                 .root_cause()
                 .to_string()
                 .contains("directory")
         );
+        #[cfg(windows)]
+        {
+            let error = error(directory.path());
+            let cause = error
+                .root_cause()
+                .downcast_ref::<io::Error>()
+                .expect("directory open error should be an io::Error");
+            assert_eq!(cause.kind(), io::ErrorKind::PermissionDenied);
+        }
         let shown =
             output(&TraceArgs::new(directory.path().join(TRACE_FILE_NAME)));
         assert!(shown.ends_with("#3        +1.500s  Back\n"), "{shown}");
@@ -1448,8 +1459,8 @@ mod tests {
                  #1        +0.000s  Back  (9 B payload)\n\
                  \x20      url: \"https://example.com/b\"\n\
                  \x20      screenshot: {}\n",
-                first.display(),
-                screenshots.join("1.png").display()
+                printable(&first.to_string_lossy()),
+                printable(&screenshots.join("1.png").to_string_lossy())
             )
         );
         assert_eq!(std::fs::read(&first).unwrap(), b"image");
@@ -1472,7 +1483,7 @@ mod tests {
         assert!(
             out.contains(&format!(
                 "screenshot: {} (already there)\n",
-                first.display()
+                printable(&first.to_string_lossy())
             )),
             "{out}"
         );
@@ -1705,7 +1716,7 @@ mod tests {
         std::fs::create_dir_all(screenshots.join("0.jpeg")).unwrap();
         let expected = format!(
             "0 screenshots written to {}, 0 were already there",
-            screenshots.display()
+            printable(&screenshots.to_string_lossy())
         );
         let args = screenshot_args(directory.path(), &screenshots);
         assert_eq!(summary(&args), (false, Some(expected)));
@@ -1718,7 +1729,7 @@ mod tests {
             extraction_summary(&args, Some(&one)),
             Some(format!(
                 "1 screenshot written to {}, 1 was already there",
-                screenshots.display()
+                printable(&screenshots.to_string_lossy())
             ))
         );
         // Without --screenshots, none.

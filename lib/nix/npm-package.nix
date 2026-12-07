@@ -144,6 +144,7 @@ let
       "linux-x64":    "bombadil-linux-x64",
       "linux-arm64":  "bombadil-linux-arm64",
       "darwin-arm64": "bombadil-darwin-arm64",
+      "win32-x64":    "bombadil-windows-x64.exe",
     };
 
     const key = `''${os.platform()}-''${os.arch()}`;

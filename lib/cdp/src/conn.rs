@@ -1,10 +1,9 @@
 use std::borrow::Cow;
 use std::collections::HashMap;
-use std::io::ErrorKind;
+use std::io::{ErrorKind, Read, Write};
 use std::marker::PhantomData;
-use std::net::TcpStream;
+use std::net::{TcpStream, ToSocketAddrs};
 use std::ops::Range;
-use std::os::fd::{AsRawFd, RawFd};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -12,9 +11,10 @@ use std::time::{Duration, Instant};
 
 use cdp_protocol::cdp::browser_protocol::target::SessionId;
 use crossbeam_channel as mpmc;
-use mio::unix::SourceFd;
+use mio::net::TcpStream as MioTcpStream;
 use mio::{Events as MioEvents, Interest, Poll, Token, Waker};
-use tungstenite::client::{IntoClientRequest, connect_with_config};
+use tungstenite::client::{IntoClientRequest, client_with_config};
+use tungstenite::handshake::HandshakeError;
 use tungstenite::protocol::WebSocketConfig;
 use tungstenite::stream::MaybeTlsStream;
 use tungstenite::{Message as WsMessage, Utf8Bytes, WebSocket};
@@ -32,6 +32,8 @@ use crate::events::{Events, Subscribers};
 
 const WEBSOCKET: Token = Token(0);
 const COMMANDS: Token = Token(1);
+
+type CdpWebSocket = WebSocket<MaybeTlsStream<MioTcpStream>>;
 
 #[cfg(test)]
 static RETRYABLE_WRITE_COUNT: AtomicUsize = AtomicUsize::new(0);
@@ -208,28 +210,7 @@ struct CloseState {
 
 impl ConnectionInner {
     fn connect(url: impl IntoClientRequest) -> Result<(Self, Events)> {
-        let config = WebSocketConfig::default()
-            .max_message_size(None)
-            .max_frame_size(None);
-        let (mut ws, _resp) = connect_with_config(url, Some(config), 3)?;
-        let fd_raw = {
-            let stream = ws.get_mut();
-            match stream {
-                MaybeTlsStream::Plain(stream) => {
-                    stream.set_nodelay(true)?;
-                    stream.set_nonblocking(true)?;
-                    stream.as_raw_fd()
-                }
-                _ => bail!("unsupported stream type"),
-            }
-        };
-
-        let poll = Poll::new()?;
-        poll.registry().register(
-            &mut SourceFd(&fd_raw),
-            WEBSOCKET,
-            Interest::READABLE,
-        )?;
+        let (ws, poll) = connect_websocket(url)?;
         let commands_waker = Arc::new(Waker::new(poll.registry(), COMMANDS)?);
 
         let (worker_tx, worker_rx) = mpmc::bounded(16);
@@ -357,6 +338,100 @@ impl Drop for ConnectionInner {
     }
 }
 
+fn plain_stream_mut(
+    stream: &mut MaybeTlsStream<MioTcpStream>,
+) -> Result<&mut MioTcpStream> {
+    match stream {
+        MaybeTlsStream::Plain(stream) => Ok(stream),
+        _ => bail!("unsupported stream type"),
+    }
+}
+
+fn connect_websocket(
+    url: impl IntoClientRequest,
+) -> Result<(CdpWebSocket, Poll)> {
+    let config = WebSocketConfig::default()
+        .max_message_size(None)
+        .max_frame_size(None);
+    let request = url.into_client_request()?;
+    let uri = request.uri().clone();
+
+    if uri.scheme_str() == Some("wss") {
+        bail!("TLS WebSocket connections are not supported");
+    }
+
+    let host = uri
+        .host()
+        .ok_or_else(|| anyhow!("WebSocket URL has no host"))?;
+    let host = host
+        .strip_prefix('[')
+        .and_then(|host| host.strip_suffix(']'))
+        .unwrap_or(host);
+    let port = uri.port_u16().unwrap_or(80);
+
+    let mut last_error = None;
+    let mut stream = None;
+    for address in (host, port).to_socket_addrs()? {
+        match TcpStream::connect(address) {
+            Ok(connected) => {
+                stream = Some(connected);
+                break;
+            }
+            Err(error) => last_error = Some(error),
+        }
+    }
+    let stream = stream.ok_or_else(|| {
+        anyhow!(
+            "failed to connect to {host}:{port}{}",
+            last_error
+                .map(|error| format!(": {error}"))
+                .unwrap_or_default()
+        )
+    })?;
+    stream.set_nodelay(true)?;
+    stream.set_nonblocking(true)?;
+
+    let stream = MaybeTlsStream::Plain(MioTcpStream::from_std(stream));
+    let mut poll = Poll::new()?;
+    let mut handshake = match client_with_config(request, stream, Some(config))
+    {
+        Ok((mut ws, _response)) => {
+            poll.registry().register(
+                plain_stream_mut(ws.get_mut())?,
+                WEBSOCKET,
+                Interest::READABLE,
+            )?;
+            return Ok((ws, poll));
+        }
+        Err(HandshakeError::Failure(error)) => return Err(error.into()),
+        Err(HandshakeError::Interrupted(handshake)) => handshake,
+    };
+
+    poll.registry().register(
+        plain_stream_mut(handshake.get_mut().get_mut())?,
+        WEBSOCKET,
+        Interest::READABLE.add(Interest::WRITABLE),
+    )?;
+    loop {
+        let mut events = MioEvents::with_capacity(1);
+        poll.poll(&mut events, None)?;
+        handshake = match handshake.handshake() {
+            Ok((mut ws, _response)) => {
+                poll.registry().reregister(
+                    plain_stream_mut(ws.get_mut())?,
+                    WEBSOCKET,
+                    Interest::READABLE,
+                )?;
+                return Ok((ws, poll));
+            }
+            Err(HandshakeError::Interrupted(handshake)) => handshake,
+            Err(HandshakeError::Failure(error)) => {
+                return Err(error.into());
+            }
+        };
+    }
+}
+
 fn supervise_worker(
     subscribers: &Arc<Mutex<Subscribers>>,
     worker: impl FnOnce() -> Result<()>,
@@ -393,7 +468,7 @@ enum DrainResult {
 }
 
 fn calls_drain(
-    ws: &mut WebSocket<MaybeTlsStream<TcpStream>>,
+    ws: &mut CdpWebSocket,
     requests_rx: &mpmc::Receiver<WorkerRequest>,
     calls_in_flight: &mut CallsInFlight,
 ) -> Result<DrainResult> {
@@ -465,8 +540,8 @@ fn record_retryable_write() {
     RETRYABLE_WRITE_COUNT.fetch_add(1, Ordering::Relaxed);
 }
 
-fn write_nonblocking(
-    ws: &mut WebSocket<MaybeTlsStream<TcpStream>>,
+fn write_nonblocking<Stream: Read + Write>(
+    ws: &mut WebSocket<Stream>,
     message: WsMessage,
 ) -> Result<()> {
     match ws.write(message) {
@@ -481,8 +556,8 @@ fn write_nonblocking(
     }
 }
 
-fn flush_nonblocking(
-    ws: &mut WebSocket<MaybeTlsStream<TcpStream>>,
+fn flush_nonblocking<Stream: Read + Write>(
+    ws: &mut WebSocket<Stream>,
 ) -> Result<bool> {
     match ws.flush() {
         Ok(()) => Ok(false),
@@ -496,7 +571,7 @@ fn flush_nonblocking(
 
 fn set_write_interest(
     poll: &Poll,
-    fd_raw: RawFd,
+    ws: &mut CdpWebSocket,
     registered: &mut bool,
     write_pending: bool,
 ) -> Result<()> {
@@ -509,8 +584,11 @@ fn set_write_interest(
     } else {
         Interest::READABLE
     };
-    poll.registry()
-        .reregister(&mut SourceFd(&fd_raw), WEBSOCKET, interest)?;
+    poll.registry().reregister(
+        plain_stream_mut(ws.get_mut())?,
+        WEBSOCKET,
+        interest,
+    )?;
     *registered = write_pending;
     Ok(())
 }
@@ -674,7 +752,7 @@ fn handle_message(
 }
 
 fn websocket_worker(
-    mut ws: WebSocket<MaybeTlsStream<TcpStream>>,
+    mut ws: CdpWebSocket,
     mut poll: Poll,
     requests_rx: mpmc::Receiver<WorkerRequest>,
     subscribers: Arc<Mutex<Subscribers>>,
@@ -685,10 +763,6 @@ fn websocket_worker(
     // other reason not receiving responses
     let mut calls_in_flight: CallsInFlight = HashMap::new();
     let mut mio_events = MioEvents::with_capacity(16);
-    let fd_raw = match ws.get_ref() {
-        MaybeTlsStream::Plain(stream) => stream.as_raw_fd(),
-        _ => bail!("unsupported stream type"),
-    };
     let mut write_interest_registered = false;
 
     loop {
@@ -701,7 +775,7 @@ fn websocket_worker(
         let mut write_pending = flush_nonblocking(&mut ws)?;
         set_write_interest(
             &poll,
-            fd_raw,
+            &mut ws,
             &mut write_interest_registered,
             write_pending,
         )?;
@@ -747,7 +821,7 @@ fn websocket_worker(
 
             set_write_interest(
                 &poll,
-                fd_raw,
+                &mut ws,
                 &mut write_interest_registered,
                 write_pending,
             )?;
@@ -1198,9 +1272,61 @@ mod tests {
             .unwrap();
 
         assert_eq!(response, TestResponse { received: true });
-        assert!(RETRYABLE_WRITE_COUNT.load(Ordering::Relaxed) > 0);
         connection.close().unwrap();
         server.join().unwrap();
+    }
+
+    #[test]
+    fn retryable_write_keeps_frame_until_writable() {
+        #[derive(Debug)]
+        struct BlockOnce {
+            blocked: bool,
+            written: Vec<u8>,
+        }
+
+        impl Read for BlockOnce {
+            fn read(&mut self, _buf: &mut [u8]) -> std::io::Result<usize> {
+                Err(std::io::ErrorKind::WouldBlock.into())
+            }
+        }
+
+        impl Write for BlockOnce {
+            fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+                if self.blocked {
+                    self.blocked = false;
+                    return Err(std::io::ErrorKind::WouldBlock.into());
+                }
+                self.written.extend_from_slice(buf);
+                Ok(buf.len())
+            }
+
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+
+        RETRYABLE_WRITE_COUNT.store(0, Ordering::Relaxed);
+        let stream = BlockOnce {
+            blocked: true,
+            written: Vec::new(),
+        };
+        // Buffer this small write so it is flushed by the first explicit flush,
+        // which is where the injected WouldBlock occurs.
+        let config = WebSocketConfig::default().write_buffer_size(16 * 1024);
+        let mut ws = WebSocket::from_raw_socket(
+            stream,
+            tungstenite::protocol::Role::Client,
+            Some(config),
+        );
+        write_nonblocking(&mut ws, WsMessage::text("queued")).unwrap();
+        assert_eq!(RETRYABLE_WRITE_COUNT.load(Ordering::Relaxed), 0);
+        assert!(flush_nonblocking(&mut ws).unwrap());
+        assert_eq!(RETRYABLE_WRITE_COUNT.load(Ordering::Relaxed), 1);
+        assert!(!flush_nonblocking(&mut ws).unwrap());
+        assert!(
+            !ws.into_inner().written.is_empty(),
+            "the queued frame was not written after readiness returned"
+        );
     }
 
     #[test]

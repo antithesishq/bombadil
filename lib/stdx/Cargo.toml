@@ -6,6 +6,9 @@ edition.workspace = true
 [dependencies]
 memchr.workspace = true
 
+[target.'cfg(windows)'.dependencies]
+windows-sys.workspace = true
+
 [dev-dependencies]
 hegeltest.workspace = true
 insta.workspace = true

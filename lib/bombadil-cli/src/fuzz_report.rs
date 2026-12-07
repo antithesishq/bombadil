@@ -41,8 +41,12 @@ impl Report<'_> {
     ) -> fmt::Result {
         let command = styled::maybe_italic(format!(
             "{command} {}",
-            bombadil_trace::numbered_trace_path(self.output_path, run_id.0)
-                .display()
+            crate::command_line::quote_path(
+                &bombadil_trace::numbered_trace_path(
+                    self.output_path,
+                    run_id.0
+                )
+            )
         ));
         writeln!(f, "\n  {command}")
     }
@@ -218,20 +222,18 @@ mod tests {
         for error in result.run_errors.keys() {
             assert!(rendered.contains(error));
         }
-        let commands: Vec<&str> = rendered
-            .split("bombadil trace out/run-")
-            .skip(1)
-            .map(|rest| rest.split(".bin").next().unwrap())
-            .collect();
-        if result.run_errors.is_empty() {
-            assert!(commands.is_empty());
+        let Some(run_id) = result.run_errors.values().flatten().min() else {
+            assert!(!rendered.contains("bombadil trace"));
             return;
-        }
-        let [command] = commands[..] else {
-            panic!("expected one command in {rendered:?}");
         };
-        let run_id = RunId(command.parse().unwrap());
-        assert!(result.run_errors.values().any(|ids| ids.contains(&run_id)));
+        let numbered = bombadil_trace::numbered_trace_path(
+            Path::new("out/run.bin"),
+            run_id.0,
+        );
+        assert!(rendered.contains(&format!(
+            "bombadil trace {}",
+            crate::command_line::quote_path(&numbered)
+        )));
     }
 
     #[hegel::test]
@@ -239,26 +241,25 @@ mod tests {
         let result = tc.draw(results().print_as_debug());
         let rendered =
             render(&result, Path::new("out/run.bin"), "inspect").to_string();
-        let commands: Vec<&str> = rendered
-            .split("inspect out/run-")
-            .skip(1)
-            .map(|rest| rest.split(".bin").next().unwrap())
-            .collect();
         for panic in &result.worker_panics {
             assert!(rendered.contains(panic));
         }
 
         let run_ids = result.violation_run_ids();
         if run_ids.is_empty() {
-            assert!(commands.is_empty());
+            assert!(!rendered.contains("bombadil browser inspect"));
             assert!(rendered.contains("no violations"));
             return;
         }
-        let [command] = commands[..] else {
-            panic!("expected one command in {rendered:?}");
-        };
-        let run_id: u64 = command.parse().unwrap();
-        assert!(run_ids.contains(&RunId(run_id)));
+        let run_id = *run_ids.iter().min().unwrap();
+        let numbered = bombadil_trace::numbered_trace_path(
+            Path::new("out/run.bin"),
+            run_id.0,
+        );
+        assert!(rendered.contains(&format!(
+            "inspect {}",
+            crate::command_line::quote_path(&numbered)
+        )));
         assert_eq!(
             rendered.contains("replacing the run ID"),
             run_ids.len() > 1
