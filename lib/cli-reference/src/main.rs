@@ -221,6 +221,11 @@ fn render_definition(output: &mut String, term: &str, arg: &Arg) -> Result<()> {
         paragraphs.push(format!("Default: `{default}`"));
     }
     writeln!(output, "`{term}`")?;
+    // Pandoc 3.8 and later only keeps the paragraphs of a definition apart
+    // when a blank line separates it from the term.
+    if paragraphs.len() > 1 {
+        writeln!(output)?;
+    }
     for (index, paragraph) in paragraphs.iter().enumerate() {
         let marker = if index == 0 { ":   " } else { "    " };
         writeln!(output, "{marker}{paragraph}\n")?;
