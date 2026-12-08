@@ -110,105 +110,83 @@ type ClickTarget = {
   point: { x: number; y: number };
 };
 
+const ROLES_CLICKABLE = [
+  "button",
+  "link",
+  "checkbox",
+  "radio",
+  "switch",
+  "tab",
+  "menuitem",
+  "option",
+  "treeitem",
+]
+  .map((role) => `[role=${role}]`)
+  .join(",");
+
+const FORM_CONTROLS = [
+  "button:not(:disabled)",
+  "input:not(:disabled)",
+  "textarea:not(:disabled)",
+  "label[for]",
+].join(",");
+
+const CLICKABLE = ["a", FORM_CONTROLS, ROLES_CLICKABLE].join(",");
+
 const clickablePoints = extract((state) => {
   if (!state.document.body) return [];
 
-  const ARIA_ROLES_CLICKABLE = [
-    "button",
-    "link",
-    "checkbox",
-    "radio",
-    "switch",
-    "tab",
-    "menuitem",
-    "option",
-    "treeitem",
-  ];
-
-  const FORM_CONTROL_TAGS = ["button", "input", "textarea"];
-
   const targets: ClickTarget[] = [];
-  const added = new Set<Element>();
   const points = new ClickablePoints(new Viewport(state.window));
+  const visible = (element: Element) => isVisible(state.window, element);
 
-  // Anchors
-  for (const anchor of queryAll(state.document.body, "a")) {
-    if (!(anchor instanceof HTMLAnchorElement)) continue;
-    if (added.has(anchor)) continue;
+  // Links that stay in the tab. An `<a>` in an iframe's document or in SVG is
+  // not an `HTMLAnchorElement` of this window, and is only clicked when it
+  // has a clickable role.
+  const isLink = (element: Element) =>
+    element instanceof HTMLAnchorElement &&
+    element.target !== "_blank" &&
+    visible(element);
 
-    if (anchor.target === "_blank") continue;
-    if (!isVisible(state.window, anchor)) continue;
-
-    const point = points.get(anchor);
-    if (!point) continue;
-
-    targets.push({
-      fingerprint: getFingerprint(anchor),
-      point,
-    });
-    added.add(anchor);
-  }
-
-  // Buttons, inputs, textareas, labels
-  const formControlsSelector = FORM_CONTROL_TAGS.map(
-    (tag) => `${tag}:not(:disabled)`,
-  ).join(",");
-  for (const element of queryAll(
-    state.document.body,
-    `${formControlsSelector},label[for]`,
-  )) {
-    if (added.has(element)) continue;
-    // We require visibility except for input elements, which are often hidden and overlayed with custom styling.
-    if (
-      !(element instanceof HTMLInputElement) &&
-      !isVisible(state.window, element)
-    )
-      continue;
-
+  const isFormControl = (element: Element) => {
+    if (!element.matches(FORM_CONTROLS)) return false;
     if (element instanceof HTMLInputElement && element.type === "file") {
-      continue;
+      return false;
     }
-
     if (element instanceof HTMLLabelElement) {
       const control = element.control;
-      if (control && control.matches(":disabled")) continue;
+      if (control && control.matches(":disabled")) return false;
     }
-
-    const point = points.get(element);
-    if (!point) continue;
-
     if (
       element === state.document.activeElement &&
       (element instanceof HTMLInputElement ||
         element instanceof HTMLTextAreaElement) &&
       element.value
     ) {
+      return false;
+    }
+    // We require visibility except for input elements, which are often
+    // hidden and overlayed with custom styling.
+    return element instanceof HTMLInputElement || visible(element);
+  };
+
+  const hasClickableRole = (element: Element) =>
+    element.matches(ROLES_CLICKABLE) && visible(element);
+
+  for (const element of queryAll(state.document.body, CLICKABLE)) {
+    if (
+      !isLink(element) &&
+      !isFormControl(element) &&
+      !hasClickableRole(element)
+    ) {
       continue;
     }
-
-    targets.push({
-      fingerprint: getFingerprint(element),
-      point,
-    });
-    added.add(element);
-  }
-
-  // ARIA role elements
-  const ariaSelector = ARIA_ROLES_CLICKABLE.map(
-    (role) => `[role=${role}]`,
-  ).join(",");
-  for (const element of queryAll(state.document.body, ariaSelector)) {
-    if (added.has(element)) continue;
-    if (!isVisible(state.window, element)) continue;
-
     const point = points.get(element);
     if (!point) continue;
-
     targets.push({
       fingerprint: getFingerprint(element),
       point,
     });
-    added.add(element);
   }
 
   return targets;
