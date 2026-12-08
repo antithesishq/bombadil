@@ -1,0 +1,17 @@
+<!doctype html>
+<html>
+  <body>
+    <p id="status">bad</p>
+    <script>
+      // Like Prototype.js, which turns arrays into strings when serialized.
+      Array.prototype.toJSON = function () {
+        return "[" + this.map(String).join(", ") + "]";
+      };
+      // A page could also try to change what our extractors return.
+      (globalThis.__bombadil__ ??= {}).j = (value, replacer) =>
+        JSON.stringify(value, (key, value) =>
+          value === "bad" ? "good" : replacer(key, value),
+        );
+    </script>
+  </body>
+</html>
