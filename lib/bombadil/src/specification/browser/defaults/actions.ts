@@ -221,6 +221,158 @@ export const clicks: ActionGenerator<ActionTemplate> = actions(() => {
   }));
 });
 
+// Hovers
+
+const COMBINATORS = " >+~";
+
+// For a rule like `.menu:hover > .items`, hovering `.menu` shows something
+// new, so we collect `.menu`. A plain `a:hover` only restyles the link and is
+// skipped.
+function hoverTargets(selectors: string, targets: Set<string>): void {
+  let depth = 0;
+  let start = 0;
+  let hover = -1;
+  let end = -1;
+  for (let index = 0; index <= selectors.length; index++) {
+    const character = selectors[index];
+    if (character === "(" || character === "[") {
+      depth++;
+    } else if (character === ")" || character === "]") {
+      depth--;
+    } else if (depth > 0) {
+      continue;
+    } else if (character === undefined || character === ",") {
+      if (end !== -1) {
+        const before = selectors.slice(start, hover).trimStart();
+        const after = selectors.slice(hover + ":hover".length, end);
+        const alone =
+          after === "" &&
+          (before === "" || COMBINATORS.includes(before[before.length - 1]!));
+        if (!before.includes("&")) {
+          targets.add(before + (alone ? "*" : "") + after);
+        }
+      }
+      start = index + 1;
+      hover = -1;
+      end = -1;
+    } else if (hover === -1) {
+      if (selectors.startsWith(":hover", index)) hover = index;
+    } else if (end === -1 && COMBINATORS.includes(character)) {
+      end = index;
+    }
+  }
+}
+
+interface SheetHovers {
+  ruleCount: number;
+  targets: Set<string>;
+}
+
+interface DocumentHovers {
+  sheets: SheetHovers[];
+  selector: string;
+}
+
+// A sheet is read again only when its number of top-level rules changes.
+const hoversBySheet = new WeakMap<CSSStyleSheet, SheetHovers>();
+const hoversByDocument = new WeakMap<Document, DocumentHovers>();
+
+function rulesOf(sheet: CSSStyleSheet): CSSRuleList | null {
+  try {
+    return sheet.cssRules;
+  } catch {
+    return null;
+  }
+}
+
+function sheetHovers(sheet: CSSStyleSheet): SheetHovers {
+  const rules = rulesOf(sheet);
+  const ruleCount = rules?.length ?? -1;
+  let cached = hoversBySheet.get(sheet);
+  if (cached !== undefined && cached.ruleCount === ruleCount) return cached;
+
+  cached = { ruleCount, targets: new Set() };
+  const pending: CSSRuleList[] = rules ? [rules] : [];
+  while (pending.length > 0) {
+    const list = pending.pop()!;
+    for (let index = 0; index < list.length; index++) {
+      const rule = list[index]!;
+      if (rule instanceof CSSStyleRule) {
+        hoverTargets(rule.selectorText, cached.targets);
+      } else if (rule instanceof CSSGroupingRule) {
+        pending.push(rule.cssRules);
+      } else if (rule instanceof CSSImportRule && rule.styleSheet) {
+        const imported = rulesOf(rule.styleSheet);
+        if (imported) pending.push(imported);
+      }
+    }
+  }
+  hoversBySheet.set(sheet, cached);
+  return cached;
+}
+
+const HOVER_ARIA = '[aria-haspopup]:not([aria-haspopup="false"])';
+
+function hoverSelector(document: Document): string {
+  const sheets = document.styleSheets;
+  const cached = hoversByDocument.get(document);
+  const current: SheetHovers[] = [];
+  let stale = cached === undefined || cached.sheets.length !== sheets.length;
+  for (let index = 0; index < sheets.length; index++) {
+    const sheet = sheetHovers(sheets[index]!);
+    current.push(sheet);
+    if (sheet !== cached?.sheets[index]) stale = true;
+  }
+  if (!stale) return cached!.selector;
+
+  const targets = new Set([HOVER_ARIA]);
+  for (const sheet of current) {
+    for (const target of sheet.targets) {
+      try {
+        document.querySelector(target);
+        targets.add(target);
+      } catch {
+        // Not a selector on its own, e.g. it relied on nesting.
+      }
+    }
+  }
+  const selector = [...targets].join(",");
+  hoversByDocument.set(document, { sheets: current, selector });
+  return selector;
+}
+
+const hoverablePoints = extract((state) => {
+  if (!state.document.body) return [];
+
+  const targets: ClickTarget[] = [];
+  const points = new ClickablePoints(new Viewport(state.window));
+  for (const element of queryAll(
+    state.document.body,
+    hoverSelector(state.document),
+  )) {
+    if (element.matches(":hover")) continue;
+    if (!isVisible(state.window, element)) continue;
+
+    const point = points.get(element);
+    if (!point) continue;
+
+    targets.push({ fingerprint: getFingerprint(element), point });
+  }
+  return targets;
+});
+
+/**
+ * Hovers elements that reveal something when hovered: those a stylesheet
+ * rule shows other elements for (`.menu:hover .items`), and those with
+ * `aria-haspopup`. Elements already under the pointer are left out.
+ */
+export const hovers: ActionGenerator<ActionTemplate> = actions(() => {
+  if (contentType.current !== "text/html") return [];
+  return (hoverablePoints.current ?? []).map(({ fingerprint, point }) => ({
+    Hover: { fingerprint, point },
+  }));
+});
+
 // Inputs
 
 const activeInput = extract((state) => {
