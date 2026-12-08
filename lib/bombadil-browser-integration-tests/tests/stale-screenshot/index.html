@@ -1,0 +1,18 @@
+<!doctype html>
+<html>
+  <head>
+    <title>Stale screenshot</title>
+  </head>
+  <body>
+    <button id="toggle" style="width: 300px; height: 80px">Toggle</button>
+    <div id="text" hidden></div>
+    <script>
+      const text = document.getElementById("text");
+      // Enough text to make a screenshot showing it much larger than one that doesn't.
+      text.textContent = Array.from({ length: 80 }, (_, i) => `word${i}`).join(" ");
+      document.getElementById("toggle").onclick = () => {
+        text.hidden = !text.hidden;
+      };
+    </script>
+  </body>
+</html>

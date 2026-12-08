@@ -1,6 +1,5 @@
 use anyhow::{Context, ensure};
 use anyhow::{Result, anyhow, bail};
-use base64::Engine;
 use bombadil_schema::Time;
 use cdp::MethodType;
 use cdp::types::try_match;
@@ -19,14 +18,14 @@ use log;
 use serde::Deserialize;
 use serde_json as json;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, OnceLock};
 use std::thread;
 use std::time::Duration;
 use url::Url;
 
 use crate::browser::actions::{ActionOptions, BrowserAction};
 use crate::browser::inbox::{InboxReceiver, InboxSender, inbox};
-use crate::browser::screenshots::{FrameControl, ScreencastFrame};
+use crate::browser::screenshots::{FrameControl, Screencast};
 use crate::browser::state::Generation;
 use crate::browser::state::{
     BrowserState, ConsoleEntries, ConsoleEntry, Exception, PendingScreenshot,
@@ -163,7 +162,7 @@ struct BrowserContext {
     target_id: TargetId,
     frame_id: FrameId,
     session_id: SessionId,
-    latest_frame: Arc<Mutex<Option<Arc<ScreencastFrame>>>>,
+    screencast: Screencast,
     frame_control: Option<FrameControl>,
     #[allow(unused, reason = "this is going into the scripts soon")]
     origin: Url,
@@ -239,7 +238,7 @@ impl Browser {
             .frame
             .id;
 
-        let latest_frame = Arc::new(Mutex::new(None));
+        let screencast = Screencast::default();
 
         if frame_control.is_none() {
             screenshots::screencast_start(
@@ -247,7 +246,7 @@ impl Browser {
                 &session_id,
                 browser_options.emulation.width,
                 browser_options.emulation.height,
-                latest_frame.clone(),
+                screencast.clone(),
             )?;
         }
 
@@ -378,7 +377,7 @@ impl Browser {
             target_id: target_id.clone(),
             frame_id: frame_id.clone(),
             session_id: session_id.clone(),
-            latest_frame,
+            screencast,
             frame_control,
             origin: origin.clone(),
             browser_options: browser_options.clone(),
@@ -1475,10 +1474,12 @@ fn start_quiescence_timer(
         context.connection.clone(),
         context.session_id.clone(),
         context.frame_control.clone(),
+        context.screencast.clone(),
+        context.browser_options.virtual_time_policy.is_some(),
         move |result| {
             match result {
-                Ok(quiescence::QuiescedState { elapsed, frame }) => {
-                    if !frame_control && frame.is_none() {
+                Ok(quiescence::QuiescedState { elapsed, has_frame }) => {
+                    if !frame_control && !has_frame {
                         log::debug!(
                             "failed to select new frame for '{reason}' and generation {generation}"
                         );
@@ -1540,19 +1541,17 @@ fn capture_browser_state(
     };
 
     let frame = context
+        .screencast
         .latest_frame
         .lock()
         .expect("failed getting latest frame from mutex")
         .clone();
     match frame {
         Some(frame) => {
-            let data = base64::prelude::BASE64_STANDARD
-                .decode(&frame.data)
-                .map_err(|e| anyhow!("screencast base64 decode failed: {e}"))?;
             state.shared.screenshot =
                 Some(PendingScreenshot::Ready(Screenshot {
                     format: screenshots::SCREENSHOT_FORMAT,
-                    data: data.into(),
+                    data: frame.data.clone(),
                 }));
         }
         None if context.frame_control.is_some() => {}
