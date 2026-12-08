@@ -155,7 +155,7 @@ impl<Rng: TryRng + RngExt> RunStrategy<TerminalSession>
                 let text = styled::markup_to_styled(&markup, test_start);
                 println!(
                     "\n{}\n\n{}\n",
-                    styled::maybe_red(styled::maybe_bold(format!(
+                    styled::red(styled::bold(format_args!(
                         "{} was violated:",
                         violation.name
                     ))),
