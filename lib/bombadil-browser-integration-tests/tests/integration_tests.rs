@@ -114,7 +114,20 @@ struct BrowserIntegrationTest<'a> {
     blocks_hit_expected: bool,
     instrumentation: InstrumentationConfig,
     requires_full_browser: bool,
+    screenshot_check: Option<ScreenshotCheck>,
 }
+
+/// A boolean extractor, and the size a screenshot only exceeds when showing
+/// the page with the extractor being true.
+#[derive(Clone, Copy)]
+struct ScreenshotCheck {
+    extractor: &'static str,
+    bytes: usize,
+}
+
+/// Share of screenshots that may lag behind their state when frames are not
+/// controlled, as a screencast frame can arrive too late.
+const STALE_SCREENSHOTS_SCREENCAST_MAX: f64 = 0.1;
 
 impl<'a> BrowserIntegrationTest<'a> {
     fn new(name: &'a str) -> Self {
@@ -137,6 +150,7 @@ impl<'a> BrowserIntegrationTest<'a> {
             blocks_hit_expected: false,
             instrumentation: InstrumentationConfig::default(),
             requires_full_browser: false,
+            screenshot_check: None,
         }
     }
 
@@ -176,6 +190,15 @@ impl<'a> BrowserIntegrationTest<'a> {
 
     fn specification(mut self, specification: &'a str) -> Self {
         self.specification = Some(specification);
+        self
+    }
+
+    fn expect_fresh_screenshots(
+        mut self,
+        extractor: &'static str,
+        bytes: usize,
+    ) -> Self {
+        self.screenshot_check = Some(ScreenshotCheck { extractor, bytes });
         self
     }
 
@@ -250,6 +273,7 @@ impl<'a> BrowserIntegrationTest<'a> {
             blocks_hit_expected,
             instrumentation,
             requires_full_browser,
+            screenshot_check,
         } = self;
         setup();
         let _guard = acquire();
@@ -430,7 +454,8 @@ impl<'a> BrowserIntegrationTest<'a> {
             grant_permissions,
             extra_headers,
             cookies,
-            virtual_time_policy: Some(
+            // The screenshot check needs the page's clock to be the real one.
+            virtual_time_policy: screenshot_check.is_none().then_some(
                 bombadil_browser::browser_options::VirtualTimePolicy::Advance,
             ),
         };
@@ -456,13 +481,16 @@ impl<'a> BrowserIntegrationTest<'a> {
             violations: CollectedViolations,
             state_times: Arc<Mutex<Vec<SystemTime>>>,
             blocks_hit: Arc<Mutex<BTreeSet<u32>>>,
+            screenshot_check: Option<ScreenshotCheck>,
+            /// Whether each state's screenshot agrees with the extractor.
+            screenshots_fresh: Arc<Mutex<Vec<bool>>>,
         }
 
         impl TraceWriter<BrowserSession> for ViolationsCollectingTraceWriter {
             fn write(
                 &mut self,
                 state: &bombadil_browser::browser::state::BrowserState,
-                _snapshots: &[bombadil::specification::domain::Snapshot],
+                snapshots: &[bombadil::specification::domain::Snapshot],
                 violations: &[bombadil::runner::PropertyViolation],
                 _actions_available: &bombadil::tree::Leaves<
                     '_,
@@ -480,6 +508,22 @@ impl<'a> BrowserIntegrationTest<'a> {
                     .lock()
                     .expect("failed to acquire lock for collected violations")
                     .extend_from_slice(violations);
+                if let Some(check) = self.screenshot_check
+                    && let Some(snapshot) = snapshots.iter().find(|snapshot| {
+                        snapshot.name.as_deref() == Some(check.extractor)
+                    })
+                {
+                    let expected = snapshot.value.as_bool().ok_or(anyhow!(
+                        "extractor {} is not a boolean",
+                        check.extractor
+                    ))?;
+                    let shown =
+                        state.screenshot.get()?.data.len() > check.bytes;
+                    self.screenshots_fresh
+                        .lock()
+                        .expect("failed to acquire lock for screenshots")
+                        .push(shown == expected);
+                }
                 if action_previous.is_some() {
                     self.blocks_hit
                         .lock()
@@ -490,7 +534,10 @@ impl<'a> BrowserIntegrationTest<'a> {
             }
         }
 
-        let trace_writer = ViolationsCollectingTraceWriter::default();
+        let trace_writer = ViolationsCollectingTraceWriter {
+            screenshot_check,
+            ..Default::default()
+        };
 
         enum Outcome {
             Success,
@@ -623,6 +670,24 @@ impl<'a> BrowserIntegrationTest<'a> {
             assert!(
                 !blocks_hit_expected || !blocks_hit.is_empty(),
                 "no block hit after an action"
+            );
+        }
+
+        if screenshot_check.is_some() {
+            let fresh = trace_writer.screenshots_fresh.lock().unwrap();
+            let stale = fresh.iter().filter(|fresh| !**fresh).count();
+            let stale_max = match chrome_variant(requires_full_browser) {
+                chromium::locate::ChromeVariant::HeadlessShell => 0.0,
+                chromium::locate::ChromeVariant::Full => {
+                    STALE_SCREENSHOTS_SCREENCAST_MAX
+                }
+            };
+            log::info!("{stale} of {} screenshots stale", fresh.len());
+            assert!(fresh.len() > 10, "too few states: {}", fresh.len());
+            assert!(
+                stale as f64 <= stale_max * fresh.len() as f64,
+                "{stale} of {} screenshots are stale",
+                fresh.len()
             );
         }
 
@@ -958,6 +1023,28 @@ export const scrollSettlesBeforeNextState = always(() => {
     return Math.abs(scrollY.current - expected) < 2;
   });
 });
+"#,
+        )
+        .run();
+}
+
+#[test]
+fn test_screenshot_shows_state() {
+    BrowserIntegrationTest::new("stale-screenshot")
+        .time_limit(Duration::from_secs(5))
+        .expect_fresh_screenshots("textShown", 20_000)
+        .specification(
+            r#"
+import { always } from "@antithesishq/bombadil";
+import { actions, extract } from "@antithesishq/bombadil/browser";
+import { clicks } from "@antithesishq/bombadil/browser/defaults/actions";
+
+const textShown = extract(
+  (state) => !state.document.getElementById("text").hidden,
+);
+
+export const _actions = actions(() => clicks.generate());
+export const ok = always(() => textShown.current || true);
 "#,
         )
         .run();
