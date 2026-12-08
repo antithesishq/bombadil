@@ -208,8 +208,8 @@ impl Drop for ChromiumProcess {
         // Kill the whole process group, including helper processes.
         #[cfg(unix)]
         let result = {
-            // SAFETY: the child leads its own process group.
             let pid = child.id() as libc::pid_t;
+            // SAFETY: the child leads its own process group.
             if unsafe { libc::killpg(pid, libc::SIGKILL) } == 0 {
                 Ok(())
             } else {
@@ -232,7 +232,7 @@ impl Drop for ChromiumProcess {
     }
 }
 
-#[allow(dead_code)]
+#[expect(dead_code, reason = "deserialized in full, read in part")]
 #[derive(Debug, Deserialize)]
 struct ChromiumVersionResponse {
     #[serde(rename = "Browser")]

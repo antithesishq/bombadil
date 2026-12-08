@@ -16,3 +16,6 @@ zstd = { version = "0.13.3", default-features = false }
 hegeltest.workspace = true
 serde = { workspace = true, features = ["derive"] }
 tempfile.workspace = true
+
+[lints]
+workspace = true

@@ -1,4 +1,4 @@
-#![allow(dead_code)]
+#![expect(dead_code, reason = "the enums exist only to be counted")]
 
 use std::fmt::Debug;
 
@@ -31,7 +31,10 @@ enum Discriminants {
 enum Attributes {
     #[doc = "a, b"]
     A,
-    #[allow(unused)]
+    #[expect(
+        unused,
+        reason = "checks that attributes on variants are accepted"
+    )]
     B { x: u8 },
 }
 

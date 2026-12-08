@@ -15,7 +15,10 @@ use crate::browser_options::BrowserOptions;
 use crate::driver::{BrowserDriver, BrowserSession, DebuggerOptions};
 use crate::instrumentation::BlockRegistry;
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "each argument is an independent part of the run"
+)]
 pub fn launch<
     S: RunStrategy<BrowserSession>,
     Writer: TraceWriter<BrowserSession>,

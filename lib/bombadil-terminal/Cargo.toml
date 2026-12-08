@@ -26,3 +26,6 @@ env_logger.workspace = true
 hegeltest.workspace = true
 stdx-derive = { path = "../stdx-derive" }
 tempfile.workspace = true
+
+[lints]
+workspace = true

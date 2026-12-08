@@ -13,3 +13,6 @@ hotpath.workspace = true
 [dev-dependencies]
 anyhow.workspace = true
 hegeltest.workspace = true
+
+[lints]
+workspace = true

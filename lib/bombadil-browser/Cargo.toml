@@ -47,3 +47,6 @@ indoc.workspace = true
 insta.workspace = true
 hegeltest.workspace = true
 stdx-derive = { path = "../stdx-derive" }
+
+[lints]
+workspace = true

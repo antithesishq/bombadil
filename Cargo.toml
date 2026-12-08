@@ -97,6 +97,14 @@ web-sys = "0.3"
 yew = "0.23"
 zerocopy = { version = "0.8.57", features = ["derive"] }
 
+[workspace.lints.clippy]
+allow_attributes = "deny"
+allow_attributes_without_reason = "deny"
+exit = "deny"
+iter_over_hash_type = "deny"
+match_wildcard_for_single_variants = "deny"
+undocumented_unsafe_blocks = "deny"
+
 [profile.release]
 opt-level = "z"
 lto = true

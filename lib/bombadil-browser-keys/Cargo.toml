@@ -6,3 +6,6 @@ edition.workspace = true
 [lib]
 name = "bombadil_browser_keys"
 path = "src/lib.rs"
+
+[lints]
+workspace = true

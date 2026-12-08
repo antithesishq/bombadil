@@ -103,7 +103,7 @@ impl TryInto<BrowserActionTemplate> for JsAction {
             JsAction::DoubleClick {
                 fingerprint,
                 point,
-                #[allow(deprecated)]
+                #[expect(deprecated, reason = "still accepted, with a warning")]
                 delay_millis,
             } => {
                 if delay_millis.is_some() {
@@ -122,7 +122,7 @@ impl TryInto<BrowserActionTemplate> for JsAction {
             },
             JsAction::TypeText {
                 text,
-                #[allow(deprecated)]
+                #[expect(deprecated, reason = "still accepted, with a warning")]
                 delay_millis,
             } => {
                 if delay_millis.is_some() {
@@ -383,13 +383,10 @@ mod tests {
             |fingerprint, point| BrowserAction::Click { fingerprint, point },
         ),
         (
-            |fingerprint, point| {
-                #[allow(deprecated)]
-                JsAction::DoubleClick {
-                    fingerprint,
-                    point,
-                    delay_millis: None,
-                }
+            |fingerprint, point| JsAction::DoubleClick {
+                fingerprint,
+                point,
+                delay_millis: None,
             },
             |fingerprint, point| BrowserAction::DoubleClick {
                 fingerprint,
@@ -581,7 +578,10 @@ mod tests {
         let json = r#"{"TypeText": {"text": "Email", "delayMillis": 43.0}}"#;
         let action: JsAction = serde_json::from_str(json).unwrap();
         match action {
-            #[allow(deprecated)]
+            #[expect(
+                deprecated,
+                reason = "the deprecated field must still parse"
+            )]
             JsAction::TypeText {
                 delay_millis,
                 text: JsStringGenerator::Email,

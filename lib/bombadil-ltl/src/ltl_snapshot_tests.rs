@@ -650,7 +650,7 @@ fn test_always_with_outer_thunk_preserves_snapshots() {
                 let name = match variable {
                     Variable::Y => "y_val",
                     Variable::Z => "z_val",
-                    _ => unreachable!(),
+                    Variable::X => unreachable!(),
                 };
                 Ok((
                     Formula::Pure {

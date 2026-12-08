@@ -47,7 +47,10 @@ pub mod state;
 mod workers;
 
 #[derive(Debug)]
-#[allow(clippy::large_enum_variant)]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "boxing the state would cost an allocation per event"
+)]
 pub enum BrowserEvent {
     StateChanged(BrowserState),
     Error(Arc<anyhow::Error>),
@@ -107,7 +110,6 @@ impl std::fmt::Debug for InnerStateKind {
 }
 
 #[derive(Clone, Debug)]
-#[allow(clippy::large_enum_variant)]
 enum InnerEvent {
     StateRequested(StateRequestReason, Generation),
     Loaded,
@@ -165,7 +167,6 @@ struct BrowserContext {
     session_id: SessionId,
     latest_frame: Arc<Mutex<Option<Arc<ScreencastFrame>>>>,
     frame_control: Option<FrameControl>,
-    #[allow(unused, reason = "this is going into the scripts soon")]
     origin: Url,
     browser_options: BrowserOptions,
 }

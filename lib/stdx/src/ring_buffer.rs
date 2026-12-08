@@ -19,6 +19,8 @@ impl<T, const N: usize> RingBuffer<T, N> {
 
     pub fn push(&mut self, value: T) -> Option<T> {
         let evicted = if self.len == N {
+            // SAFETY: the buffer is full, so the slot at `head` is
+            // initialized. Advancing `head` means it is not read again.
             let evicted = unsafe { self.data[self.head].assume_init_read() };
             self.head = (self.head + 1) % N;
             Some(evicted)
@@ -35,6 +37,8 @@ impl<T, const N: usize> RingBuffer<T, N> {
         if self.len == 0 {
             return None;
         }
+        // SAFETY: `len > 0`, so the slot at `head` is initialized. Advancing
+        // `head` means it is not read again.
         let value = unsafe { self.data[self.head].assume_init_read() };
         self.head = (self.head + 1) % N;
         self.len -= 1;
@@ -52,6 +56,7 @@ impl<T, const N: usize> RingBuffer<T, N> {
 
     pub fn first(&self) -> Option<&T> {
         if self.len > 0 {
+            // SAFETY: `len > 0`, so the slot at `head` is initialized.
             Some(unsafe { self.data[self.head].assume_init_ref() })
         } else {
             None
@@ -60,6 +65,7 @@ impl<T, const N: usize> RingBuffer<T, N> {
     pub fn last(&self) -> Option<&T> {
         if self.len > 0 {
             let index = if self.tail == 0 { N - 1 } else { self.tail - 1 };
+            // SAFETY: `len > 0`, so the slot before `tail` is initialized.
             Some(unsafe { self.data[index].assume_init_ref() })
         } else {
             None
@@ -124,6 +130,8 @@ impl<'a, T, const N: usize> Iterator for Iter<'a, T, N> {
         let index = (self.buffer.head + self.current) % N;
         self.current += 1;
         self.remaining -= 1;
+        // SAFETY: the index is within the `remaining` slots counted from
+        // `head`, which are initialized.
         Some(unsafe { self.buffer.data[index].assume_init_ref() })
     }
 

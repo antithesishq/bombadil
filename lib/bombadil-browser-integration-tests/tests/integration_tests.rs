@@ -140,7 +140,7 @@ impl<'a> BrowserIntegrationTest<'a> {
         }
     }
 
-    #[allow(dead_code, reason = "can be overridden to reproduce failures")]
+    #[expect(dead_code, reason = "can be overridden to reproduce failures")]
     fn seed(mut self, seed: u64) -> Self {
         self.seed = seed;
         self

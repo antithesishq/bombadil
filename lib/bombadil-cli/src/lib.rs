@@ -1,3 +1,5 @@
+#![expect(clippy::exit, reason = "the command line interface sets exit codes")]
+
 mod action_templates;
 mod browser;
 mod browser_trace;
@@ -21,7 +23,7 @@ pub struct Cli {
 }
 
 #[derive(clap::Subcommand)]
-#[allow(clippy::large_enum_variant)]
+#[expect(clippy::large_enum_variant, reason = "parsed once at startup")]
 enum Command {
     /// Property-based testing for web UIs
     Browser {

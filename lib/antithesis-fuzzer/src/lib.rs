@@ -27,6 +27,7 @@ pub fn init_coverage_module(
 ) -> usize {
     let c_str = CString::new(symbol_file_name)
         .expect("NUL terminator in symbol_file_name");
+    // SAFETY: `c_str` is NUL-terminated and outlives the call.
     let offset =
         unsafe { antithesis_init_coverage_module(edge_count, c_str.as_ptr()) };
     log::debug!(
@@ -37,6 +38,8 @@ pub fn init_coverage_module(
 
 pub fn notify_coverage(edge_index: usize) {
     log::debug!("notify_coverage({edge_index:?})");
+    // SAFETY: the shim takes the index by value and does nothing unless
+    // libvoidstar was loaded.
     unsafe { antithesis_notify_coverage(edge_index) }
 }
 
@@ -45,5 +48,7 @@ pub fn mark_state_boundary() {
     // fuzzer that this is the boundary of a state,
     // from where it may fork off and try other entropy
     // input.
+    // SAFETY: the shim takes no arguments and does nothing unless
+    // libvoidstar was loaded.
     let _ = unsafe { antithesis_fuzz_getchar() };
 }

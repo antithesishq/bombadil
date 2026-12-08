@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 use crate::driver::FromGeneratedAction;
 use crate::specification::js::{
@@ -23,7 +23,7 @@ use crate::specification::domain::{BombadilDomain, Snapshot, UniqueSnapshots};
 
 #[derive(Clone)]
 pub struct StepResult<'a, A> {
-    properties: &'a HashMap<String, Property>,
+    properties: &'a BTreeMap<String, Property>,
     pub actions: Tree<A>,
     pub all_definite: bool,
 }
@@ -47,8 +47,8 @@ impl<A> StepResult<'_, A> {
 pub struct Verifier {
     context: Context,
     bombadil_exports: BombadilExports,
-    properties: HashMap<String, Property>,
-    action_generators: HashMap<String, ActionGenerator>,
+    properties: BTreeMap<String, Property>,
+    action_generators: BTreeMap<String, ActionGenerator>,
     extractors: Extractors,
 }
 
@@ -154,9 +154,9 @@ impl Verifier {
         let specification_export_keys =
             specification_exports_obj.own_property_keys(&mut context)?;
 
-        let mut properties: HashMap<String, Property> = HashMap::new();
-        let mut action_generators: HashMap<String, ActionGenerator> =
-            HashMap::new();
+        let mut properties: BTreeMap<String, Property> = BTreeMap::new();
+        let mut action_generators: BTreeMap<String, ActionGenerator> =
+            BTreeMap::new();
         for key in specification_export_keys {
             let value =
                 specification_exports_obj.get(key.clone(), &mut context)?;

@@ -49,3 +49,6 @@ terminal = ["dep:bombadil-terminal"]
 hotpath = ["hotpath/hotpath"]
 hotpath-cpu = ["hotpath/hotpath-cpu"]
 hotpath-alloc = ["hotpath/hotpath-alloc"]
+
+[lints]
+workspace = true

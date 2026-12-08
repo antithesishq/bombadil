@@ -41,3 +41,6 @@ url = { workspace = true, features = ["serde"] }
 indoc.workspace = true
 insta.workspace = true
 hegeltest.workspace = true
+
+[lints]
+workspace = true

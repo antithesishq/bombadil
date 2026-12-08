@@ -3,7 +3,7 @@ use bombadil_schema::Time;
 use crossbeam_channel as mpmc;
 use std::{
     cell::RefCell,
-    collections::{BTreeMap, BTreeSet, HashMap},
+    collections::{BTreeMap, BTreeSet},
     fmt::{Display, Write as _},
     hash::{DefaultHasher, Hasher},
     io::Write,
@@ -613,7 +613,7 @@ struct FuzzStrategy<Rng, Session: InterfaceSession, Inner> {
     mode: FuzzMode,
 
     /// The templates swarm testing left out, for debug logging.
-    excluded: RefCell<HashMap<u64, Vec<Session::ActionTemplate>>>,
+    excluded: RefCell<BTreeMap<u64, Vec<Session::ActionTemplate>>>,
 }
 
 const SWARM_HASH_BIT_WIDTH: usize = 32;

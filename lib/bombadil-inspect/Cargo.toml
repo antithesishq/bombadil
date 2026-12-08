@@ -30,3 +30,6 @@ yew = { workspace = true, features = ["csr"] }
 
 [lib]
 crate-type = ["cdylib"]
+
+[lints]
+workspace = true

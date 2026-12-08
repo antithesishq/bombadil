@@ -48,6 +48,7 @@ struct GridCapture {
 
 impl Finalize for GridCapture {}
 
+// SAFETY: there are no garbage-collected pointers to trace.
 unsafe impl Trace for GridCapture {
     empty_trace!();
 }
@@ -199,7 +200,8 @@ fn grid_function(
         state: Arc::clone(state),
         kind,
     };
-    // `GridCapture` holds no garbage-collected pointers (see the empty `Trace` impl).
+    // SAFETY: `GridCapture` holds no garbage-collected pointers (see the
+    // empty `Trace` impl).
     unsafe { NativeFunction::from_closure_with_captures(function, capture) }
 }
 
