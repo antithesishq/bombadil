@@ -88,16 +88,18 @@ function consoleMessage(args: ConsoleEntry["args"]): string {
 // arguments and its stack trace.
 const consoleErrorEntries = extract((state) =>
   state.console.filter((entry) => entry.level === "error"),
-);
+).setStateKeyBehavior("excluded");
 
 // Only Quest needs this. It tells states apart by their console errors, and
 // the full entries are too detailed for that.
-const consoleErrors = consoleErrorEntries.map((entries) =>
-  entries.map((entry) => ({
-    level: "error" as const,
-    message: consoleMessage(entry.args),
-  })),
-);
+const consoleErrors = consoleErrorEntries
+  .map((entries) =>
+    entries.map((entry) => ({
+      level: "error" as const,
+      message: consoleMessage(entry.args),
+    })),
+  )
+  .setStateKeyBehavior("excluded");
 
 export const noConsoleErrors: Formula = always(
   () => consoleErrors.current?.length === 0,

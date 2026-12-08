@@ -13,6 +13,7 @@ pub struct Snapshot {
     pub name: Option<String>,
     pub value: json::Value,
     pub time: Time,
+    pub excluded: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Default)]
