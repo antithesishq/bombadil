@@ -20,16 +20,16 @@ fn format_pointer_action<F64: Format>(
     write!(
         f,
         "{} <{}> (x: {}, y: {}",
-        styled::maybe_bold(verb.to_string()),
+        styled::bold(verb),
         fingerprint.tag,
-        styled::maybe_blue(format!("{}", Formatted(&point.x))),
-        styled::maybe_blue(format!("{}", Formatted(&point.y))),
+        styled::blue(Formatted(&point.x)),
+        styled::blue(Formatted(&point.y)),
     )?;
     if let Some(content) = &fingerprint.text_content {
         write!(
             f,
             ", content: {}",
-            styled::maybe_blue(format!("{content:?}"))
+            styled::blue(format_args!("{content:?}"))
         )?;
     }
     write!(f, ")")
@@ -41,20 +41,16 @@ impl<U8: Format, U16: Format, U64: Format, F64: Format, Text: Format> Format
     fn format(&self, f: &mut Formatter) -> Result<(), std::fmt::Error> {
         match self {
             BrowserAction::Back => {
-                write!(f, "{}", styled::maybe_bold("Going back".to_string()))
+                write!(f, "{}", styled::bold("Going back"))
             }
             BrowserAction::Forward => {
-                write!(f, "{}", styled::maybe_bold("Going forward".to_string()))
+                write!(f, "{}", styled::bold("Going forward"))
             }
             BrowserAction::Reload => {
-                write!(
-                    f,
-                    "{}",
-                    styled::maybe_bold("Reloading page".to_string())
-                )
+                write!(f, "{}", styled::bold("Reloading page"))
             }
             BrowserAction::Wait => {
-                write!(f, "{}", styled::maybe_bold("Waiting".to_string()))
+                write!(f, "{}", styled::bold("Waiting"))
             }
             BrowserAction::Click { fingerprint, point } => {
                 format_pointer_action(f, "Clicking", fingerprint, point)
@@ -69,8 +65,8 @@ impl<U8: Format, U16: Format, U64: Format, F64: Format, Text: Format> Format
                 write!(
                     f,
                     "{} {}",
-                    styled::maybe_bold("Typing".to_string()),
-                    styled::maybe_blue(format!("{}", Formatted(text))),
+                    styled::bold("Typing"),
+                    styled::blue(Formatted(text)),
                 )
             }
             BrowserAction::PressKey { code } => {
@@ -78,29 +74,29 @@ impl<U8: Format, U16: Format, U64: Format, F64: Format, Text: Format> Format
                 write!(
                     f,
                     "{} {} (code: {})",
-                    styled::maybe_bold("Pressing".to_string()),
+                    styled::bold("Pressing"),
                     key,
-                    styled::maybe_blue(format!("{code}"))
+                    styled::blue(code)
                 )
             }
             BrowserAction::Scroll { origin, delta } => {
                 write!(
                     f,
                     "{} (x: {}, y: {}, delta x: {}, delta y: {})",
-                    styled::maybe_bold("Scrolling".to_string()),
-                    styled::maybe_blue(format!("{}", Formatted(&origin.x))),
-                    styled::maybe_blue(format!("{}", Formatted(&origin.y))),
-                    styled::maybe_blue(format!("{}px", Formatted(&delta.x))),
-                    styled::maybe_blue(format!("{}px", Formatted(&delta.y)))
+                    styled::bold("Scrolling"),
+                    styled::blue(Formatted(&origin.x)),
+                    styled::blue(Formatted(&origin.y)),
+                    styled::blue(format_args!("{}px", Formatted(&delta.x))),
+                    styled::blue(format_args!("{}px", Formatted(&delta.y)))
                 )
             }
             BrowserAction::SetFileInputFiles { selector, files } => {
                 write!(
                     f,
                     "{} {} with {} file(s)",
-                    styled::maybe_bold("Setting file input".to_string()),
-                    styled::maybe_blue(format!("{:?}", selector)),
-                    styled::maybe_blue(format!("{}", files.len()))
+                    styled::bold("Setting file input"),
+                    styled::blue(format_args!("{:?}", selector)),
+                    styled::blue(files.len())
                 )
             }
             BrowserAction::MouseDrag {
@@ -112,32 +108,29 @@ impl<U8: Format, U16: Format, U64: Format, F64: Format, Text: Format> Format
                 write!(
                     f,
                     "{} from (x: {}, y: {}) to (x: {}, y: {}) ({} steps, delay: {})",
-                    styled::maybe_bold("Dragging".to_string()),
-                    styled::maybe_blue(format!("{}", Formatted(&from.x))),
-                    styled::maybe_blue(format!("{}", Formatted(&from.y))),
-                    styled::maybe_blue(format!("{}", Formatted(&to.x))),
-                    styled::maybe_blue(format!("{}", Formatted(&to.y))),
-                    styled::maybe_blue(format!("{}", Formatted(steps))),
-                    styled::maybe_blue(format!(
-                        "{}ms",
-                        Formatted(delay_millis)
-                    ))
+                    styled::bold("Dragging"),
+                    styled::blue(Formatted(&from.x)),
+                    styled::blue(Formatted(&from.y)),
+                    styled::blue(Formatted(&to.x)),
+                    styled::blue(Formatted(&to.y)),
+                    styled::blue(Formatted(steps)),
+                    styled::blue(format_args!("{}ms", Formatted(delay_millis)))
                 )
             }
             BrowserAction::SetViewport { width, height } => {
                 write!(
                     f,
                     "{} to {}x{}",
-                    styled::maybe_bold("Setting viewport".to_string()),
-                    styled::maybe_blue(format!("{}", Formatted(width))),
-                    styled::maybe_blue(format!("{}", Formatted(height)))
+                    styled::bold("Setting viewport"),
+                    styled::blue(Formatted(width)),
+                    styled::blue(Formatted(height))
                 )
             }
             BrowserAction::Custom { name, arguments } => {
                 write!(
                     f,
                     "{}({})",
-                    styled::maybe_bold(name.clone()),
+                    styled::bold(name),
                     arguments
                         .iter()
                         .map(|argument| format!("{argument}"))

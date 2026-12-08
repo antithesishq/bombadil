@@ -121,7 +121,7 @@ pub fn print_result(result: &ShrinkResult) {
         ..
     } = result;
     let elapsed = duration::format_duration(*elapsed);
-    println!("\n{}\n", styled::maybe_bold(heading.to_string()));
+    println!("\n{}\n", styled::bold(heading));
     println!("  Property:   {property_name}");
     println!(
         "  Actions:    {trace_length_original} → {trace_length_shrunk} \

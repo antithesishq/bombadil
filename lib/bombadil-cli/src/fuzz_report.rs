@@ -39,12 +39,15 @@ impl Report<'_> {
         command: &str,
         run_id: RunId,
     ) -> fmt::Result {
-        let command = styled::maybe_italic(format!(
-            "{command} {}",
-            bombadil_trace::numbered_trace_path(self.output_path, run_id.0)
-                .display()
-        ));
-        writeln!(f, "\n  {command}")
+        writeln!(
+            f,
+            "\n  {}",
+            styled::italic(format_args!(
+                "{command} {}",
+                bombadil_trace::numbered_trace_path(self.output_path, run_id.0)
+                    .display()
+            ))
+        )
     }
 }
 
@@ -60,7 +63,7 @@ impl Display for Report<'_> {
             0 => format!(" with no violations in {runs}"),
             n => format!(", finding violations in {n} of {runs}"),
         };
-        let heading = styled::maybe_bold(match result.exit_reason {
+        let heading = styled::bold(match result.exit_reason {
             FuzzExitReason::ExitOnViolation => {
                 format!("Fuzzing finished{findings}!")
             }
@@ -76,14 +79,11 @@ impl Display for Report<'_> {
         });
 
         let runs_errored_count = runs_errored_count(result);
-        let heading = if run_ids.is_empty()
-            && result.worker_panics.is_empty()
-            && runs_errored_count == 0
-        {
-            heading
-        } else {
-            styled::maybe_red(heading)
-        };
+        let heading = styled::red(heading).when(
+            !run_ids.is_empty()
+                || !result.worker_panics.is_empty()
+                || runs_errored_count > 0,
+        );
         writeln!(f, "\n{heading}")?;
         for panic in &result.worker_panics {
             writeln!(f, "\nA fuzz worker panicked: {panic}")?;

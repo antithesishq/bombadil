@@ -116,12 +116,10 @@ impl<Rng: TryRng + RngExt> TestStrategy<Rng> {
                     } else {
                         println!(
                             "\n{}\n\n{}\n\n{}\n\n{}\n",
-                            styled::maybe_red(styled::maybe_bold(
-                                "no match for original:".into()
-                            )),
+                            styled::red(styled::bold("no match for original:")),
                             Formatted(&original.action),
-                            styled::maybe_red(styled::maybe_bold(
-                                "in the set of available actions:".into()
+                            styled::red(styled::bold(
+                                "in the set of available actions:"
                             )),
                             available_actions
                                 .iter()
@@ -169,7 +167,7 @@ impl<Rng: TryRng + RngExt> RunStrategy<BrowserSession> for TestStrategy<Rng> {
                 let text = styled::markup_to_styled(&markup, test_start);
                 println!(
                     "\n{}\n\n{}\n",
-                    styled::maybe_red(styled::maybe_bold(format!(
+                    styled::red(styled::bold(format_args!(
                         "{} was violated:",
                         violation.name
                     ))),

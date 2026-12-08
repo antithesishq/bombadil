@@ -30,7 +30,7 @@ use crate::{
         self, ControlFlow, PropertiesState, PropertyViolation, RunStrategy,
     },
     specification::domain::Snapshot,
-    styled::{maybe_bold, maybe_red},
+    styled::{bold, red},
     tree::{Leaves, Tree},
 };
 
@@ -366,7 +366,7 @@ where
             writeln!(
                 buffer,
                 "{}",
-                maybe_bold(format!(
+                bold(format_args!(
                     "{:^6}{SEP}{:^3}{SEP}{:^10}{SEP}{:^6}{SEP}{:^9}{SEP}Action",
                     "Worker", "Run", "Violations", "SPS", "Time"
                 ))
@@ -421,9 +421,7 @@ where
                 writeln!(
                     buffer,
                     "{}\n",
-                    maybe_bold(
-                        "Violated properties (and their run IDs):".to_string()
-                    ),
+                    bold("Violated properties (and their run IDs):"),
                 )?;
             }
             for (property_name, run_ids) in &state.property_violation_run_ids {
@@ -431,7 +429,7 @@ where
                     writeln!(
                         buffer,
                         "{}: {}",
-                        maybe_red(property_name.clone()),
+                        red(property_name),
                         run_ids
                             .iter()
                             .map(|id| format!("{id}"))

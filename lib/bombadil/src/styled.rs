@@ -1,4 +1,5 @@
 use std::collections::VecDeque;
+use std::fmt::{self, Display, Formatter, Write as _};
 
 use bombadil_schema::Time;
 use bombadil_schema::markup::{Layout, Markup, Node};
@@ -109,7 +110,7 @@ pub fn markup_to_styled(tree: &Markup, test_start: Time) -> String {
 fn build_leaf(node: &Node, test_start: Time) -> (String, Layout) {
     match node {
         Node::Text(text) => (text.clone(), Layout::Inline),
-        Node::Code(code) => (maybe_italic(code.to_string()), Layout::Inline),
+        Node::Code(code) => (italic(code).to_string(), Layout::Inline),
         Node::Time(time) => {
             let elapsed = std::time::Duration::from_micros(
                 time.as_micros().saturating_sub(test_start.as_micros()),
@@ -120,12 +121,10 @@ fn build_leaf(node: &Node, test_start: Time) -> (String, Layout) {
                     include_millis: true,
                 },
             );
-            (maybe_bold(formatted), Layout::Inline)
+            (bold(formatted).to_string(), Layout::Inline)
         }
         Node::Keyword(keyword) => (keyword.clone(), Layout::Inline),
-        Node::CodeBlock(code) => {
-            (maybe_italic(code.to_string()), Layout::Block)
-        }
+        Node::CodeBlock(code) => (italic(code).to_string(), Layout::Block),
         Node::SnapshotMarkup { name, value } => {
             let mut s = String::new();
             s.push_str(name);
@@ -201,6 +200,10 @@ fn finalize(frame: Frame) -> (String, Layout) {
     }
 }
 
+fn push_blue(output: &mut String, value: impl Display) {
+    write!(output, "{}", blue(value)).expect("writing to a String");
+}
+
 fn render_json_value(output: &mut String, value: &Value, indent: usize) {
     enum Work<'a> {
         Value { value: &'a Value, indent: usize },
@@ -213,22 +216,23 @@ fn render_json_value(output: &mut String, value: &Value, indent: usize) {
         match work {
             Work::Literal(s) => output.push_str(&s),
             Work::Value { value, indent } => match value {
-                Value::Null => output.push_str(&maybe_blue("null".to_string())),
-                Value::Bool(b) => output.push_str(&maybe_blue(b.to_string())),
-                Value::Number(n) => output.push_str(&maybe_blue(n.to_string())),
+                Value::Null => push_blue(output, "null"),
+                Value::Bool(b) => push_blue(output, b),
+                Value::Number(n) => push_blue(output, n),
                 Value::String(s) => {
                     if is_simple_string(s) {
-                        output.push_str(&maybe_blue(s.to_string()));
+                        push_blue(output, s);
                     } else {
-                        output.push_str(&maybe_blue(
+                        push_blue(
+                            output,
                             serde_json::to_string(s).expect(
                                 "couldn't serialize JSON string as string",
                             ),
-                        ));
+                        );
                     }
                 }
                 Value::Array(items) if items.is_empty() => {
-                    output.push_str(&maybe_blue("[]".to_string()))
+                    push_blue(output, "[]")
                 }
                 Value::Array(items) => {
                     let indent_str = "  ".repeat(indent + 1);
@@ -240,9 +244,7 @@ fn render_json_value(output: &mut String, value: &Value, indent: usize) {
                         stack.push(Work::Literal(format!("\n{indent_str}- ")));
                     }
                 }
-                Value::Object(map) if map.is_empty() => {
-                    output.push_str(&maybe_blue("{}".to_string()))
-                }
+                Value::Object(map) if map.is_empty() => push_blue(output, "{}"),
                 Value::Object(map) => {
                     let mut entries: Vec<_> = map.iter().collect();
                     entries.sort_by_key(|(key, _)| *key);
@@ -315,47 +317,63 @@ pub fn supports_color() -> bool {
     supports_color::on(supports_color::Stream::Stdout).is_some()
 }
 
-pub fn maybe_blue(s: String) -> String {
-    if supports_color() {
-        s.blue().to_string()
-    } else {
-        s
+#[derive(Clone, Copy)]
+enum Style {
+    Blue,
+    Bold,
+    Italic,
+    Red,
+}
+
+/// A value that is written in a style when stdout supports colours.
+pub struct Styled<T> {
+    value: T,
+    style: Option<Style>,
+}
+
+impl<T> Styled<T> {
+    fn new(value: T, style: Style) -> Self {
+        Styled {
+            value,
+            style: supports_color().then_some(style),
+        }
+    }
+
+    /// Drops the style unless `condition` holds.
+    pub fn when(mut self, condition: bool) -> Self {
+        if !condition {
+            self.style = None;
+        }
+        self
     }
 }
-pub fn maybe_bold(s: String) -> String {
-    if supports_color() {
-        s.bold().to_string()
-    } else {
-        s
+
+impl<T: Display> Display for Styled<T> {
+    fn fmt(&self, f: &mut Formatter) -> fmt::Result {
+        match self.style {
+            None => self.value.fmt(f),
+            Some(Style::Blue) => self.value.blue().fmt(f),
+            Some(Style::Bold) => self.value.bold().fmt(f),
+            Some(Style::Italic) => self.value.italic().fmt(f),
+            Some(Style::Red) => self.value.red().fmt(f),
+        }
     }
 }
-pub fn maybe_underline(s: String) -> String {
-    if supports_color() {
-        s.underline().to_string()
-    } else {
-        s
-    }
+
+pub fn blue<T: Display>(value: T) -> Styled<T> {
+    Styled::new(value, Style::Blue)
 }
-pub fn maybe_italic(s: String) -> String {
-    if supports_color() {
-        s.italic().to_string()
-    } else {
-        s
-    }
+
+pub fn bold<T: Display>(value: T) -> Styled<T> {
+    Styled::new(value, Style::Bold)
 }
-pub fn maybe_dimmed(s: String) -> String {
-    if supports_color() {
-        s.dimmed().to_string()
-    } else {
-        s
-    }
+
+pub fn italic<T: Display>(value: T) -> Styled<T> {
+    Styled::new(value, Style::Italic)
 }
-pub fn maybe_red(s: String) -> String {
-    if supports_color() {
-        s.red().to_string()
-    } else {
-        s
-    }
+
+pub fn red<T: Display>(value: T) -> Styled<T> {
+    Styled::new(value, Style::Red)
 }
 
 #[cfg(test)]

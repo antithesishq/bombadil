@@ -158,36 +158,32 @@ impl<U16: Format, String: Format> Format for TerminalAction<U16, String> {
                 write!(
                     f,
                     "{} {}",
-                    styled::maybe_bold("Typing".to_string()),
-                    styled::maybe_blue(format!("{}", Formatted(text))),
+                    styled::bold("Typing"),
+                    styled::blue(Formatted(text)),
                 )
             }
             TerminalAction::Resize { size } => {
                 write!(
                     f,
                     "{} (columns: {}, rows: {})",
-                    styled::maybe_bold("Resizing".to_string()),
-                    styled::maybe_blue(format!("{}", Formatted(&size.columns))),
-                    styled::maybe_blue(format!("{}", Formatted(&size.rows))),
+                    styled::bold("Resizing"),
+                    styled::blue(Formatted(&size.columns)),
+                    styled::blue(Formatted(&size.rows)),
                 )
             }
             TerminalAction::ScrollUp {} => {
-                write!(f, "{}", styled::maybe_bold("Scrolling up".to_string()))
+                write!(f, "{}", styled::bold("Scrolling up"))
             }
             TerminalAction::ScrollDown {} => {
-                write!(
-                    f,
-                    "{}",
-                    styled::maybe_bold("Scrolling down".to_string())
-                )
+                write!(f, "{}", styled::bold("Scrolling down"))
             }
             TerminalAction::Click { row, column } => {
                 write!(
                     f,
                     "{} at row {}, column {}",
-                    styled::maybe_bold("Clicking".to_string()),
-                    styled::maybe_blue(format!("{}", Formatted(row))),
-                    styled::maybe_blue(format!("{}", Formatted(column))),
+                    styled::bold("Clicking"),
+                    styled::blue(Formatted(row)),
+                    styled::blue(Formatted(column)),
                 )
             }
         }

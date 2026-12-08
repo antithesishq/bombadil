@@ -872,7 +872,7 @@ fn browser_test(
             n => format!(", finding {n} violations"),
         };
 
-        let heading = styled::maybe_bold(match exit_reason {
+        let heading = styled::bold(match exit_reason {
             ExitReason::ExitOnViolation => {
                 format!("Test finished{findings}!",)
             }
@@ -893,23 +893,18 @@ fn browser_test(
             }
         });
 
-        if violations_count > 0 {
-            styled::maybe_red(heading)
-        } else {
-            heading
-        }
+        styled::red(heading).when(violations_count > 0)
     };
 
     let output_display = output_path.display();
-    let inspect_command = styled::maybe_italic(format!(
-        "bombadil browser inspect {output_display}"
-    ));
+    let inspect_command =
+        styled::italic(format!("bombadil browser inspect {output_display}"));
     println!(
         "\n{heading}\n\nInspect the test results using:\
          \n\n  {inspect_command}\n",
     );
     if !is_reproduce {
-        let command = styled::maybe_italic(format!(
+        let command = styled::italic(format!(
             "bombadil {} --reproduce {output_display}",
             reproduce_command.args.join(" "),
         ));
@@ -1134,7 +1129,7 @@ fn browser_shrink(
     shrink::print_result(&result);
     println!(
         "Inspect the shrunk trace using:\n\n  {}\n",
-        styled::maybe_italic(format!(
+        styled::italic(format_args!(
             "bombadil browser inspect {}",
             options.output_path.display()
         ))
