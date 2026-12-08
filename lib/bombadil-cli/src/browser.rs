@@ -243,7 +243,9 @@ pub struct TargetOptions {
 
     /// Optional virtual time policy for Chrome, used to speed up execution
     /// of timer-heavy applications. One of: Advance, Pause,
-    /// PauseIfNetworkFetchesPending.
+    /// PauseIfNetworkFetchesPending. With virtual time, screenshots often
+    /// lag a step behind the state unless `--chrome-variant headless-shell`
+    /// is used.
     #[arg(long)]
     pub chrome_virtual_time_policy: Option<VirtualTimePolicy>,
 
