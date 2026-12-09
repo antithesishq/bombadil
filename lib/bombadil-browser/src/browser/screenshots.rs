@@ -1,8 +1,7 @@
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
-use std::time::SystemTime;
-use std::time::{Duration, Instant, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 use anyhow::{Result, anyhow, bail};
 use base64::Engine;
@@ -11,6 +10,7 @@ use cdp_protocol::cdp::browser_protocol::target::SessionId;
 use cdp_protocol::cdp::browser_protocol::{headless_experimental, page};
 use crossbeam_channel as mpmc;
 
+use crate::browser::quiescence::TimeOrigin;
 use crate::browser::state::{PendingScreenshot, Screenshot, ScreenshotFormat};
 
 pub const SCREENSHOT_QUALITY: u8 = 50;
@@ -250,7 +250,7 @@ pub fn screencast_start(
     session_id: &SessionId,
     width: u16,
     height: u16,
-    latest_frame: Arc<Mutex<Option<Arc<ScreencastFrame>>>>,
+    screencast: Screencast,
 ) -> Result<()> {
     let frames = connection.events.subscribe::<page::EventScreencastFrame>();
 
@@ -280,21 +280,19 @@ pub fn screencast_start(
                     // Chrome only sends a frame when something on screen
                     // changed, so the newest frame is still accurate until
                     // the next one arrives.
-                    let timestamp = event
-                        .metadata
-                        .timestamp
-                        .map(|timestamp| {
-                            UNIX_EPOCH
-                                + Duration::from_secs_f64(*timestamp.inner())
-                        })
-                        .unwrap_or_else(SystemTime::now);
-                    *latest_frame
-                        .lock()
-                        .map_err(|_| anyhow!("latest frame lock poisoned"))? =
-                        Some(Arc::new(ScreencastFrame {
-                            timestamp,
-                            data: event.data,
-                        }));
+                    let decoded = base64::prelude::BASE64_STANDARD
+                        .decode(&event.data)
+                        .map_err(|e| {
+                            anyhow!("screencast base64 decode failed: {e}")
+                        })?;
+                    screencast.publish(ScreencastFrame {
+                        time: event
+                            .metadata
+                            .monotonic_timestamp
+                            .as_ref()
+                            .map(|time| *time.inner()),
+                        data: Arc::new(decoded),
+                    })?;
                     connection.post(
                         page::ScreencastFrameAckParams::new(event.session_id),
                         Some(&session_id),
@@ -317,35 +315,47 @@ pub fn screencast_start(
 
 #[derive(Clone, Debug)]
 pub struct ScreencastFrame {
-    pub timestamp: SystemTime,
-    pub data: Binary,
+    /// In seconds on Chrome's monotonic clock, missing in older Chrome versions.
+    pub time: Option<f64>,
+    pub data: Arc<Vec<u8>>,
 }
 
-pub fn screencast_frames(
-    connection: &cdp::Connection,
-) -> Result<mpmc::Receiver<Arc<ScreencastFrame>>> {
-    let (tx, rx) = mpmc::bounded::<Arc<ScreencastFrame>>(32);
-    let frames = connection.events.subscribe::<page::EventScreencastFrame>();
+/// The newest screencast frame, and the listener told of each new one.
+#[derive(Clone, Default)]
+pub struct Screencast {
+    pub latest_frame: Arc<Mutex<Option<Arc<ScreencastFrame>>>>,
+    frame_times: Arc<Mutex<Option<mpmc::Sender<Option<f64>>>>>,
+    pub time_origin: Arc<Mutex<Option<TimeOrigin>>>,
+}
 
-    thread::spawn(move || {
-        while let Ok(Some(event)) = frames.next() {
-            let Some(timestamp) = event.metadata.timestamp else {
-                log::warn!("ignoring screencast frame without timestamp");
-                continue;
-            };
-            let timestamp =
-                UNIX_EPOCH + Duration::from_secs_f64(*timestamp.inner());
-            if tx
-                .send(Arc::new(ScreencastFrame {
-                    data: event.data,
-                    timestamp,
-                }))
-                .is_err()
-            {
-                break;
-            }
+impl Screencast {
+    /// The time of each frame from now on, sent once the frame is the
+    /// latest one, until this is called again.
+    pub fn frame_times(&self) -> Result<mpmc::Receiver<Option<f64>>> {
+        let (tx, rx) = mpmc::unbounded();
+        *self
+            .frame_times
+            .lock()
+            .map_err(|_| anyhow!("frame times lock poisoned"))? = Some(tx);
+        Ok(rx)
+    }
+
+    fn publish(&self, frame: ScreencastFrame) -> Result<()> {
+        let time = frame.time;
+        *self
+            .latest_frame
+            .lock()
+            .map_err(|_| anyhow!("latest frame lock poisoned"))? =
+            Some(Arc::new(frame));
+        let mut frame_times = self
+            .frame_times
+            .lock()
+            .map_err(|_| anyhow!("frame times lock poisoned"))?;
+        if let Some(tx) = &*frame_times
+            && tx.send(time).is_err()
+        {
+            *frame_times = None;
         }
-    });
-
-    Ok(rx)
+        Ok(())
+    }
 }
