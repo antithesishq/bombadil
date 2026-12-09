@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::io::Write;
 use std::path::Path;
 use std::sync::Arc;
@@ -8,16 +9,18 @@ use bombadil::driver::{
     DriverEvent, InterfaceDriver, InterfaceSession, OutputWriter, RunId,
     TraceWriter,
 };
-use bombadil::model::Recorded;
+use bombadil::model::{Recorded, StepError, TemplateRegistry, TraceError};
 use bombadil::runner;
 use bombadil::specification::bundler::bundle;
 use bombadil::specification::verifier::Verifier;
 use bombadil_rpc::action::ExternalAction;
 use bombadil_rpc::driver::ExternalDriver;
 use bombadil_rpc::trace::{
-    ExternalOutputWriter, ExternalTraceWriter, load_trace_actions,
+    ExternalOutputWriter, ExternalTraceEntry, ExternalTraceWriter,
+    load_trace_actions,
 };
 use bombadil_rpc::{ExitReason, ExternalStrategy, ExternalTestMode};
+use bombadil_schema::ActionKey;
 use bombadil_trace::{TraceDriver, TraceFileWriter, open_trace};
 use hegel::{
     TestCase,
@@ -41,10 +44,14 @@ export const counter = actions(() => [
 ]);
 "#;
 
-/// The counter driver, run with the given environment variable assignments.
-fn driver(env: &[&str]) -> (ExternalDriver, Arc<str>, NamedTempFile) {
+fn driver_with_spec(
+    specification_source: &str,
+    env: &[&str],
+) -> (ExternalDriver, Arc<str>, NamedTempFile) {
     let mut specification = NamedTempFile::with_suffix(".ts").unwrap();
-    specification.write_all(SPECIFICATION.as_bytes()).unwrap();
+    specification
+        .write_all(specification_source.as_bytes())
+        .unwrap();
     let specification_bundle: Arc<str> =
         bundle(".", &specification.path().display().to_string())
             .unwrap()
@@ -61,6 +68,11 @@ fn driver(env: &[&str]) -> (ExternalDriver, Arc<str>, NamedTempFile) {
             .collect(),
     };
     (driver, specification_bundle, specification)
+}
+
+/// The counter driver, run with the given environment variable assignments.
+fn driver(env: &[&str]) -> (ExternalDriver, Arc<str>, NamedTempFile) {
+    driver_with_spec(SPECIFICATION, env)
 }
 
 /// A file holding a screenshot for the counter driver to send.
@@ -81,9 +93,24 @@ fn rejects_driver_with_other_protocol_version() {
 }
 
 #[test]
+fn reports_driver_error_during_handshake() {
+    let (driver, _, _specification) =
+        driver(&["INIT_ERROR=emulator not found"]);
+    let error = match driver.new_session(RunId::default()) {
+        Ok(_) => panic!("session started despite handshake error"),
+        Err(error) => error.to_string(),
+    };
+    assert!(error.contains("emulator not found"), "{error}");
+}
+
+#[test]
 fn stops_when_driver_exceeds_its_declared_stall_timeout() {
     let (driver, specification_bundle, _specification) =
-        driver(&["STALL_MS=300"]);
+        driver(&["STALL_MS=300", "STALL_AFTER_ACTION=1"]);
+    let output = tempfile::tempdir().unwrap();
+    let path = output.path().join("trace.bin");
+    let mut trace_writer =
+        ExternalTraceWriter::initialize(path.clone(), false).unwrap();
     let mut strategy = ExternalStrategy {
         rng: StdRng::seed_from_u64(1),
         mode: ExternalTestMode::RandomWalk,
@@ -99,14 +126,68 @@ fn stops_when_driver_exceeds_its_declared_stall_timeout() {
         &mut session,
         &mut strategy,
         Verifier::new(&specification_bundle).unwrap(),
+        &mut trace_writer,
+        None,
+        Arc::new(AtomicBool::new(false)),
+    )
+    .unwrap();
+    drop(trace_writer);
+    assert!(matches!(exit_reason, ExitReason::Stalled));
+    // Far below the default stall timeout of 30 seconds.
+    assert!(started.elapsed() < Duration::from_secs(10));
+
+    let mut reader = open_trace::<ExternalTraceEntry>(&path)
+        .unwrap()
+        .expect_driver(TraceDriver::External)
+        .unwrap();
+    let states: Vec<_> = reader.by_ref().map(|state| state.unwrap()).collect();
+    assert_eq!(states.len(), 1);
+    let error = reader.error::<TraceError<json::Value>>().unwrap().unwrap();
+    assert_eq!(error.error, StepError::Stalled);
+    assert!(error.action.is_some());
+    assert!(error.action_template_key.is_some());
+
+    let loaded = load_trace_actions(&path).unwrap();
+    assert_eq!(loaded.actions.len(), 1);
+    assert_eq!(loaded.actions[0].action.0, error.action.unwrap());
+    assert_eq!(loaded.actions[0].template, error.action_template_key);
+}
+
+#[test]
+fn stops_when_all_properties_are_definite() {
+    let spec = r#"
+import { eventually } from "@antithesishq/bombadil";
+import { actions, extract } from "@antithesishq/bombadil/external";
+
+const count = extract((state: { count: number }) => state.count);
+
+export const reachesTwo = eventually(() => count.current >= 2);
+
+export const increment = actions(() => [{ Increment: { by: 1 } }]);
+"#;
+    let (driver, specification_bundle, _specification) =
+        driver_with_spec(spec, &[]);
+    let mut strategy = ExternalStrategy {
+        rng: StdRng::seed_from_u64(1),
+        mode: ExternalTestMode::RandomWalk,
+        test_start: None,
+        violations_count: 0,
+        exit_on_violation: true,
+        deadline: None,
+        quiet: true,
+    };
+    let mut session = driver.new_session(RunId::default()).unwrap();
+    let exit_reason = runner::run(
+        &mut session,
+        &mut strategy,
+        Verifier::new(&specification_bundle).unwrap(),
         &mut bombadil::driver::NoopTraceWriter,
         None,
         Arc::new(AtomicBool::new(false)),
     )
     .unwrap();
-    assert!(matches!(exit_reason, ExitReason::Stalled));
-    // Far below the default stall timeout of 30 seconds.
-    assert!(started.elapsed() < Duration::from_secs(10));
+    assert!(matches!(exit_reason, ExitReason::AllDefinite));
+    assert_eq!(strategy.violations_count, 0);
 }
 
 #[test]
@@ -193,16 +274,26 @@ fn counter_runs_match_the_model(tc: TestCase) {
         deadline: None,
         quiet: true,
     };
+    let (templates, template_rows) = TemplateRegistry::with_channel();
     let mut session = driver.new_session(RunId::default()).unwrap();
     let exit = runner::run(
         &mut session,
         &mut strategy,
         Verifier::new(&specification_bundle).unwrap(),
         &mut trace_writer,
-        None,
+        Some(&templates),
         Arc::new(AtomicBool::new(false)),
     )
     .unwrap();
+    templates.close();
+    let registered_keys: BTreeSet<ActionKey> = template_rows
+        .iter()
+        .map(|row| {
+            let entry: json::Value = json::from_slice(&row).unwrap();
+            json::from_value(entry["key"].clone()).unwrap()
+        })
+        .collect();
+    assert_eq!(registered_keys.len(), 2);
     assert_eq!(matches!(exit, ExitReason::ExitOnViolation), count > 3);
     assert!(matches!(
         exit,
@@ -211,12 +302,12 @@ fn counter_runs_match_the_model(tc: TestCase) {
     drop(trace_writer);
 
     let mut reader = open_trace::<json::Value>(&path).unwrap();
-    assert_eq!(reader.driver, TraceDriver::Unknown(0xFFFF));
+    assert_eq!(reader.driver, TraceDriver::External);
     let states: Vec<_> = reader.by_ref().map(|state| state.unwrap()).collect();
     assert!(reader.finished());
     assert_eq!(states.len(), expected.len());
-    for (state, (value, action, timestamp, settled, not_applied)) in
-        states.iter().zip(expected)
+    for (index, (state, (value, action, timestamp, settled, not_applied))) in
+        states.iter().zip(expected).enumerate()
     {
         assert_eq!(state.metadata["state"], value);
         assert_eq!(state.metadata["action"], action);
@@ -224,13 +315,37 @@ fn counter_runs_match_the_model(tc: TestCase) {
         assert_eq!(state.metadata["settled"], json!(settled));
         assert_eq!(state.metadata["not_applied"], json!(not_applied));
         assert!(state.metadata.get("blobs").is_none());
+        let available: Vec<(ActionKey, f64)> =
+            json::from_value(state.metadata["actions_available"].clone())
+                .unwrap();
+        assert_eq!(available.len(), 2);
+        for (key, _) in &available {
+            assert!(registered_keys.contains(key));
+        }
+        let action_taken: Option<ActionKey> = state
+            .metadata
+            .get("action_taken")
+            .cloned()
+            .map(|value| json::from_value(value).unwrap());
+        assert_eq!(action_taken.is_some(), index > 0);
+        if let Some(key) = action_taken {
+            assert!(registered_keys.contains(&key));
+        }
         assert_eq!(
             state.payload.as_deref(),
             (value["count"] == 0).then_some(png.as_slice())
         );
     }
     let trace = load_trace_actions(&path).unwrap();
-    assert_eq!(trace.actions, actions);
+    assert_eq!(trace.actions.len(), actions.len());
+    for (loaded, expected) in trace.actions.iter().zip(&actions) {
+        assert_eq!(loaded.action, expected.action);
+        assert!(
+            loaded
+                .template
+                .is_some_and(|key| registered_keys.contains(&key))
+        );
+    }
     assert_eq!(
         trace.violations_earliest.get("countAtMostThree").copied(),
         (count > 3).then_some(actions.len())
@@ -277,7 +392,7 @@ fn refuses_other_drivers_and_empty_traces() {
     for driver in [
         TraceDriver::Browser,
         TraceDriver::Terminal,
-        TraceDriver::Unknown(0xFFFF),
+        TraceDriver::External,
     ] {
         let output = tempfile::tempdir().unwrap();
         let mut writer = TraceFileWriter::<json::Value>::create(
@@ -290,7 +405,7 @@ fn refuses_other_drivers_and_empty_traces() {
         let error = load_trace_actions(&output.path().join("trace.bin"))
             .unwrap_err()
             .to_string();
-        if driver == TraceDriver::Unknown(0xFFFF) {
+        if driver == TraceDriver::External {
             assert!(error.contains("holds no states"), "{error}");
         } else {
             assert!(error.contains("external"), "{error}");
@@ -310,7 +425,7 @@ fn outputs_use_the_run_number(tc: TestCase) {
     let path = output.path().join(format!("campaign-{run}.custom"));
     assert_eq!(
         open_trace::<json::Value>(&path).unwrap().driver,
-        TraceDriver::Unknown(0xFFFF)
+        TraceDriver::External
     );
     assert!(writer.trace_writer(RunId(run)).is_err());
 }

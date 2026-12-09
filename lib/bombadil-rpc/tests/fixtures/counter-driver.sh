@@ -1,7 +1,9 @@
 #!/bin/sh
 # A fake external driver for a counter app. It speaks protocol version 0
 # (or the version in $PROTOCOL) and has a bug: nothing caps the count.
-# With $STALL_MS set, it declares that stall timeout and then hangs.
+# With $STALL_MS set, it declares that stall timeout and then hangs (after
+# the initial state and first action if $STALL_AFTER_ACTION is set).
+# With $INIT_ERROR set, it sends that error instead of `initialized`.
 # With $CHILD_PIDFILE set, it starts a long-running child and writes its pid
 # there, without ever stopping it.
 # With $SCREENSHOT_FILE set, it sends that file as the screenshot of every
@@ -33,8 +35,16 @@ state() {
   fi
   if [ -n "$screenshot" ]; then cat "$SCREENSHOT_FILE"; fi
 }
+if [ -n "$INIT_ERROR" ]; then
+  printf '{"type":"error","message":"%s"}\n' "$INIT_ERROR"
+  exit 1
+fi
 if [ -n "$STALL_MS" ]; then
   printf '{"type":"initialized","protocol":0,"name":"counter","stall_timeout_ms":%d}\n' "$STALL_MS"
+  if [ -n "$STALL_AFTER_ACTION" ]; then
+    state
+    read -r _
+  fi
   read -r _
   exit 0
 fi

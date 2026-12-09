@@ -11,7 +11,7 @@ use bombadil::driver::{InterfaceDriver, RunId};
 use bombadil::model::Recorded;
 use bombadil::specification::bundler::bundle;
 use bombadil::specification::verifier::Verifier;
-use bombadil::{fuzzer, runner};
+use bombadil::{antithesis, fuzzer, runner};
 use bombadil_rpc::action::ExternalAction;
 use bombadil_rpc::driver::ExternalDriver;
 use bombadil_rpc::trace::{
@@ -19,9 +19,10 @@ use bombadil_rpc::trace::{
 };
 use bombadil_rpc::{ExitReason, ExternalStrategy, ExternalTestMode};
 
+use crate::action_templates::{ActionTemplates, ActionTemplatesOptions};
 use crate::duration;
 use crate::fuzz_report;
-use crate::output_path::resolve_output_path;
+use crate::output_path::{or_logged, resolve_output_path};
 use crate::shrink::{self, ShrinkOptions};
 
 const EXAMPLES: &str = "\
@@ -96,6 +97,8 @@ pub enum Command {
         #[arg(long, value_name = "TRACE_FILE")]
         reproduce: Option<PathBuf>,
         #[clap(flatten)]
+        action_templates: ActionTemplatesOptions,
+        #[clap(flatten)]
         driver: DriverArgs,
     },
     /// (EXPERIMENTAL) Fuzz (running many short test runs) an app through an
@@ -127,6 +130,8 @@ pub enum Command {
         #[arg(long)]
         output_path_overwrite: bool,
         #[clap(flatten)]
+        action_templates: ActionTemplatesOptions,
+        #[clap(flatten)]
         driver: DriverArgs,
     },
     /// (EXPERIMENTAL) Shrink a trace with a property violation into a
@@ -147,16 +152,20 @@ pub fn run(command: Command) -> Result<()> {
             output_path,
             output_path_overwrite,
             reproduce,
+            action_templates,
             driver,
         } => {
             let (driver, specification_bundle) = driver.driver()?;
             let output_path = resolve_output_path(&output_path)?;
+            let action_templates = ActionTemplates::create(&action_templates)?;
             let mode = match reproduce {
                 Some(path) => {
                     ExternalTestMode::Reproduce(load_reproduce_actions(&path)?)
                 }
                 None => ExternalTestMode::RandomWalk,
             };
+            let verifier = Verifier::new(&specification_bundle)?;
+            let mut session = driver.new_session(RunId::default())?;
             let mut strategy = ExternalStrategy {
                 rng: AntithesisRng,
                 mode,
@@ -166,20 +175,21 @@ pub fn run(command: Command) -> Result<()> {
                 deadline: time_limit.map(|limit| SystemTime::now() + limit),
                 quiet: false,
             };
-            let verifier = Verifier::new(&specification_bundle)?;
-            let mut session = driver.new_session(RunId::default())?;
             let mut trace_writer = ExternalTraceWriter::initialize(
                 output_path.clone(),
                 output_path_overwrite,
             )?;
-            let exit_reason = runner::run(
+            let result = runner::run(
                 &mut session,
                 &mut strategy,
                 verifier,
                 &mut trace_writer,
-                None,
+                action_templates.as_ref().map(ActionTemplates::registry),
                 interrupt_handler()?,
-            )?;
+            );
+            let written =
+                action_templates.map_or(Ok(()), ActionTemplates::finish);
+            let exit_reason = or_logged(result, written)?;
             println!(
                 "\n{}",
                 match exit_reason {
@@ -190,11 +200,17 @@ pub fn run(command: Command) -> Result<()> {
                     ExitReason::Reproduced => {
                         "Exited after reproduction finished"
                     }
+                    ExitReason::AllDefinite => {
+                        "Exited as all properties are definite"
+                    }
                 }
             );
             println!("Trace written to: {}", output_path.display());
             if strategy.violations_count > 0 {
                 std::process::exit(2);
+            }
+            if let ExitReason::Stalled = exit_reason {
+                std::process::exit(1);
             }
             Ok(())
         }
@@ -206,10 +222,17 @@ pub fn run(command: Command) -> Result<()> {
             parallelism,
             output_path,
             output_path_overwrite,
+            action_templates,
             driver,
         } => {
+            if antithesis::is_in_guest() {
+                bail!(
+                    "bombadil fuzzing mode is not available in antithesis; use `test`"
+                );
+            }
             let (driver, specification_bundle) = driver.driver()?;
             let output_path = resolve_output_path(&output_path)?;
+            let action_templates = ActionTemplates::create(&action_templates)?;
             println!("Storing traces in {}", output_path.display());
             let result = fuzzer::fuzz(fuzzer::FuzzOptions {
                 rng: AntithesisRng,
@@ -220,14 +243,19 @@ pub fn run(command: Command) -> Result<()> {
                     root_path: output_path.clone(),
                     overwrite: output_path_overwrite,
                 },
-                templates: None,
+                templates: action_templates
+                    .as_ref()
+                    .map(|templates| templates.registry().clone()),
                 interrupted: interrupt_handler()?,
                 time_limit_fuzz,
                 time_limit_run,
                 swarm,
                 parallelism,
                 exit_on_violation,
-            })?;
+            });
+            let written =
+                action_templates.map_or(Ok(()), ActionTemplates::finish);
+            let result = or_logged(result, written)?;
             print!(
                 "{}",
                 fuzz_report::render(&result, &output_path, "bombadil trace")

@@ -200,6 +200,9 @@ impl ExternalSession {
                 log::info!("connected to external driver `{name}`");
                 Ok(())
             }
+            Ok(Ok(DriverMessage::Error { message })) => {
+                bail!("driver error: {message}")
+            }
             Ok(Ok(message)) => {
                 bail!("expected `initialized` from driver, got {message:?}")
             }

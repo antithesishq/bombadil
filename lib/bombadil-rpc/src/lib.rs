@@ -38,6 +38,7 @@ pub enum ExitReason {
     Stalled,
     Interrupted,
     Reproduced,
+    AllDefinite,
 }
 
 pub struct ExternalStrategy<Rng: TryRng> {
@@ -106,6 +107,7 @@ impl<Rng: TryRng + RngExt> RunStrategy<ExternalSession>
         self.violations_count += properties.violations.len() as u64;
         if !self.quiet {
             for violation in properties.violations {
+                log::info!("violation of property `{}`", violation.name);
                 let markup = bombadil_schema::markup::render_violation(
                     &violation.to_schema(),
                 );
@@ -122,6 +124,10 @@ impl<Rng: TryRng + RngExt> RunStrategy<ExternalSession>
 
         if self.violations_count > 0 && self.exit_on_violation {
             return Ok(ControlFlow::Stop(ExitReason::ExitOnViolation));
+        }
+        if properties.all_definite {
+            log::info!("all properties are definite, stopping");
+            return Ok(ControlFlow::Stop(ExitReason::AllDefinite));
         }
         if let ExternalTestMode::Reproduce(remaining) = &self.mode
             && remaining.is_empty()
@@ -163,5 +169,49 @@ impl<Rng: TryRng + RngExt> RunStrategy<ExternalSession>
 
     fn on_interrupted(&mut self) -> Result<ExitReason> {
         Ok(ExitReason::Interrupted)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bombadil::model::action_key;
+    use bombadil::specification::generators::StringGenerator;
+    use bombadil::tree::Tree;
+    use rand::{SeedableRng, rngs::StdRng};
+    use serde_json::json;
+
+    /// The recorded key wins over an earlier template that also accepts
+    /// the action.
+    #[test]
+    fn reproduced_action_keeps_its_recorded_template() {
+        let text = ExternalActionTemplate::String(StringGenerator::Text {
+            length: 1..=100,
+        });
+        let email = ExternalActionTemplate::String(StringGenerator::Email);
+        let picked = Picked {
+            action: ExternalAction(json!("tom@example.com")),
+            template: action_key(&email),
+        };
+        let tree = Tree::Branch {
+            branches: vec![
+                (1, Tree::Leaf { value: text }),
+                (1, Tree::Leaf { value: email }),
+            ],
+        };
+        let recorded = Recorded {
+            action: picked.action.clone(),
+            template: Some(picked.template),
+        };
+        let mut strategy = ExternalStrategy {
+            rng: StdRng::seed_from_u64(0),
+            mode: ExternalTestMode::Reproduce([recorded].into()),
+            test_start: None,
+            violations_count: 0,
+            exit_on_violation: false,
+            deadline: None,
+            quiet: true,
+        };
+        assert_eq!(strategy.pick_action(&tree.leaves()).unwrap(), picked);
     }
 }

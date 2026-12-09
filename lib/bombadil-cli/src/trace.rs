@@ -172,7 +172,7 @@ fn show_into(
     if show_screen && states.driver != TraceDriver::Terminal {
         bail!("--screen only applies to terminal traces");
     }
-    let external = states.driver == TraceDriver::Unknown(0xFFFF);
+    let external = states.driver == TraceDriver::External;
     if args.screenshots.is_some()
         && states.driver != TraceDriver::Browser
         && !external
@@ -1510,7 +1510,7 @@ mod tests {
         );
         let mut writer = bombadil_trace::TraceFileWriter::create(
             &directory.path().join(TRACE_FILE_NAME),
-            TraceDriver::Unknown(0xFFFF),
+            TraceDriver::External,
             false,
         )
         .unwrap();

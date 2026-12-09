@@ -83,3 +83,73 @@ pub enum BombadilMessage {
     /// End the session and exit.
     Terminate,
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use hegel::{
+        TestCase,
+        generators::{booleans, integers, optional, text, vecs},
+    };
+    use serde_json::json;
+
+    hegel::pretty_print_as_debug!(Blob, DriverMessage);
+
+    #[hegel::composite]
+    fn blob(tc: &TestCase) -> Blob {
+        Blob {
+            name: tc.draw(text().max_size(16)),
+            media_type: tc.draw(text().max_size(32)),
+            bytes: tc.draw(integers::<u64>()),
+        }
+    }
+
+    #[hegel::composite]
+    fn driver_message(tc: &TestCase) -> DriverMessage {
+        match tc.draw(integers::<u8>().max_value(2)) {
+            0 => DriverMessage::Initialized {
+                protocol: tc.draw(integers::<u32>()),
+                name: tc.draw(text().max_size(32)),
+                stall_timeout_ms: tc.draw(optional(integers::<u64>())),
+            },
+            1 => DriverMessage::State {
+                state: json!({
+                    "count": tc.draw(integers::<i64>()),
+                    "label": tc.draw(text().max_size(16)),
+                }),
+                blobs: tc.draw(vecs(blob()).max_size(3)),
+                settled: tc.draw(booleans()),
+                not_applied: tc.draw(optional(text().max_size(32))),
+                timestamp_us: tc.draw(optional(integers::<u64>())),
+            },
+            _ => DriverMessage::Error {
+                message: tc.draw(text().max_size(64)),
+            },
+        }
+    }
+
+    #[hegel::test]
+    fn driver_message_round_trips(tc: TestCase) {
+        let message = tc.draw(driver_message());
+        let line = json::to_string(&message).unwrap();
+        assert!(!line.contains('\n'));
+        assert_eq!(json::from_str::<DriverMessage>(&line).unwrap(), message);
+    }
+
+    #[hegel::test]
+    fn bombadil_message_round_trips(tc: TestCase) {
+        let message = if tc.draw(booleans()) {
+            BombadilMessage::ApplyAction {
+                action: json!({
+                    "tag": tc.draw(text().max_size(16)),
+                    "n": tc.draw(integers::<i64>()),
+                }),
+            }
+        } else {
+            BombadilMessage::Terminate
+        };
+        let line = json::to_string(&message).unwrap();
+        assert!(!line.contains('\n'));
+        assert_eq!(json::from_str::<BombadilMessage>(&line).unwrap(), message);
+    }
+}
