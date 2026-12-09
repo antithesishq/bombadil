@@ -238,6 +238,7 @@ fn run_extractors(
         "navigationHistory": &state.navigation_history,
         "lastAction": json::to_value(last_action)?,
         "resources": &state.resources,
+        "mediaQueries": &state.media_queries,
     });
 
     let partial_snapshots: Vec<PartialSnapshot> = state

@@ -95,6 +95,33 @@ export interface State {
   console: ConsoleEntry[];
   lastAction: Action | null;
   resources: Resources;
+  /**
+   * The media queries of the page's stylesheets, one per distinct query text,
+   * sorted by text. Includes cross-origin stylesheets.
+   */
+  mediaQueries: MediaQuery[];
+}
+
+export interface MediaQuery {
+  /** The query as written, like `screen and (min-width: 600px)`. */
+  text: string;
+  /** Whether the query matches right now. */
+  active: boolean;
+  /**
+   * The features the query compares to a value. For range syntax like
+   * `(400px <= width < 2000px)` the browser reports only the last value, and
+   * not the comparison.
+   */
+  expressions: MediaExpression[];
+}
+
+export interface MediaExpression {
+  /** The feature name, like `min-width` or `width`. */
+  feature: string;
+  value: number;
+  unit: string;
+  /** The value as CSS pixels, when it is a length. */
+  pixels: number | null;
 }
 
 // Per-state page metrics from Chrome DevTools `Performance.getMetrics`.
