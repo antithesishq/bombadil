@@ -1,9 +1,8 @@
-use anyhow::{Result, anyhow, bail};
+use anyhow::{Context, Result, anyhow, bail};
 use crossbeam_channel as mpmc;
 use serde::Deserialize;
 use std::{
     io::{BufRead, BufReader},
-    net::{SocketAddr, TcpListener},
     path::PathBuf,
     process::{self, Stdio},
     str::FromStr,
@@ -139,9 +138,9 @@ impl Chromium {
         command.arg("--disable-renderer-backgrounding");
         command.arg("--block-new-web-contents");
 
-        let remote_debugging_port: u16 = available_port().ok_or(anyhow!("failed to find available port for remote debugging server in chromium"))?;
-        command
-            .arg(format!("--remote-debugging-port={}", remote_debugging_port));
+        // Chromium picks the port and reports it on stderr. Picking one here
+        // would race with other processes doing the same.
+        command.arg("--remote-debugging-port=0");
 
         log::info!(
             "spawning: {} {}",
@@ -170,8 +169,9 @@ impl Chromium {
                         break;
                     };
                     log::debug!("chromium stderr: {line}");
-                    if line.starts_with("DevTools listening on")
-                        && let Err(error) = listening_tx.send(())
+                    if let Some(url) =
+                        line.strip_prefix("DevTools listening on ")
+                        && let Err(error) = listening_tx.send(url.to_string())
                     {
                         log::error!("failed sending listening signal: {error}");
                     }
@@ -179,23 +179,19 @@ impl Chromium {
             });
         }
 
-        if listening_rx.recv_timeout(Duration::from_secs(30)).is_err() {
+        let Ok(web_socket_remote_debugger) =
+            listening_rx.recv_timeout(Duration::from_secs(30))
+        else {
             bail!(
                 "timed out while waiting for chrome/chromium to log 'DevTools listening on ...' message"
             );
-        }
-
-        let mut remote_debugger = Url::from_str("http://127.0.0.1")?;
-        remote_debugger
-            .set_port(Some(remote_debugging_port))
-            .map_err(|_| anyhow!("failed to set port"))?;
+        };
 
         Ok(Chromium {
-            web_socket_remote_debugger:
-                web_socket_remote_debugger_get_with_attempts(
-                    &remote_debugger,
-                    5,
-                )?,
+            web_socket_remote_debugger: Url::from_str(
+                web_socket_remote_debugger.trim(),
+            )
+            .context("parsing the DevTools URL chrome/chromium logged")?,
             begin_frame_control,
             _process: Some(process),
         })
@@ -280,11 +276,4 @@ fn web_socket_remote_debugger_get(remote_debugger: &Url) -> Result<Url> {
 
     log::debug!("got /json/version response: {:?}", response);
     Ok(response.web_socket_remote_debugger)
-}
-
-fn available_port() -> Option<u16> {
-    TcpListener::bind("127.0.0.1:0")
-        .ok()
-        .and_then(|listener| listener.local_addr().ok())
-        .map(|addr: SocketAddr| addr.port())
 }
