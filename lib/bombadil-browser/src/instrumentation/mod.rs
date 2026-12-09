@@ -2,9 +2,10 @@ pub mod html;
 pub mod js;
 pub mod source_id;
 
+use std::collections::HashMap;
 use std::io::{self, Write};
 use std::iter;
-use std::sync::{Arc, mpsc};
+use std::sync::{Arc, Condvar, Mutex, mpsc};
 
 use source_id::{SourceId, SourceIds};
 use stdx::hash::{FNV_OFFSET, fnv1a64_from};
@@ -102,7 +103,41 @@ impl BlockIdPrefix {
 /// clones. Outlives a run, since browsers serve cached scripts without
 /// instrumenting them again.
 #[derive(Clone, Debug, Default)]
-pub struct BlockRegistry(std::sync::Arc<std::sync::Mutex<BlockTable>>);
+pub struct BlockRegistry {
+    table: Arc<Mutex<BlockTable>>,
+    cache: Arc<InstrumentationCache>,
+}
+
+/// Maximum total bytes of base64-encoded instrumented responses kept in the
+/// cross-session cache. Prevents unbounded memory growth on apps that serve
+/// unique dynamic HTML or per-request scripts.
+const CACHE_MAX_BYTES: usize = 256 * 1024 * 1024;
+
+#[derive(Hash, PartialEq, Eq, Clone, Debug)]
+pub struct InstrumentationCacheKey {
+    pub source_id: Arc<str>,
+    pub is_html: bool,
+    pub body_len: usize,
+    pub body_hash: u64,
+}
+
+#[derive(Debug)]
+enum CacheEntry {
+    InProgress,
+    Ready(Arc<str>),
+}
+
+#[derive(Debug, Default)]
+struct CacheState {
+    entries: HashMap<InstrumentationCacheKey, CacheEntry>,
+    total_bytes: usize,
+}
+
+#[derive(Debug, Default)]
+struct InstrumentationCache {
+    state: Mutex<CacheState>,
+    ready: Condvar,
+}
 
 #[derive(Debug, Default)]
 struct BlockTable {
@@ -132,7 +167,98 @@ impl BlockRegistry {
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, BlockTable> {
-        self.0.lock().expect("block registry poisoned")
+        self.table.lock().expect("block registry poisoned")
+    }
+
+    /// Returns the cached base64-encoded instrumented response body for `key`,
+    /// or computes it once via `instrument` (deduplicating concurrent in-flight
+    /// requests across parallel workers) and registers its blocks.
+    pub fn get_or_instrument<E>(
+        &self,
+        key: InstrumentationCacheKey,
+        instrument: impl FnOnce() -> Result<(String, Vec<Block>), E>,
+    ) -> Result<Arc<str>, E> {
+        use base64::Engine;
+        use base64::prelude::BASE64_STANDARD;
+
+        {
+            let mut state =
+                self.cache.state.lock().expect("cache lock poisoned");
+            loop {
+                match state.entries.get(&key) {
+                    Some(CacheEntry::Ready(encoded)) => {
+                        return Ok(encoded.clone());
+                    }
+                    Some(CacheEntry::InProgress) => {
+                        state = self
+                            .cache
+                            .ready
+                            .wait(state)
+                            .expect("cache condvar poisoned");
+                    }
+                    None => {
+                        state
+                            .entries
+                            .insert(key.clone(), CacheEntry::InProgress);
+                        break;
+                    }
+                }
+            }
+        }
+
+        // Guard ensures `InProgress` is removed and waiters are woken on error or panic.
+        struct InProgressGuard<'a> {
+            cache: &'a InstrumentationCache,
+            key: Option<InstrumentationCacheKey>,
+        }
+        impl Drop for InProgressGuard<'_> {
+            fn drop(&mut self) {
+                if let Some(key) = self.key.take() {
+                    let mut state =
+                        self.cache.state.lock().expect("cache lock poisoned");
+                    state.entries.remove(&key);
+                    self.cache.ready.notify_all();
+                }
+            }
+        }
+
+        let mut guard = InProgressGuard {
+            cache: &self.cache,
+            key: Some(key.clone()),
+        };
+
+        let (text, blocks) = instrument()?;
+        hotpath::measure_block!("inst::blocks_register", self.register(blocks));
+        let encoded: Arc<str> = hotpath::measure_block!(
+            "inst::encode_body",
+            BASE64_STANDARD.encode(text)
+        )
+        .into();
+
+        {
+            let mut state =
+                self.cache.state.lock().expect("cache lock poisoned");
+            if encoded.len() <= CACHE_MAX_BYTES {
+                if state.total_bytes.saturating_add(encoded.len())
+                    > CACHE_MAX_BYTES
+                {
+                    state.entries.retain(|_, entry| {
+                        matches!(entry, CacheEntry::InProgress)
+                    });
+                    state.total_bytes = 0;
+                }
+                state.total_bytes += encoded.len();
+                state
+                    .entries
+                    .insert(key, CacheEntry::Ready(encoded.clone()));
+            } else {
+                state.entries.remove(&key);
+            }
+            guard.key = None;
+            self.cache.ready.notify_all();
+        }
+
+        Ok(encoded)
     }
 
     /// Registers the blocks we haven't seen before.
