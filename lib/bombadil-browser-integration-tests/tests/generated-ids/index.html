@@ -2,17 +2,34 @@
 <html>
 <head>
     <title>Generated Ids Test</title>
+    <style>
+        div { width: 100px; height: 20px; }
+    </style>
 </head>
 <body>
-    <div class="generated" style="width: 100px; height: 100px"></div>
-    <div class="generated" style="width: 100px; height: 100px"></div>
-    <div id="cell_r_2_c_3" style="width: 100px; height: 100px"></div>
+    <div class="generated react"></div>
+    <div class="generated react-wrapped"></div>
+    <div class="generated" id="mui-4821"></div>
+    <div class="generated" id="mui-17-option-0"></div>
+    <div class="generated" id="radix-12"></div>
+    <div class="generated" id="radix-3-trigger-account"></div>
+    <div class="generated" id="headlessui-menu-button-7"></div>
+    <div class="generated" id="V1StGXR8_Z5jdHi6B-myT"></div>
+    <div class="generated" id="Uakgb_J5m9g-0JDMbcJqL"></div>
+
+    <div id="cell_r_2_c_3"></div>
+    <div id="mui-button"></div>
+    <div id="radix-tabs-2"></div>
+    <div id="headlessui-portal-root"></div>
+    <div id="step-3"></div>
+    <div id="shippingAddressLine12"></div>
+    <div id="shipping_address_line"></div>
+    <div id="SHIPPING_ADDRESS_LINE"></div>
     <script>
         // Like React's useId, but different on every load.
         const token = Math.floor(Math.random() * 2 ** 30).toString(32);
-        const [current, wrapped] = document.querySelectorAll(".generated");
-        current.id = `_r_${token}_`;
-        wrapped.id = `radix-:r${token}:`;
+        document.querySelector(".react").id = `_r_${token}_`;
+        document.querySelector(".react-wrapped").id = `radix-:r${token}:`;
     </script>
 </body>
 </html>
