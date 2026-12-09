@@ -637,6 +637,7 @@ fn browser_options_from_target(
             device_scale_factor: target.device_scale_factor,
         },
         instrumentation: target.instrument_javascript.clone(),
+        allow_urls: resolve_allow_urls(target)?,
         downloads_directory: downloads_path.to_path_buf(),
         grant_permissions: target
             .chrome_grant_permissions
@@ -828,7 +829,7 @@ fn browser_test(
         );
     }
 
-    let allow_urls = resolve_allow_urls(&shared_options.target)?;
+    let allow_urls = browser_options.allow_urls.clone();
     let origin = shared_options.target.origin.url;
 
     let run_options = RunOptions {
@@ -966,7 +967,7 @@ fn browser_fuzz(
         overwrite: shared_options.output_path_overwrite,
     };
 
-    let allow_urls = resolve_allow_urls(&shared_options.target)?;
+    let allow_urls = browser_options.allow_urls.clone();
     let driver = Arc::new(BrowserDriver {
         origin: shared_options.target.origin.url,
         browser_options,
@@ -1087,9 +1088,9 @@ fn browser_shrink(
     let options = shrink_options.resolve(browser_trace::load_trace_actions)?;
     let debugger_options = launch_options.debugger_options()?;
     let specification = load_specification(&target);
-    let allow_urls = resolve_allow_urls(&target)?;
     let browser_options =
         browser_options_from_target(&target, downloads.path())?;
+    let allow_urls = browser_options.allow_urls.clone();
     let blocks = BlockRegistry::default();
     let driver = Arc::new(BrowserDriver {
         origin: target.origin.url.clone(),

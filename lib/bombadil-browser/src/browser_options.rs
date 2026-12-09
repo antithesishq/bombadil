@@ -1,5 +1,6 @@
 use crate::cookie::BrowserCookie;
 use crate::header::HeaderValue;
+use crate::match_pattern::MatchPattern;
 use std::path::PathBuf;
 use std::str::FromStr;
 
@@ -18,6 +19,7 @@ pub struct BrowserOptions {
     pub emulation: Emulation,
     pub create_target: bool,
     pub instrumentation: crate::instrumentation::InstrumentationConfig,
+    pub allow_urls: Vec<MatchPattern>,
     pub downloads_directory: PathBuf,
     pub grant_permissions: Vec<String>,
     pub extra_headers: Vec<(String, HeaderValue)>,
