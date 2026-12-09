@@ -23,24 +23,28 @@ pub fn instrument_js_coverage(
     blocks: BlockRegistry,
     origin: Url,
 ) -> Result<mpmc::Receiver<anyhow::Error>> {
-    connection
-        .send(
-            fetch::EnableParams::builder()
-                .pattern(
-                    fetch::RequestPattern::builder()
-                        .request_stage(fetch::RequestStage::Response)
-                        .resource_type(network::ResourceType::Script)
-                        .build(),
-                )
-                .pattern(
-                    fetch::RequestPattern::builder()
-                        .request_stage(fetch::RequestStage::Response)
-                        .resource_type(network::ResourceType::Document)
-                        .build(),
-                )
+    if !config.instrument_files && !config.instrument_inline {
+        bail!("instrument_js_coverage called with instrumentation disabled");
+    }
+    let mut enable_builder = fetch::EnableParams::builder();
+    if config.instrument_files {
+        enable_builder = enable_builder.pattern(
+            fetch::RequestPattern::builder()
+                .request_stage(fetch::RequestStage::Response)
+                .resource_type(network::ResourceType::Script)
                 .build(),
-            Some(session_id),
-        )
+        );
+    }
+    if config.instrument_inline {
+        enable_builder = enable_builder.pattern(
+            fetch::RequestPattern::builder()
+                .request_stage(fetch::RequestStage::Response)
+                .resource_type(network::ResourceType::Document)
+                .build(),
+        );
+    }
+    connection
+        .send(enable_builder.build(), Some(session_id))
         .context("failed enabling request interception")?;
 
     let events = connection.events.subscribe::<fetch::EventRequestPaused>();
