@@ -42,7 +42,7 @@ use bombadil_browser::{
     cookie::BrowserCookie,
     driver::{BrowserSession, DebuggerOptions},
     header::HeaderValue,
-    instrumentation::{BlockRegistry, InstrumentationConfig},
+    instrumentation::{self, BlockRegistry, InstrumentationConfig},
     match_pattern::MatchPattern,
     runner,
     strategy::{ExitReason, TestResult, TestStrategy},
@@ -115,6 +115,7 @@ struct BrowserIntegrationTest<'a> {
     instrumentation: InstrumentationConfig,
     requires_full_browser: bool,
     screenshot_check: Option<ScreenshotCheck>,
+    block_table_expected: Vec<serde_json::Value>,
     virtual_time_policy: Option<VirtualTimePolicy>,
 }
 
@@ -151,6 +152,7 @@ impl<'a> BrowserIntegrationTest<'a> {
             blocks_hit_expected: false,
             instrumentation: InstrumentationConfig::default(),
             requires_full_browser: false,
+            block_table_expected: vec![],
             screenshot_check: None,
             virtual_time_policy: Some(VirtualTimePolicy::Advance),
         }
@@ -175,6 +177,11 @@ impl<'a> BrowserIntegrationTest<'a> {
 
     fn instrumentation(mut self, config: InstrumentationConfig) -> Self {
         self.instrumentation = config;
+        self
+    }
+
+    fn expect_block_table(mut self, blocks: Vec<serde_json::Value>) -> Self {
+        self.block_table_expected = blocks;
         self
     }
 
@@ -283,6 +290,7 @@ impl<'a> BrowserIntegrationTest<'a> {
             blocks_hit_expected,
             instrumentation,
             requires_full_browser,
+            block_table_expected,
             screenshot_check,
             virtual_time_policy,
         } = self;
@@ -603,7 +611,7 @@ impl<'a> BrowserIntegrationTest<'a> {
         });
         log::info!("starting runner with infrastructure safety timeout");
         let (result_tx, result_rx) = crossbeam_channel::bounded(1);
-        let blocks = BlockRegistry::default();
+        let (blocks, new_blocks) = BlockRegistry::with_channel();
         {
             let trace_writer = trace_writer.clone();
             let blocks = blocks.clone();
@@ -718,6 +726,25 @@ impl<'a> BrowserIntegrationTest<'a> {
                 "{stale} of {} screenshots are stale",
                 fresh.len()
             );
+        }
+
+        if !block_table_expected.is_empty() {
+            blocks.close();
+            let mut table = Vec::new();
+            instrumentation::write_blocks(new_blocks, &mut table).unwrap();
+            let mut table: Vec<serde_json::Value> = table
+                .split_inclusive(|&byte| byte == b'\n')
+                .map(|line| {
+                    let mut block: serde_json::Value =
+                        serde_json::from_slice(line).unwrap();
+                    block.as_object_mut().unwrap().remove("id");
+                    block
+                })
+                .collect();
+            table.sort_by_key(|block| {
+                (block["line"].as_u64(), block["column"].as_u64())
+            });
+            assert_eq!(table, block_table_expected);
         }
 
         log::info!("checking outcome");
@@ -883,6 +910,50 @@ fn test_file_origin_instruments_its_script_files() {
         .file_origin()
         .time_limit(Duration::from_secs(5))
         .expect_blocks_hit()
+        .run();
+}
+
+#[test]
+fn test_blocks_resolve_through_the_source_map_of_their_script() {
+    BrowserIntegrationTest::new("source-map")
+        .time_limit(Duration::from_secs(5))
+        .expect_blocks_hit()
+        .expect_block_table(vec![
+            serde_json::json!({
+                "script": "/source-map/app.js",
+                "function": "label",
+                "line": 1,
+                "column": 43,
+                "source": "node_modules/label/index.js",
+                "source_line": 1,
+                "vendor": true,
+            }),
+            serde_json::json!({
+                "script": "/source-map/app.js",
+                "function": "label",
+                "line": 1,
+                "column": 54,
+                "source": "node_modules/label/index.js",
+                "source_line": 1,
+                "vendor": true,
+            }),
+            serde_json::json!({
+                "script": "/source-map/app.js",
+                "function": "<top>",
+                "line": 2,
+                "column": 95,
+                "source": "src/app.ts",
+                "source_line": 1,
+            }),
+            serde_json::json!({
+                "script": "/source-map/app.js",
+                "function": "<top>",
+                "line": 2,
+                "column": 110,
+                "source": "src/app.ts",
+                "source_line": 1,
+            }),
+        ])
         .run();
 }
 

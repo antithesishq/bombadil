@@ -1,0 +1,13 @@
+---
+source: lib/bombadil-browser/src/instrumentation/source_map.rs
+expression: urls
+---
+"x();\n//# sourceMappingURL=app.js.map" => Some("app.js.map")
+"x();\r\n//# sourceMappingURL=app.js.map\r\n\r\n" => Some("app.js.map")
+"//# sourceMappingURL=a.map\n//# sourceMappingURL=b.map\n" => Some("b.map")
+"//# sourceMappingURL=a.map\n// a comment\n \t\n" => Some("a.map")
+"//# sourceMappingURL=a.map\nx();\n" => None
+"x(); //# sourceMappingURL=a.map" => None
+"//# sourceMappingURL=\n" => None
+"// sourceMappingURL=a.map" => None
+"" => None
