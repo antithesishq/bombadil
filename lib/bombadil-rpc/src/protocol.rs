@@ -17,8 +17,8 @@ pub const STALL_TIMEOUT_DEFAULT_MS: u64 = 30_000;
 /// How many blobs a `state` may carry. A trace record holds one payload.
 pub const BLOBS_MAX: usize = 1;
 
-/// Media type of screenshot blobs accepted by this protocol version.
-pub const BLOB_MEDIA_TYPE: &str = "image/png";
+/// Media types of screenshot blobs accepted by this protocol version.
+pub const BLOB_MEDIA_TYPES: &[&str] = &["image/png", "image/jpeg"];
 
 /// Declares binary data sent after a `state`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

@@ -562,8 +562,16 @@ fn extract_screenshot(
     let Some(location) = state.payload_location else {
         return Ok(Screenshot::Missing);
     };
+    let screenshot = read_payload_from(trace, location)
+        .with_context(|| format!("failed to read {}", trace_path.display()))?;
     let format = if external {
-        Some("png".to_string())
+        if screenshot.starts_with(b"\x89PNG\r\n\x1a\n") {
+            Some("png".to_string())
+        } else if screenshot.starts_with(&[0xFF, 0xD8, 0xFF]) {
+            Some("jpeg".to_string())
+        } else {
+            None
+        }
     } else {
         read_browser_state(state.metadata.get()).screenshot
     };
@@ -575,8 +583,6 @@ fn extract_screenshot(
         }
         format => ("bin".to_string(), Some(format)),
     };
-    let screenshot = read_payload_from(trace, location)
-        .with_context(|| format!("failed to read {}", trace_path.display()))?;
     std::fs::create_dir_all(directory)
         .with_context(|| format!("failed to create {}", directory.display()))?;
     let file = directory.join(format!("{}.{extension}", state.index));

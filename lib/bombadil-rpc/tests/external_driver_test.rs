@@ -354,6 +354,26 @@ fn counter_runs_match_the_model(tc: TestCase) {
 }
 
 #[test]
+fn accepts_jpeg_screenshots() {
+    let jpeg = b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00\xff\xd9";
+    let screenshot_file = screenshot_file(jpeg);
+    let file = format!("SCREENSHOT_FILE={}", screenshot_file.path().display());
+    let (driver, _, _specification) =
+        driver(&[&file, "SCREENSHOT_TYPE=image/jpeg"]);
+    let mut session = driver.new_session(RunId::default()).unwrap();
+    let Some(DriverEvent::StateChanged(state)) =
+        session.next_event(Duration::from_secs(10))
+    else {
+        panic!("JPEG screenshot rejected");
+    };
+    assert_eq!(
+        state.screenshot_png.as_deref().map(Vec::as_slice),
+        Some(jpeg.as_slice())
+    );
+    session.terminate().unwrap();
+}
+
+#[test]
 fn rejects_invalid_screenshots() {
     let png = b"\x89PNG\r\n\x1a\nexternal screenshot fixture";
     let too_large = format!("SCREENSHOT_BYTES={}", u64::MAX);
@@ -367,9 +387,10 @@ fn rejects_invalid_screenshots() {
         (png.as_slice(), "SCREENSHOT_BYTES=-1", "invalid message"),
         (
             png.as_slice(),
-            "SCREENSHOT_TYPE=image/jpeg",
-            "only allows image/png",
+            "SCREENSHOT_TYPE=image/webp",
+            "only allows image/png or image/jpeg",
         ),
+        (png.as_slice(), "SCREENSHOT_TYPE=image/jpeg", "not a JPEG"),
         (png.as_slice(), "SCREENSHOT_TWICE=1", "allows at most 1"),
     ] {
         let screenshot_file = screenshot_file(content);

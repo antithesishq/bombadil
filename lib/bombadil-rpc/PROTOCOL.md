@@ -108,12 +108,12 @@ after the last byte, with no separator:
 Bombadil stores blobs in the trace. Specifications don't see them.
 
 In this version a `state` can carry at most one blob, and its
-`media_type` must be `image/png`.
+`media_type` must be `image/png` or `image/jpeg`.
 
 The bytes are the data as it is: not base64, not escaped. A driver must
 write them to stdout as binary, and flush after them, not after the
 newline. Bombadil ends the run if a blob has another media type, doesn't
-start with the PNG signature, or is longer than 256 MiB. A driver that
+start with the matching image signature, or is longer than 256 MiB. A driver that
 writes fewer bytes than it declared stalls, since Bombadil reads the
 following messages as blob data.
 

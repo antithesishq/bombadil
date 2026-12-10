@@ -26,7 +26,7 @@ use serde_json::{self as json, value::RawValue};
 
 use crate::action::{ExternalAction, ExternalActionTemplate};
 use crate::protocol::{
-    BLOB_MEDIA_TYPE, BLOBS_MAX, Blob, BombadilMessage, DriverMessage,
+    BLOB_MEDIA_TYPES, BLOBS_MAX, Blob, BombadilMessage, DriverMessage,
     PROTOCOL_VERSION, STALL_TIMEOUT_DEFAULT_MS,
 };
 
@@ -155,11 +155,12 @@ fn receive(stdout: &mut impl BufRead) -> Result<Option<Received>> {
 
 fn read_screenshot(stdout: &mut impl BufRead, blob: &Blob) -> Result<Vec<u8>> {
     let name = &blob.name;
-    if blob.media_type != BLOB_MEDIA_TYPE {
+    let media_type = blob.media_type.as_str();
+    if !BLOB_MEDIA_TYPES.contains(&media_type) {
         bail!(
-            "blob `{name}` is {}, but protocol version \
-             {PROTOCOL_VERSION} only allows {BLOB_MEDIA_TYPE}",
-            blob.media_type
+            "blob `{name}` is {media_type}, but protocol version \
+             {PROTOCOL_VERSION} only allows {}",
+            BLOB_MEDIA_TYPES.join(" or ")
         );
     }
     // Checked before allocating, since the length is the driver's claim.
@@ -173,8 +174,14 @@ fn read_screenshot(stdout: &mut impl BufRead, blob: &Blob) -> Result<Vec<u8>> {
     stdout.read_exact(&mut bytes).with_context(|| {
         format!("driver closed its stdout within the {length} bytes of blob `{name}`")
     })?;
-    if !bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
-        bail!("blob `{name}` is not a PNG image");
+    match media_type {
+        "image/png" if !bytes.starts_with(b"\x89PNG\r\n\x1a\n") => {
+            bail!("blob `{name}` is not a PNG image");
+        }
+        "image/jpeg" if !bytes.starts_with(&[0xFF, 0xD8, 0xFF]) => {
+            bail!("blob `{name}` is not a JPEG image");
+        }
+        _ => {}
     }
     Ok(bytes)
 }
