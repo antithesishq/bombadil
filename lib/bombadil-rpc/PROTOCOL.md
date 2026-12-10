@@ -55,7 +55,7 @@ error, or writing a line that isn't a valid message, also ends the run.
 | Message | Fields |
 | --- | --- |
 | `initialized` | `protocol`: integer, `name`: string, `stall_timeout_ms`: optional integer |
-| `state` | `state`: any JSON value, `settled`: optional boolean, `not_applied`: optional string, `timestamp_us`: optional integer, `blobs`: optional array |
+| `state` | `state`: any JSON value, `settled`: optional boolean, `not_applied`: optional string, `timestamp_us`: optional integer, `blobs`: optional array, `coverage`: optional object |
 | `error` | `message`: string |
 
 ### From Bombadil
@@ -90,6 +90,21 @@ these fields in the trace, but specifications don't see them:
   backwards within a session. Defaults to when Bombadil receives the
   state.
 - `blobs`: the binary data sent with the state. See below.
+- `coverage`: optional gray-box code coverage collected since the previous
+  state (or during startup for the first state). An object with optional
+  `edges` and `blocks` arrays of unsigned 32-bit integers (both default to
+  `[]` if omitted; `null` is treated as omitted):
+
+  ```json
+  "coverage": {
+    "edges": [12345, 67890],
+    "blocks": [111, 222]
+  }
+  ```
+
+  Bombadil forwards newly hit `edges` to the Antithesis fuzzer (mapped into a
+  65,536-slot edge map) and records the reported `coverage` in the trace.
+  Specifications don't see it.
 
 ## Binary data
 

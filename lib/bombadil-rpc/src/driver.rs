@@ -3,7 +3,7 @@ use std::fmt;
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::process::CommandExt;
 use std::process::{Child, ChildStdin, Command, Stdio};
-use std::sync::{Arc, mpsc};
+use std::sync::{Arc, OnceLock, mpsc};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
@@ -26,9 +26,18 @@ use serde_json::{self as json, value::RawValue};
 
 use crate::action::{ExternalAction, ExternalActionTemplate};
 use crate::protocol::{
-    BLOB_MEDIA_TYPES, BLOBS_MAX, Blob, BombadilMessage, DriverMessage,
-    PROTOCOL_VERSION, STALL_TIMEOUT_DEFAULT_MS,
+    BLOB_MEDIA_TYPES, BLOBS_MAX, Blob, BombadilMessage, Coverage,
+    DriverMessage, PROTOCOL_VERSION, STALL_TIMEOUT_DEFAULT_MS,
 };
+
+/// Size of the coverage edge map registered with Antithesis for external
+/// drivers (matching `bombadil-browser`'s 64 KiB edge map).
+pub const EDGE_MAP_SIZE: usize = 64 * 1024;
+const _: () = assert!(EDGE_MAP_SIZE.is_power_of_two());
+
+/// Shared offset returned by `antithesis_fuzzer::init_coverage_module` so
+/// multiple sessions in one process reuse a single registered module.
+static EXTERNAL_COVERAGE_OFFSET: OnceLock<usize> = OnceLock::new();
 
 /// How long a driver may take to start and send `initialized`.
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(60);
@@ -88,9 +97,74 @@ impl InterfaceDriver for ExternalDriver {
             extractor,
             stall_timeout: Duration::from_millis(STALL_TIMEOUT_DEFAULT_MS),
             last_timestamp: None,
+            coverage: None,
         };
         session.handshake()?;
         Ok(session)
+    }
+}
+
+struct ExternalSessionCoverage {
+    // Heap-allocated so the 64 KiB edge map stays off the stack.
+    edges: Vec<u8>,
+    total_edges_hit: usize,
+    coverage_map_offset: usize,
+}
+
+impl ExternalSessionCoverage {
+    fn initialize() -> Self {
+        let coverage_map_offset = if bombadil::antithesis::is_in_guest() {
+            *EXTERNAL_COVERAGE_OFFSET.get_or_init(|| {
+                antithesis_fuzzer::init_coverage_module(
+                    EDGE_MAP_SIZE,
+                    "bombadil-external.tsv",
+                )
+            })
+        } else {
+            0
+        };
+        Self::with_offset(coverage_map_offset)
+    }
+
+    fn with_offset(coverage_map_offset: usize) -> Self {
+        Self {
+            edges: vec![0u8; EDGE_MAP_SIZE],
+            total_edges_hit: 0,
+            coverage_map_offset,
+        }
+    }
+
+    /// Records `edges`, forwarding newly hit edge slots to Antithesis.
+    /// Returns how many previously unseen edge slots were hit.
+    fn record(&mut self, edges: &[u32]) -> usize {
+        self.record_with(edges, antithesis_fuzzer::notify_coverage)
+    }
+
+    fn record_with(
+        &mut self,
+        edges: &[u32],
+        mut notify: impl FnMut(usize),
+    ) -> usize {
+        let mut newly_hit = 0;
+        for &edge in edges {
+            let slot = (edge as usize) & (EDGE_MAP_SIZE - 1);
+            if self.edges[slot] == 0 {
+                self.edges[slot] = 1;
+                self.total_edges_hit += 1;
+                newly_hit += 1;
+                if let Some(index) = self.coverage_map_offset.checked_add(slot)
+                {
+                    notify(index);
+                } else {
+                    log::warn!(
+                        "external coverage offset {} + slot {} overflows usize",
+                        self.coverage_map_offset,
+                        slot
+                    );
+                }
+            }
+        }
+        newly_hit
     }
 }
 
@@ -101,6 +175,7 @@ pub struct ExternalSession {
     extractor: SnapshotExtractor,
     stall_timeout: Duration,
     last_timestamp: Option<SystemTime>,
+    coverage: Option<ExternalSessionCoverage>,
 }
 
 #[derive(Debug)]
@@ -112,6 +187,8 @@ pub struct ExternalState {
     pub settled: bool,
     /// Why the driver didn't perform the action before this state.
     pub not_applied: Option<String>,
+    /// Optional gray-box code coverage reported by the driver for this state.
+    pub coverage: Option<Coverage>,
 }
 
 /// A message from the driver, with the screenshot that followed it.
@@ -345,6 +422,7 @@ impl InterfaceSession for ExternalSession {
                 settled,
                 not_applied,
                 timestamp_us,
+                coverage,
             })) => {
                 let timestamp =
                     timestamp_us.map_or_else(SystemTime::now, |micros| {
@@ -371,12 +449,25 @@ impl InterfaceSession for ExternalSession {
                 if let Some(reason) = &not_applied {
                     log::info!("driver did not apply the action: {reason}");
                 }
+                if let Some(coverage) = &coverage {
+                    let tracker = self.coverage.get_or_insert_with(
+                        ExternalSessionCoverage::initialize,
+                    );
+                    let newly_hit = tracker.record(&coverage.edges);
+                    log::debug!(
+                        "external coverage: +{newly_hit} new edges ({} reported, {} total), {} blocks",
+                        coverage.edges.len(),
+                        tracker.total_edges_hit,
+                        coverage.blocks.len(),
+                    );
+                }
                 DriverEvent::StateChanged(Arc::new(ExternalState {
                     timestamp,
                     value: Arc::new(state),
                     screenshot_png,
                     settled,
                     not_applied,
+                    coverage,
                 }))
             }
             Ok(Ok(DriverMessage::Error { message })) => error(anyhow!(message)),
@@ -604,5 +695,31 @@ mod tests {
             .unwrap();
         let lone_json = to_json_lossy(&lone, &mut context).unwrap().unwrap();
         assert_eq!(lone_json, json::json!({"bad": "\u{FFFD}"}));
+    }
+
+    #[test]
+    fn session_coverage_deduplicates_and_folds_edge_ids() {
+        let mut tracker = ExternalSessionCoverage::with_offset(1_000);
+        let mut notified = Vec::new();
+
+        // First state: two distinct edges, one above EDGE_MAP_SIZE, plus a dup.
+        let added = tracker.record_with(&[12345, 67890, 12345], |idx| {
+            notified.push(idx);
+        });
+        assert_eq!(added, 2);
+        assert_eq!(tracker.total_edges_hit, 2);
+        assert_eq!(
+            notified,
+            vec![1_000 + 12345, 1_000 + (67890 & (EDGE_MAP_SIZE - 1))]
+        );
+
+        // Second state: repeats an existing edge and adds a new one + u32::MAX.
+        notified.clear();
+        let added = tracker.record_with(&[12345, 99, u32::MAX], |idx| {
+            notified.push(idx);
+        });
+        assert_eq!(added, 2);
+        assert_eq!(tracker.total_edges_hit, 4);
+        assert_eq!(notified, vec![1_000 + 99, 1_000 + (EDGE_MAP_SIZE - 1)]);
     }
 }

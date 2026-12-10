@@ -10,7 +10,7 @@ use bombadil::shrink::TraceActions;
 use bombadil::specification::convert::ToSchema;
 use bombadil::specification::domain::Snapshot;
 use bombadil::tree::Leaves;
-pub use bombadil_schema::external::ExternalTraceEntry;
+pub use bombadil_schema::external::{ExternalCoverage, ExternalTraceEntry};
 use bombadil_schema::{ActionKey, Time};
 use bombadil_trace::{TraceDriver, TraceFileWriter, open_trace};
 use serde::Serialize;
@@ -49,6 +49,8 @@ struct RawExternalTraceEntry {
     actions_available: Option<Vec<(ActionKey, f64)>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     action_taken: Option<ActionKey>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    coverage: Option<ExternalCoverage>,
 }
 
 pub struct ExternalOutputWriter {
@@ -106,6 +108,12 @@ impl TraceWriter<ExternalSession> for ExternalTraceWriter {
             not_applied: state.not_applied.clone(),
             actions_available: Some(model.actions_available),
             action_taken: model.action_taken,
+            coverage: state.coverage.as_ref().map(|coverage| {
+                ExternalCoverage {
+                    edges: coverage.edges.clone(),
+                    blocks: coverage.blocks.clone(),
+                }
+            }),
         };
         self.file.write_state(entry, state.screenshot_png.clone())
     }

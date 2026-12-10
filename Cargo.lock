@@ -628,6 +628,7 @@ dependencies = [
 name = "bombadil-rpc"
 version = "0.8.1"
 dependencies = [
+ "antithesis-fuzzer",
  "anyhow",
  "boa_engine",
  "bombadil",

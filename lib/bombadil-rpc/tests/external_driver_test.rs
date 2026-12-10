@@ -15,9 +15,10 @@ use bombadil::specification::bundler::bundle;
 use bombadil::specification::verifier::Verifier;
 use bombadil_rpc::action::ExternalAction;
 use bombadil_rpc::driver::ExternalDriver;
+use bombadil_rpc::protocol::Coverage;
 use bombadil_rpc::trace::{
-    ExternalOutputWriter, ExternalTraceEntry, ExternalTraceWriter,
-    load_trace_actions,
+    ExternalCoverage, ExternalOutputWriter, ExternalTraceEntry,
+    ExternalTraceWriter, load_trace_actions,
 };
 use bombadil_rpc::{ExitReason, ExternalStrategy, ExternalTestMode};
 use bombadil_schema::ActionKey;
@@ -315,6 +316,7 @@ fn counter_runs_match_the_model(tc: TestCase) {
         assert_eq!(state.metadata["settled"], json!(settled));
         assert_eq!(state.metadata["not_applied"], json!(not_applied));
         assert!(state.metadata.get("blobs").is_none());
+        assert!(state.metadata.get("coverage").is_none());
         let available: Vec<(ActionKey, f64)> =
             json::from_value(state.metadata["actions_available"].clone())
                 .unwrap();
@@ -449,4 +451,106 @@ fn outputs_use_the_run_number(tc: TestCase) {
         TraceDriver::External
     );
     assert!(writer.trace_writer(RunId(run)).is_err());
+}
+
+#[test]
+fn external_driver_surfaces_and_records_coverage() {
+    let (driver, specification_bundle, _specification) =
+        driver(&["COVERAGE=dynamic"]);
+    let output = tempfile::tempdir().unwrap();
+    let path = output.path().join("trace.bin");
+    let mut trace_writer =
+        ExternalTraceWriter::initialize(path.clone(), false).unwrap();
+    let actions = vec![
+        Recorded {
+            action: ExternalAction(json!({"Increment": {"by": 1}})),
+            template: None,
+        },
+        Recorded {
+            action: ExternalAction(json!({"Increment": {"by": 2}})),
+            template: None,
+        },
+    ];
+    let mut strategy = ExternalStrategy {
+        rng: StdRng::seed_from_u64(0),
+        mode: ExternalTestMode::Reproduce(actions.into()),
+        test_start: None,
+        violations_count: 0,
+        exit_on_violation: true,
+        deadline: None,
+        quiet: true,
+    };
+    let mut session = driver.new_session(RunId::default()).unwrap();
+    let exit = runner::run(
+        &mut session,
+        &mut strategy,
+        Verifier::new(&specification_bundle).unwrap(),
+        &mut trace_writer,
+        None,
+        Arc::new(AtomicBool::new(false)),
+    )
+    .unwrap();
+    assert!(matches!(exit, ExitReason::Reproduced));
+    drop(trace_writer);
+
+    let mut reader = open_trace::<ExternalTraceEntry>(&path)
+        .unwrap()
+        .expect_driver(TraceDriver::External)
+        .unwrap();
+    let entries: Vec<_> = reader
+        .by_ref()
+        .map(|state| state.unwrap().metadata)
+        .collect();
+    assert_eq!(entries.len(), 3);
+    assert_eq!(
+        entries[0].coverage,
+        Some(ExternalCoverage {
+            edges: vec![12345, 67890],
+            blocks: vec![111],
+        })
+    );
+    assert_eq!(
+        entries[1].coverage,
+        Some(ExternalCoverage {
+            edges: vec![12346, 67891],
+            blocks: vec![112],
+        })
+    );
+    assert_eq!(
+        entries[2].coverage,
+        Some(ExternalCoverage {
+            edges: vec![12347, 67893],
+            blocks: vec![113],
+        })
+    );
+}
+
+#[test]
+fn external_driver_exposes_coverage_on_state_and_rejects_malformed() {
+    let (valid_driver, _, _specification) =
+        driver(&[r#"COVERAGE={"edges":[12345,67890],"blocks":[111,222]}"#]);
+    let mut session = valid_driver.new_session(RunId::default()).unwrap();
+    let Some(DriverEvent::StateChanged(state)) =
+        session.next_event(Duration::from_secs(10))
+    else {
+        panic!("expected state with coverage");
+    };
+    assert_eq!(
+        state.coverage,
+        Some(Coverage {
+            edges: vec![12345, 67890],
+            blocks: vec![111, 222],
+        })
+    );
+    session.terminate().unwrap();
+
+    let (invalid_driver, _, _specification) = driver(&["COVERAGE=[1,2,3]"]);
+    let mut session = invalid_driver.new_session(RunId::default()).unwrap();
+    let Some(DriverEvent::Error(error)) =
+        session.next_event(Duration::from_secs(10))
+    else {
+        panic!("malformed coverage accepted");
+    };
+    assert!(error.to_string().contains("invalid message"), "{error}");
+    session.terminate().unwrap();
 }
