@@ -4,7 +4,10 @@ use std::{
     io::Write,
     num::NonZeroUsize,
     path::PathBuf,
-    sync::{Arc, OnceLock, atomic::AtomicBool},
+    sync::{
+        Arc, OnceLock,
+        atomic::{AtomicBool, AtomicUsize},
+    },
     time::{Duration, SystemTime},
 };
 
@@ -20,8 +23,8 @@ use serde_json as json;
 use tempfile::NamedTempFile;
 
 use super::{
-    ShrinkExitReason, ShrinkOptions, ShrinkSettings, TraceActions,
-    load_trace_actions, shrink,
+    ShrinkExitReason, ShrinkOptions, ShrinkSettings, ShrinkStrategy,
+    TraceActions, load_trace_actions, shrink,
 };
 use crate::{
     driver::{
@@ -520,6 +523,82 @@ fn shrinks_to_failing_sequence(tc: TestCase) {
             );
         }
     }
+}
+
+/// What a strategy picks and executes for `candidate` when every
+/// millisecond brings a state that offers `offered`.
+fn picked_and_executed(
+    actions: &[Recorded<FakeAction>],
+    candidate: &[u32],
+    offered: impl Fn(u64) -> Vec<u8>,
+) -> (Vec<u8>, Vec<u32>) {
+    let bound = AtomicUsize::new(usize::MAX);
+    let mut strategy = ShrinkStrategy::<FakeSession, _> {
+        inner: FakeStrategy {
+            steps_max: u64::MAX,
+        },
+        property_name: PROPERTY_NAME,
+        actions,
+        candidate,
+        position: 0,
+        waiting: None,
+        executed: Vec::new(),
+        bound: &bound,
+    };
+    let mut picked = Vec::new();
+    for step in 0.. {
+        let tree = Tree::Branch {
+            branches: offered(step)
+                .into_iter()
+                .map(|action| {
+                    let value = FakeTemplate::recorded_for(FakeAction(action));
+                    (1, Tree::Leaf { value })
+                })
+                .collect(),
+        };
+        let state = FakeState {
+            applied: BTreeSet::new(),
+            step,
+        };
+        let properties = PropertiesState {
+            violations: &[],
+            all_definite: false,
+        };
+        match strategy
+            .on_new_state(&state, &tree.leaves(), None, &[], properties)
+            .unwrap()
+        {
+            ControlFlow::Continue(action) => picked.push(action.action.0),
+            ControlFlow::Stop(_) => break,
+        }
+    }
+    (picked, strategy.executed)
+}
+
+#[test]
+fn replays_consecutive_waits_for_their_total_duration() {
+    let wait = Recorded {
+        waited: Some(Duration::from_millis(2)),
+        ..recorded(FakeAction(0))
+    };
+    let actions = [wait.clone(), wait, recorded(FakeAction(2))];
+
+    assert_eq!(
+        picked_and_executed(&actions, &[0, 1, 2], |_| vec![0, 2]),
+        (vec![0, 0, 0, 0, 2], vec![0, 1, 2])
+    );
+    // With one of the waits deleted.
+    assert_eq!(
+        picked_and_executed(&actions, &[1, 2], |_| vec![0, 2]),
+        (vec![0, 0, 2], vec![1, 2])
+    );
+    // The second wait isn't executed if waiting ends during the first.
+    assert_eq!(
+        picked_and_executed(&actions, &[0, 1, 2], |step| {
+            if step < 2 { vec![0] } else { vec![2] }
+        }),
+        (vec![0, 0, 2], vec![0, 2])
+    );
 }
 
 fn shrink_with_writer(
