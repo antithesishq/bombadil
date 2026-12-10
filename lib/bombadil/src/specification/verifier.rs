@@ -17,7 +17,6 @@ use boa_engine::{JsObject, JsValue, value::TryFromJs};
 use bombadil_ltl::eval::{self, Evaluator};
 use bombadil_ltl::formula::Formula;
 use bombadil_ltl::syntax::Syntax;
-use serde_json as json;
 
 use crate::specification::domain::{BombadilDomain, Snapshot, UniqueSnapshots};
 
@@ -395,28 +394,119 @@ impl ActionGenerator {
         context: &mut Context,
     ) -> Result<Tree<A>> {
         let value = self.function.call(&self.this, &[], context)?;
-        let actions_json = to_json_lossy(&value, context)?.ok_or(
-            SpecificationError::OtherError(format!(
+        if value.is_undefined() {
+            return Err(SpecificationError::OtherError(format!(
                 "action generator {} returned undefined",
                 self.name
-            )),
-        )?;
-        let value_tree: Tree<json::Value> = json::from_value(actions_json)
-            .map_err(|error| {
+            )));
+        }
+        let mut open = Vec::new();
+        let key_value = js_string!("value");
+        let key_branches = js_string!("branches");
+        tree_from_js(
+            &value,
+            context,
+            &self.name,
+            &key_value,
+            &key_branches,
+            &mut open,
+        )
+    }
+}
+
+fn tree_from_js<A: FromGeneratedAction>(
+    value: &JsValue,
+    context: &mut Context,
+    name: &str,
+    key_value: &JsString,
+    key_branches: &JsString,
+    open: &mut Vec<JsObject>,
+) -> Result<Tree<A>> {
+    let invalid = |msg: &str| {
+        SpecificationError::OtherError(format!(
+            "action generator `{name}` returned an invalid action tree: {msg}"
+        ))
+    };
+
+    let object = value
+        .as_object()
+        .ok_or_else(|| invalid("expected an object"))?;
+    if open
+        .iter()
+        .any(|ancestor| JsObject::equals(ancestor, &object))
+    {
+        return Err(invalid("cyclic object value"));
+    }
+    open.push(object.clone());
+
+    let result = (|| {
+        let leaf_val = object.get(key_value.clone(), context)?;
+        if !leaf_val.is_null_or_undefined() {
+            let leaf_json = to_json_lossy(&leaf_val, context)?
+                .ok_or_else(|| invalid("leaf value is undefined"))?;
+            let action = A::from_generated(leaf_json).map_err(|error| {
                 SpecificationError::OtherError(format!(
-                    "action generator `{}` returned an invalid action tree: {}",
-                    self.name, error,
+                    "failed to convert generated action from `{name}`: {error}",
                 ))
             })?;
-        value_tree.try_map(&mut |action_value| {
-            A::from_generated(action_value).map_err(|error| {
-                SpecificationError::OtherError(format!(
-                    "failed to convert generated action from `{}`: {}",
-                    self.name, error,
-                ))
-            })
-        })
-    }
+            return Ok(Tree::Leaf { value: action });
+        }
+
+        let branches_val = object.get(key_branches.clone(), context)?;
+        if branches_val.is_null_or_undefined() {
+            return Err(invalid(
+                "expected a tree with either `value` or `branches`",
+            ));
+        }
+        let branches_obj = branches_val
+            .as_object()
+            .ok_or_else(|| invalid("`branches` is not an array"))?;
+        let branches_arr = JsArray::from_object(branches_obj)
+            .map_err(|_| invalid("`branches` is not an array"))?;
+        let length = branches_arr.length(context)? as usize;
+        let mut branches = Vec::with_capacity(length);
+        for i in 0..length {
+            let pair_val = branches_arr.at(i as i64, context)?;
+            let pair_obj = pair_val.as_object().ok_or_else(|| {
+                invalid("branch entry is not a [weight, tree] pair")
+            })?;
+            let pair = JsArray::from_object(pair_obj).map_err(|_| {
+                invalid("branch entry is not a [weight, tree] pair")
+            })?;
+            if pair.length(context)? != 2 {
+                return Err(invalid(
+                    "branch entry is not a [weight, tree] pair",
+                ));
+            }
+            let weight_val = pair.at(0, context)?;
+            let number = weight_val
+                .as_number()
+                .ok_or_else(|| invalid("branch weight is not a number"))?;
+            if number.fract() != 0.0
+                || !(0.0..=crate::tree::Weight::MAX as f64).contains(&number)
+            {
+                return Err(SpecificationError::OtherError(format!(
+                    "action generator `{name}` returned an invalid action tree: \
+                     invalid weight {number}, expected an integer between 0 and {} inclusive",
+                    crate::tree::Weight::MAX
+                )));
+            }
+            let child_val = pair.at(1, context)?;
+            let child = tree_from_js(
+                &child_val,
+                context,
+                name,
+                key_value,
+                key_branches,
+                open,
+            )?;
+            branches.push((number as crate::tree::Weight, child));
+        }
+        Ok(Tree::Branch { branches })
+    })();
+
+    open.pop();
+    result
 }
 
 #[cfg(test)]
@@ -424,6 +514,7 @@ mod tests {
     use std::io::Write;
 
     use bombadil_schema::Time;
+    use serde_json as json;
     use tempfile::NamedTempFile;
 
     use bombadil_ltl::stop::{StopDefault, stop_default};

@@ -1,12 +1,15 @@
 use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
+use std::hash::BuildHasherDefault;
 use std::time::Duration;
+use stdx::hash::StableHasher;
 
 use anyhow::{anyhow, ensure};
 use boa_engine::{
     Context, JsArgs, JsNativeError, JsObject, JsResult, JsString, JsValue,
     JsVariant, Module, NativeFunction, js_string,
-    object::FunctionObjectBuilder, property::PropertyKey,
+    object::{FunctionObjectBuilder, builtins::JsArray},
+    property::{PropertyDescriptor, PropertyKey},
 };
 use num_traits::NumCast;
 use serde::{
@@ -102,7 +105,9 @@ pub fn to_json_lossy(
     }
 
     let mut stack: Vec<(JsObject, Members)> = Vec::new();
-    let mut open: HashSet<JsObject> = HashSet::new();
+    // Only allocate a cycle-detection HashSet if nesting exceeds 16 levels;
+    // shallower trees check `stack` linearly with zero heap allocations.
+    let mut open: Option<HashSet<JsObject>> = None;
     let mut current = value.clone();
     loop {
         // `None` after descending into an object.
@@ -126,7 +131,22 @@ pub fn to_json_lossy(
                     .into());
             }
             JsVariant::Object(object) => {
-                if !open.insert(object.clone()) {
+                let is_cycle = if let Some(open) = open.as_mut() {
+                    !open.insert(object.clone())
+                } else if stack.len() >= 16 {
+                    let mut set: HashSet<JsObject> = stack
+                        .iter()
+                        .map(|(ancestor, _)| ancestor.clone())
+                        .collect();
+                    let inserted = set.insert(object.clone());
+                    open = Some(set);
+                    !inserted
+                } else {
+                    stack.iter().any(|(ancestor, _)| {
+                        JsObject::equals(ancestor, &object)
+                    })
+                };
+                if is_cycle {
                     return Err(JsNativeError::typ()
                         .with_message("cyclic object value")
                         .into());
@@ -143,12 +163,15 @@ pub fn to_json_lossy(
                 } else {
                     // The keys boa's own conversion walks, in its order.
                     let object = object.borrow();
-                    let mut keys: Vec<PropertyKey> = object
-                        .properties()
-                        .index_property_keys()
-                        .map(PropertyKey::from)
-                        .collect();
-                    keys.extend(object.shape().keys());
+                    let shape_keys = object.shape().keys();
+                    let mut keys = Vec::with_capacity(shape_keys.len());
+                    keys.extend(
+                        object
+                            .properties()
+                            .index_property_keys()
+                            .map(PropertyKey::from),
+                    );
+                    keys.extend(shape_keys);
                     Members::Object {
                         members: serde_json::Map::new(),
                         keys: keys.into_iter(),
@@ -194,7 +217,9 @@ pub fn to_json_lossy(
             };
             let Some(key) = next else {
                 converted = stack.pop().map(|(object, members)| {
-                    open.remove(&object);
+                    if let Some(open) = open.as_mut() {
+                        open.remove(&object);
+                    }
                     Some(match members {
                         Members::Array { values, .. } => Value::Array(values),
                         Members::Object { members, .. } => {
@@ -519,51 +544,159 @@ pub fn module_exports(
     Ok(exports)
 }
 
+const JS_KEY_CACHE_MAX: usize = 4096;
+const JS_STR_CACHE_MAX: usize = 4096;
+const JS_STR_CACHE_MAX_LEN: usize = 128;
+
+/// Bounded cache of ref-counted Boa `PropertyKey`s and short `JsString`s so
+/// repeated JSON object keys (e.g. `"role"`, `"children"`, `"rect"`) and UI
+/// labels aren't reallocated on every state or node.
+#[derive(Default)]
+pub struct JsStringCache {
+    keys: HashMap<Box<str>, PropertyKey, BuildHasherDefault<StableHasher>>,
+    strings: HashMap<Box<str>, JsString, BuildHasherDefault<StableHasher>>,
+}
+
+impl JsStringCache {
+    pub fn key(&mut self, s: &str) -> PropertyKey {
+        if let Some(key) = self.keys.get(s) {
+            return key.clone();
+        }
+        let key = PropertyKey::from(JsString::from(s));
+        if self.keys.len() < JS_KEY_CACHE_MAX {
+            self.keys.insert(s.into(), key.clone());
+        }
+        key
+    }
+
+    pub fn string(&mut self, s: &str) -> JsString {
+        if s.is_empty() {
+            return JsString::default();
+        }
+        if s.len() <= JS_STR_CACHE_MAX_LEN {
+            if let Some(js) = self.strings.get(s) {
+                return js.clone();
+            }
+            let js = JsString::from(s);
+            if self.strings.len() < JS_STR_CACHE_MAX {
+                self.strings.insert(s.into(), js.clone());
+            }
+            return js;
+        }
+        JsString::from(s)
+    }
+
+    /// Converts a [`serde_json::Value`] into a Boa [`JsValue`], reusing cached
+    /// `PropertyKey`s and short `JsString`s.
+    pub fn from_json(
+        &mut self,
+        json: &serde_json::Value,
+        context: &mut Context,
+    ) -> JsResult<JsValue> {
+        use serde_json::Value;
+
+        const MAX_INT: i64 = i32::MAX as i64;
+        const MIN_INT: i64 = i32::MIN as i64;
+
+        match json {
+            Value::Null => Ok(JsValue::null()),
+            Value::Bool(b) => Ok(JsValue::new(*b)),
+            Value::Number(num) => num
+                .as_i64()
+                .filter(|n| (MIN_INT..=MAX_INT).contains(n))
+                .map(|i| JsValue::new(i as i32))
+                .or_else(|| num.as_f64().map(JsValue::new))
+                .ok_or_else(|| {
+                    JsNativeError::typ()
+                        .with_message(format!(
+                            "could not convert JSON number {num} to JsValue"
+                        ))
+                        .into()
+                }),
+            Value::String(s) => Ok(JsValue::from(self.string(s))),
+            Value::Array(vec) => {
+                let mut arr = Vec::with_capacity(vec.len());
+                for val in vec {
+                    arr.push(self.from_json(val, context)?);
+                }
+                Ok(JsArray::from_iter(arr, context).into())
+            }
+            Value::Object(obj) => {
+                let js_obj = JsObject::with_object_proto(context.intrinsics());
+                for (key, value) in obj {
+                    let val = self.from_json(value, context)?;
+                    let prop_key = self.key(key);
+                    let property = PropertyDescriptor::builder()
+                        .value(val)
+                        .writable(true)
+                        .enumerable(true)
+                        .configurable(true)
+                        .build();
+                    js_obj.insert_property(prop_key, property);
+                }
+                Ok(js_obj.into())
+            }
+        }
+    }
+}
+
+struct ExtractorEntry {
+    object: JsObject,
+    update_fn: Option<JsObject>,
+}
+
 pub struct Extractors {
-    instances: Vec<JsObject>,
+    instances: Vec<ExtractorEntry>,
+    cache: JsStringCache,
 }
 
 impl Extractors {
     pub fn new() -> Self {
-        Self { instances: vec![] }
+        Self {
+            instances: vec![],
+            cache: JsStringCache::default(),
+        }
     }
 
     pub fn register(&mut self, obj: JsObject) {
-        self.instances.push(obj);
+        self.instances.push(ExtractorEntry {
+            object: obj,
+            update_fn: None,
+        });
     }
 
     pub fn get(&self, index: usize) -> Option<&JsObject> {
-        self.instances.get(index)
+        self.instances.get(index).map(|entry| &entry.object)
     }
 
     #[hotpath::measure]
     pub fn update_from_snapshots(
-        &self,
+        &mut self,
         snapshots: &[Snapshot],
         context: &mut Context,
     ) -> Result<()> {
-        let update = |extractor: &JsObject,
-                      value: JsValue,
-                      context: &mut Context|
-         -> Result<()> {
-            let method = extractor
-                .get(js_string!("update"), context)?
-                .as_callable()
-                .ok_or(SpecificationError::OtherError(
-                    "update is not callable".to_string(),
-                ))?;
-            method.call(
-                &JsValue::from(extractor.clone()),
-                &[value],
-                context,
-            )?;
-            Ok(())
-        };
-
         for (index, snapshot) in snapshots.iter().enumerate() {
-            if let Some(obj) = self.get(index) {
-                let js_value = JsValue::from_json(&snapshot.value, context)?;
-                update(obj, js_value, context)?;
+            if let Some(entry) = self.instances.get_mut(index) {
+                let js_value =
+                    self.cache.from_json(&snapshot.value, context)?;
+                let method = match &entry.update_fn {
+                    Some(method) => method,
+                    None => {
+                        let method = entry
+                            .object
+                            .get(js_string!("update"), context)?
+                            .as_callable()
+                            .ok_or(SpecificationError::OtherError(
+                                "update is not callable".to_string(),
+                            ))?;
+                        entry.update_fn.insert(method)
+                    }
+                };
+                method.call(
+                    &JsValue::from(entry.object.clone()),
+                    &[js_value],
+                    context,
+                )?;
             }
         }
         Ok(())

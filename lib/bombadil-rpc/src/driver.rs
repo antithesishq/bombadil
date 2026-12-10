@@ -9,7 +9,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::{Context, Result, anyhow, bail};
 use boa_engine::object::builtins::JsArray;
-use boa_engine::property::PropertyKey;
+use boa_engine::property::PropertyDescriptor;
 use boa_engine::{
     Context as JsContext, JsObject, JsString, JsValue, js_string,
 };
@@ -18,6 +18,7 @@ use bombadil::driver::{
 };
 use bombadil::specification::domain::Snapshot;
 use bombadil::specification::extract::SnapshotExtractor;
+use bombadil::specification::js::JsStringCache;
 use bombadil_schema::Time;
 use serde::de::{
     self, DeserializeSeed, Deserializer, MapAccess, SeqAccess, Visitor,
@@ -76,9 +77,10 @@ impl InterfaceDriver for ExternalDriver {
         thread::Builder::new()
             .name("bombadil-rpc-reader".to_string())
             .spawn(move || {
-                let mut stdout = BufReader::new(stdout);
+                let mut stdout = BufReader::with_capacity(64 * 1024, stdout);
+                let mut line = String::new();
                 loop {
-                    let received = match receive(&mut stdout) {
+                    let received = match receive(&mut stdout, &mut line) {
                         Ok(Some(received)) => Ok(received),
                         Ok(None) => break,
                         Err(error) => Err(error),
@@ -95,6 +97,7 @@ impl InterfaceDriver for ExternalDriver {
             stdin,
             messages,
             extractor,
+            js_cache: JsStringCache::default(),
             stall_timeout: Duration::from_millis(STALL_TIMEOUT_DEFAULT_MS),
             last_timestamp: None,
             coverage: None,
@@ -173,6 +176,7 @@ pub struct ExternalSession {
     stdin: Option<ChildStdin>,
     messages: mpsc::Receiver<Result<Received>>,
     extractor: SnapshotExtractor,
+    js_cache: JsStringCache,
     stall_timeout: Duration,
     last_timestamp: Option<SystemTime>,
     coverage: Option<ExternalSessionCoverage>,
@@ -197,17 +201,30 @@ struct Received {
     screenshot_png: Option<Arc<Vec<u8>>>,
 }
 
+/// Maximum capacity retained by `receive`'s reused line buffer between calls.
+const RECEIVE_LINE_CAPACITY_MAX: usize = 1024 * 1024;
+
 /// Reads the driver's next message: one line of JSON and, after a `state`
 /// with a blob, that blob's bytes. Returns `None` once the driver has
 /// closed its stdout.
-fn receive(stdout: &mut impl BufRead) -> Result<Option<Received>> {
-    let mut line = String::new();
-    if stdout.read_line(&mut line)? == 0 {
+fn receive(
+    stdout: &mut impl BufRead,
+    line: &mut String,
+) -> Result<Option<Received>> {
+    line.clear();
+    if stdout.read_line(line)? == 0 {
         return Ok(None);
     }
-    let line = line.trim_end_matches(['\n', '\r']);
-    let message = json::from_str::<DriverMessage>(line)
-        .with_context(|| format!("invalid message from driver: {line}"))?;
+    let message = {
+        let trimmed = line.trim_end_matches(['\n', '\r']);
+        json::from_str::<DriverMessage>(trimmed).with_context(|| {
+            format!("invalid message from driver: {trimmed}")
+        })?
+    };
+    if line.capacity() > RECEIVE_LINE_CAPACITY_MAX {
+        line.clear();
+        line.shrink_to(64 * 1024);
+    }
     let screenshot_png = match &message {
         DriverMessage::State { blobs, .. } => {
             if blobs.len() > BLOBS_MAX {
@@ -496,8 +513,9 @@ impl InterfaceSession for ExternalSession {
         state: Arc<ExternalState>,
         _last_action: Option<&ExternalAction>,
     ) -> Result<Vec<Snapshot>> {
+        let cache = &mut self.js_cache;
         self.extractor.run(state.timestamp(), |context| {
-            deserialize_json_to_js(state.value.get(), context)
+            deserialize_json_to_js(state.value.get(), context, cache)
         })
     }
 
@@ -512,9 +530,10 @@ impl InterfaceSession for ExternalSession {
 fn deserialize_json_to_js(
     raw: &str,
     context: &mut JsContext,
+    cache: &mut JsStringCache,
 ) -> Result<JsValue> {
     let mut deserializer = json::Deserializer::from_str(raw);
-    match JsValueSeed(context).deserialize(&mut deserializer) {
+    match (JsValueSeed { context, cache }).deserialize(&mut deserializer) {
         Ok(value) => {
             deserializer
                 .end()
@@ -561,7 +580,10 @@ impl<'de> de::Deserialize<'de> for StrCow<'de> {
     }
 }
 
-struct JsValueSeed<'a>(&'a mut JsContext);
+struct JsValueSeed<'a> {
+    context: &'a mut JsContext,
+    cache: &'a mut JsStringCache,
+}
 
 impl<'de> DeserializeSeed<'de> for JsValueSeed<'_> {
     type Value = JsValue;
@@ -604,7 +626,7 @@ impl<'de> Visitor<'de> for JsValueSeed<'_> {
     }
 
     fn visit_str<E>(self, v: &str) -> Result<Self::Value, E> {
-        Ok(JsValue::from(JsString::from(v)))
+        Ok(JsValue::from(self.cache.string(v)))
     }
 
     fn visit_seq<A>(self, mut seq: A) -> Result<Self::Value, A::Error>
@@ -612,23 +634,33 @@ impl<'de> Visitor<'de> for JsValueSeed<'_> {
         A: SeqAccess<'de>,
     {
         let mut values = Vec::with_capacity(seq.size_hint().unwrap_or(0));
-        while let Some(value) = seq.next_element_seed(JsValueSeed(self.0))? {
+        while let Some(value) = seq.next_element_seed(JsValueSeed {
+            context: self.context,
+            cache: self.cache,
+        })? {
             values.push(value);
         }
-        Ok(JsArray::from_iter(values, self.0).into())
+        Ok(JsArray::from_iter(values, self.context).into())
     }
 
     fn visit_map<A>(self, mut map: A) -> Result<Self::Value, A::Error>
     where
         A: MapAccess<'de>,
     {
-        let object = JsObject::with_object_proto(self.0.intrinsics());
+        let object = JsObject::with_object_proto(self.context.intrinsics());
         while let Some(StrCow(key)) = map.next_key::<StrCow<'de>>()? {
-            let value = map.next_value_seed(JsValueSeed(self.0))?;
-            let key = PropertyKey::from(JsString::from(key.as_ref()));
-            object
-                .create_data_property_or_throw(key, value, self.0)
-                .map_err(de::Error::custom)?;
+            let value = map.next_value_seed(JsValueSeed {
+                context: self.context,
+                cache: self.cache,
+            })?;
+            let key = self.cache.key(key.as_ref());
+            let descriptor = PropertyDescriptor::builder()
+                .value(value)
+                .writable(true)
+                .enumerable(true)
+                .configurable(true)
+                .build();
+            object.insert_property(key, descriptor);
         }
         Ok(object.into())
     }
@@ -662,6 +694,7 @@ mod tests {
     #[test]
     fn deserialize_json_to_js_matches_from_json_and_handles_edge_cases() {
         let mut context = JsContext::default();
+        let mut cache = JsStringCache::default();
         json_parse_accept_lone_surrogates(&mut context).unwrap();
 
         let cases = [
@@ -678,21 +711,31 @@ mod tests {
             r#"{"0": "zero", "1": "one", "a": 1, "a": 2}"#,
         ];
 
-        for raw in cases {
-            let direct = deserialize_json_to_js(raw, &mut context).unwrap();
-            let direct_json = to_json_lossy(&direct, &mut context).unwrap();
+        // Run twice to exercise both cache misses and cache hits.
+        for _ in 0..2 {
+            for raw in cases {
+                let direct =
+                    deserialize_json_to_js(raw, &mut context, &mut cache)
+                        .unwrap();
+                let direct_json = to_json_lossy(&direct, &mut context).unwrap();
 
-            let parsed: json::Value = json::from_str(raw).unwrap();
-            let via_value = JsValue::from_json(&parsed, &mut context).unwrap();
-            let via_value_json =
-                to_json_lossy(&via_value, &mut context).unwrap();
+                let parsed: json::Value = json::from_str(raw).unwrap();
+                let via_value =
+                    JsValue::from_json(&parsed, &mut context).unwrap();
+                let via_value_json =
+                    to_json_lossy(&via_value, &mut context).unwrap();
 
-            assert_eq!(direct_json, via_value_json, "mismatch for {raw}");
+                assert_eq!(direct_json, via_value_json, "mismatch for {raw}");
+            }
         }
 
         // Lone surrogate fallback via Boa's patched JSON.parse.
-        let lone = deserialize_json_to_js(r#"{"bad": "\uD800"}"#, &mut context)
-            .unwrap();
+        let lone = deserialize_json_to_js(
+            r#"{"bad": "\uD800"}"#,
+            &mut context,
+            &mut cache,
+        )
+        .unwrap();
         let lone_json = to_json_lossy(&lone, &mut context).unwrap().unwrap();
         assert_eq!(lone_json, json::json!({"bad": "\u{FFFD}"}));
     }
