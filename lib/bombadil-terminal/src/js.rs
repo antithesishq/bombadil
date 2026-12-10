@@ -399,6 +399,10 @@ fn action_to_js(action: &TerminalAction, context: &mut Context) -> JsValue {
             js_string!("ScrollDown"),
             js_value!(ObjectInitializer::new(context).build()),
         ),
+        TerminalAction::Wait {} => (
+            js_string!("Wait"),
+            js_value!(ObjectInitializer::new(context).build()),
+        ),
         TerminalAction::Click { row, column } => {
             let payload = ObjectInitializer::new(context)
                 .property(js_string!("row"), js_value!(*row), Attribute::all())
@@ -428,6 +432,7 @@ pub enum JsTerminalAction {
     },
     ScrollUp {},
     ScrollDown {},
+    Wait {},
 }
 
 impl TryFrom<JsTerminalAction> for TerminalActionTemplate {
@@ -444,6 +449,7 @@ impl TryFrom<JsTerminalAction> for TerminalActionTemplate {
             JsTerminalAction::ScrollDown {} => {
                 Ok(TerminalAction::ScrollDown {})
             }
+            JsTerminalAction::Wait {} => Ok(TerminalAction::Wait {}),
             JsTerminalAction::Click { row, column } => {
                 Ok(TerminalAction::Click {
                     row: row.try_into()?,

@@ -169,7 +169,7 @@ export const eventuallyReadyFromCells = eventually(
     () => screenFromCells.current.includes("ready"),
 );
 
-export const noop = actions(() => [{ TypeText: { CharSet: [{ Literal: "" }] } }]);
+export const wait = actions(() => [{ Wait: {} }]);
 "#,
         )
         .run();
