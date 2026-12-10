@@ -22,8 +22,8 @@ use bombadil_schema::Time;
 use crossbeam_channel as mpmc;
 
 use crate::{
-    driver::{InterfaceDriver, InterfaceSession, RunId, TraceWriter},
-    model::{Picked, Recorded, accepting_key},
+    driver::{InterfaceDriver, InterfaceSession, RunId, RunState, TraceWriter},
+    model::{Picked, Recorded, accepting_key, waiting_key},
     runner::{self, ControlFlow, PropertiesState, RunStrategy},
     specification::domain::Snapshot,
     tree::{Leaves, Tree},
@@ -366,6 +366,7 @@ where
             actions: &self.actions,
             candidate: &job.sequence,
             position: 0,
+            waiting: None,
             executed: Vec::with_capacity(job.sequence.len()),
             bound: &self.bound,
         };
@@ -398,8 +399,20 @@ struct ShrinkStrategy<'a, Session: InterfaceSession, Inner> {
     actions: &'a [Recorded<Session::Action>],
     candidate: &'a [u32],
     position: usize,
+    waiting: Option<Waiting>,
     executed: Vec<u32>,
     bound: &'a AtomicUsize,
+}
+
+/// Consecutive waits of the candidate, replayed as one wait since how many
+/// states a wait takes varies between runs.
+struct Waiting {
+    since: Time,
+    /// The position after the waits.
+    end: usize,
+    waited_original: Duration,
+    /// How long the waits executed so far took originally.
+    waited_executed: Duration,
 }
 
 impl<Session: InterfaceSession, Inner: RunStrategy<Session>>
@@ -433,9 +446,72 @@ impl<Session: InterfaceSession, Inner: RunStrategy<Session>>
             return Ok(ControlFlow::Stop(RunOutcome::NotReproduced));
         }
 
-        while let Some(&index) = self.candidate.get(self.position) {
+        let (actions, candidate) = (self.actions, self.candidate);
+        let recorded = |position: usize| {
+            candidate
+                .get(position)
+                .map(|&index| &actions[index as usize])
+        };
+        let now = state.timestamp();
+        loop {
+            if self.waiting.is_none()
+                && recorded(self.position)
+                    .is_some_and(|recorded| recorded.waited.is_some())
+            {
+                let mut waiting = Waiting {
+                    since: now,
+                    end: self.position,
+                    waited_original: Duration::ZERO,
+                    waited_executed: Duration::ZERO,
+                };
+                while let Some(waited) =
+                    recorded(waiting.end).and_then(|recorded| recorded.waited)
+                {
+                    waiting.waited_original += waited;
+                    waiting.end += 1;
+                }
+                self.waiting = Some(waiting);
+            }
+            if let Some(waiting) = &mut self.waiting {
+                let wait = &actions[candidate[waiting.end - 1] as usize];
+                let waited =
+                    now.duration_since(waiting.since).unwrap_or_default();
+                let Some(template) = waiting_key(
+                    leaves,
+                    wait,
+                    waiting.waited_original,
+                    recorded(waiting.end),
+                    waited,
+                ) else {
+                    self.position = waiting.end;
+                    self.waiting = None;
+                    continue;
+                };
+                // A wait is executed once the replay has waited into it.
+                while self.position < waiting.end
+                    && waiting.waited_executed <= waited
+                {
+                    if self.executed.len() + 1
+                        >= self.bound.load(Ordering::SeqCst)
+                    {
+                        return Ok(ControlFlow::Stop(RunOutcome::Pruned));
+                    }
+                    let index = candidate[self.position];
+                    self.executed.push(index);
+                    waiting.waited_executed +=
+                        actions[index as usize].waited.unwrap_or_default();
+                    self.position += 1;
+                }
+                return Ok(ControlFlow::Continue(Picked {
+                    action: wait.action.clone(),
+                    template,
+                }));
+            }
+            let Some(&index) = candidate.get(self.position) else {
+                break;
+            };
             self.position += 1;
-            let recorded = &self.actions[index as usize];
+            let recorded = &actions[index as usize];
             if let Some(template) = accepting_key(leaves, recorded) {
                 if self.executed.len() + 1 >= self.bound.load(Ordering::SeqCst)
                 {
