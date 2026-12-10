@@ -13,6 +13,7 @@ pub enum TerminalAction {
     Click { row: u16, column: u16 },
     ScrollUp {},
     ScrollDown {},
+    Wait {},
 }
 
 /// Per-state metadata in a terminal trace. The screen contents (grid,
