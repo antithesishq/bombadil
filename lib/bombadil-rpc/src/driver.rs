@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+use std::fmt;
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::process::CommandExt;
 use std::process::{Child, ChildStdin, Command, Stdio};
@@ -6,14 +8,21 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::{Context, Result, anyhow, bail};
-use boa_engine::JsValue;
+use boa_engine::object::builtins::JsArray;
+use boa_engine::property::PropertyKey;
+use boa_engine::{
+    Context as JsContext, JsObject, JsString, JsValue, js_string,
+};
 use bombadil::driver::{
     DriverEvent, InterfaceDriver, InterfaceSession, RunId, RunState,
 };
 use bombadil::specification::domain::Snapshot;
 use bombadil::specification::extract::SnapshotExtractor;
 use bombadil_schema::Time;
-use serde_json as json;
+use serde::de::{
+    self, DeserializeSeed, Deserializer, MapAccess, SeqAccess, Visitor,
+};
+use serde_json::{self as json, value::RawValue};
 
 use crate::action::{ExternalAction, ExternalActionTemplate};
 use crate::protocol::{
@@ -97,7 +106,7 @@ pub struct ExternalSession {
 #[derive(Debug)]
 pub struct ExternalState {
     pub timestamp: SystemTime,
-    pub value: json::Value,
+    pub value: Arc<Box<RawValue>>,
     pub screenshot_png: Option<Arc<Vec<u8>>>,
     /// `false` if the driver reported the state before the app settled.
     pub settled: bool,
@@ -148,8 +157,8 @@ fn read_screenshot(stdout: &mut impl BufRead, blob: &Blob) -> Result<Vec<u8>> {
     let name = &blob.name;
     if blob.media_type != BLOB_MEDIA_TYPE {
         bail!(
-            "blob `{name}` is {}, but protocol version {PROTOCOL_VERSION} \
-             only allows {BLOB_MEDIA_TYPE}",
+            "blob `{name}` is {}, but protocol version \
+             {PROTOCOL_VERSION} only allows {BLOB_MEDIA_TYPE}",
             blob.media_type
         );
     }
@@ -357,7 +366,7 @@ impl InterfaceSession for ExternalSession {
                 }
                 DriverEvent::StateChanged(Arc::new(ExternalState {
                     timestamp,
-                    value: state,
+                    value: Arc::new(state),
                     screenshot_png,
                     settled,
                     not_applied,
@@ -390,12 +399,203 @@ impl InterfaceSession for ExternalSession {
         _last_action: Option<&ExternalAction>,
     ) -> Result<Vec<Snapshot>> {
         self.extractor.run(state.timestamp(), |context| {
-            JsValue::from_json(&state.value, context)
-                .map_err(|error| anyhow!("state is not valid JS: {error}"))
+            deserialize_json_to_js(state.value.get(), context)
         })
     }
 
     fn state_timestamp(state: &ExternalState) -> SystemTime {
         state.timestamp
+    }
+}
+
+/// Streams a raw JSON string directly into Boa `JsValue`s via `serde_json`'s
+/// lexer without building an intermediate `serde_json::Value` tree. Falls back
+/// to Boa's patched `JSON.parse` only if `serde_json` rejects a lone surrogate.
+fn deserialize_json_to_js(
+    raw: &str,
+    context: &mut JsContext,
+) -> Result<JsValue> {
+    let mut deserializer = json::Deserializer::from_str(raw);
+    match JsValueSeed(context).deserialize(&mut deserializer) {
+        Ok(value) => {
+            deserializer
+                .end()
+                .map_err(|error| anyhow!("state is not valid JS: {error}"))?;
+            Ok(value)
+        }
+        Err(_) => parse_json_in_boa(raw, context),
+    }
+}
+
+struct StrCow<'de>(Cow<'de, str>);
+
+impl<'de> de::Deserialize<'de> for StrCow<'de> {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        struct StrVisitor;
+
+        impl<'de> Visitor<'de> for StrVisitor {
+            type Value = StrCow<'de>;
+
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("a JSON string")
+            }
+
+            fn visit_borrowed_str<E>(
+                self,
+                v: &'de str,
+            ) -> Result<Self::Value, E> {
+                Ok(StrCow(Cow::Borrowed(v)))
+            }
+
+            fn visit_str<E>(self, v: &str) -> Result<Self::Value, E> {
+                Ok(StrCow(Cow::Owned(v.to_owned())))
+            }
+
+            fn visit_string<E>(self, v: String) -> Result<Self::Value, E> {
+                Ok(StrCow(Cow::Owned(v)))
+            }
+        }
+
+        deserializer.deserialize_str(StrVisitor)
+    }
+}
+
+struct JsValueSeed<'a>(&'a mut JsContext);
+
+impl<'de> DeserializeSeed<'de> for JsValueSeed<'_> {
+    type Value = JsValue;
+
+    fn deserialize<D>(self, deserializer: D) -> Result<Self::Value, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        deserializer.deserialize_any(self)
+    }
+}
+
+impl<'de> Visitor<'de> for JsValueSeed<'_> {
+    type Value = JsValue;
+
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("any valid JSON value")
+    }
+
+    fn visit_unit<E>(self) -> Result<Self::Value, E> {
+        Ok(JsValue::null())
+    }
+
+    fn visit_bool<E>(self, v: bool) -> Result<Self::Value, E> {
+        Ok(JsValue::from(v))
+    }
+
+    fn visit_i64<E>(self, v: i64) -> Result<Self::Value, E> {
+        Ok(i32::try_from(v)
+            .map_or_else(|_| JsValue::from(v as f64), JsValue::from))
+    }
+
+    fn visit_u64<E>(self, v: u64) -> Result<Self::Value, E> {
+        Ok(i32::try_from(v)
+            .map_or_else(|_| JsValue::from(v as f64), JsValue::from))
+    }
+
+    fn visit_f64<E>(self, v: f64) -> Result<Self::Value, E> {
+        Ok(JsValue::from(v))
+    }
+
+    fn visit_str<E>(self, v: &str) -> Result<Self::Value, E> {
+        Ok(JsValue::from(JsString::from(v)))
+    }
+
+    fn visit_seq<A>(self, mut seq: A) -> Result<Self::Value, A::Error>
+    where
+        A: SeqAccess<'de>,
+    {
+        let mut values = Vec::with_capacity(seq.size_hint().unwrap_or(0));
+        while let Some(value) = seq.next_element_seed(JsValueSeed(self.0))? {
+            values.push(value);
+        }
+        Ok(JsArray::from_iter(values, self.0).into())
+    }
+
+    fn visit_map<A>(self, mut map: A) -> Result<Self::Value, A::Error>
+    where
+        A: MapAccess<'de>,
+    {
+        let object = JsObject::with_object_proto(self.0.intrinsics());
+        while let Some(StrCow(key)) = map.next_key::<StrCow<'de>>()? {
+            let value = map.next_value_seed(JsValueSeed(self.0))?;
+            let key = PropertyKey::from(JsString::from(key.as_ref()));
+            object
+                .create_data_property_or_throw(key, value, self.0)
+                .map_err(de::Error::custom)?;
+        }
+        Ok(object.into())
+    }
+}
+
+fn parse_json_in_boa(raw: &str, context: &mut JsContext) -> Result<JsValue> {
+    let json = context
+        .global_object()
+        .get(js_string!("JSON"), context)
+        .map_err(|error| anyhow!("state is not valid JS: {error}"))?;
+    let parse = json
+        .as_object()
+        .ok_or_else(|| anyhow!("JSON global is not an object"))?
+        .get(js_string!("parse"), context)
+        .map_err(|error| anyhow!("state is not valid JS: {error}"))?;
+    let parse_fn = parse
+        .as_callable()
+        .ok_or_else(|| anyhow!("JSON.parse is not callable"))?;
+    parse_fn
+        .call(&json, &[JsString::from(raw).into()], context)
+        .map_err(|error| anyhow!("state is not valid JS: {error}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bombadil::specification::js::{
+        json_parse_accept_lone_surrogates, to_json_lossy,
+    };
+
+    #[test]
+    fn deserialize_json_to_js_matches_from_json_and_handles_edge_cases() {
+        let mut context = JsContext::default();
+        json_parse_accept_lone_surrogates(&mut context).unwrap();
+
+        let cases = [
+            "null",
+            "true",
+            "false",
+            "0",
+            "-42",
+            "9007199254740991",
+            "-9007199254740991",
+            "3.125",
+            r#""hello\nworld\"escaped""#,
+            r#"[1, "two", null, true, {"nested": [false, 4.5]}]"#,
+            r#"{"0": "zero", "1": "one", "a": 1, "a": 2}"#,
+        ];
+
+        for raw in cases {
+            let direct = deserialize_json_to_js(raw, &mut context).unwrap();
+            let direct_json = to_json_lossy(&direct, &mut context).unwrap();
+
+            let parsed: json::Value = json::from_str(raw).unwrap();
+            let via_value = JsValue::from_json(&parsed, &mut context).unwrap();
+            let via_value_json =
+                to_json_lossy(&via_value, &mut context).unwrap();
+
+            assert_eq!(direct_json, via_value_json, "mismatch for {raw}");
+        }
+
+        // Lone surrogate fallback via Boa's patched JSON.parse.
+        let lone = deserialize_json_to_js(r#"{"bad": "\uD800"}"#, &mut context)
+            .unwrap();
+        let lone_json = to_json_lossy(&lone, &mut context).unwrap().unwrap();
+        assert_eq!(lone_json, json::json!({"bad": "\u{FFFD}"}));
     }
 }

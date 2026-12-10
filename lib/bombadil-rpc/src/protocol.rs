@@ -3,8 +3,12 @@
 //! stdin (from Bombadil) or stdout (from the driver), where a `state` may
 //! be followed by the bytes of its blobs. See `PROTOCOL.md`.
 
+use std::fmt;
+
+use serde::de::{self, Deserializer, MapAccess, Visitor};
 use serde::{Deserialize, Serialize};
 use serde_json as json;
+use serde_json::value::RawValue;
 
 pub const PROTOCOL_VERSION: u32 = 0;
 
@@ -13,7 +17,7 @@ pub const STALL_TIMEOUT_DEFAULT_MS: u64 = 30_000;
 /// How many blobs a `state` may carry. A trace record holds one payload.
 pub const BLOBS_MAX: usize = 1;
 
-/// The only media type of blob this version accepts.
+/// Media type of screenshot blobs accepted by this protocol version.
 pub const BLOB_MEDIA_TYPE: &str = "image/png";
 
 /// Declares binary data sent after a `state`.
@@ -27,7 +31,7 @@ pub struct Blob {
 }
 
 /// Sent by the driver on its stdout.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum DriverMessage {
     /// First message of every session.
@@ -42,11 +46,14 @@ pub enum DriverMessage {
     /// The app's state: once after `initialized`, and once after each
     /// `apply_action`.
     State {
-        state: json::Value,
+        /// Kept as raw JSON so `bombadil-rpc` never builds an intermediate
+        /// `serde_json::Value` tree; Boa parses it directly and the trace
+        /// writer emits the bytes verbatim.
+        state: Box<RawValue>,
         /// Binary data that belongs to this state. The bytes of each blob
         /// follow the message's newline, as they are and in this order,
         /// before the next message. At most [`BLOBS_MAX`], of
-        /// [`BLOB_MEDIA_TYPE`].
+        /// [`BLOB_MEDIA_TYPES`].
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         blobs: Vec<Blob>,
         /// `false` if the driver gave up waiting for the app to settle and
@@ -64,6 +71,227 @@ pub enum DriverMessage {
     },
     /// The driver can't continue the session.
     Error { message: String },
+}
+
+impl PartialEq for DriverMessage {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (
+                Self::Initialized {
+                    protocol: p1,
+                    name: n1,
+                    stall_timeout_ms: s1,
+                },
+                Self::Initialized {
+                    protocol: p2,
+                    name: n2,
+                    stall_timeout_ms: s2,
+                },
+            ) => p1 == p2 && n1 == n2 && s1 == s2,
+            (
+                Self::State {
+                    state: st1,
+                    blobs: b1,
+                    settled: se1,
+                    not_applied: na1,
+                    timestamp_us: t1,
+                },
+                Self::State {
+                    state: st2,
+                    blobs: b2,
+                    settled: se2,
+                    not_applied: na2,
+                    timestamp_us: t2,
+                },
+            ) => {
+                st1.get() == st2.get()
+                    && b1 == b2
+                    && se1 == se2
+                    && na1 == na2
+                    && t1 == t2
+            }
+            (Self::Error { message: m1 }, Self::Error { message: m2 }) => {
+                m1 == m2
+            }
+            _ => false,
+        }
+    }
+}
+
+/// Custom streaming deserializer for [`DriverMessage`].
+///
+/// Serde's `#[serde(tag = "type")]` buffers the entire JSON object into an
+/// internal `Content` tree before dispatching on `type`, which both rejects
+/// `Box<RawValue>` and duplicates allocations for large state payloads.
+impl<'de> Deserialize<'de> for DriverMessage {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "snake_case")]
+        enum MessageType {
+            Initialized,
+            State,
+            Error,
+        }
+
+        #[derive(Deserialize)]
+        #[serde(field_identifier, rename_all = "snake_case")]
+        enum Field {
+            Type,
+            Protocol,
+            Name,
+            StallTimeoutMs,
+            State,
+            Blobs,
+            Settled,
+            NotApplied,
+            TimestampUs,
+            Message,
+            #[serde(other)]
+            Unknown,
+        }
+
+        struct DriverMessageVisitor;
+
+        impl<'de> Visitor<'de> for DriverMessageVisitor {
+            type Value = DriverMessage;
+
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("a driver message JSON object")
+            }
+
+            fn visit_map<A>(self, mut map: A) -> Result<Self::Value, A::Error>
+            where
+                A: MapAccess<'de>,
+            {
+                let mut kind: Option<MessageType> = None;
+                let mut protocol: Option<u32> = None;
+                let mut name: Option<String> = None;
+                let mut stall_timeout_ms: Option<Option<u64>> = None;
+                let mut state: Option<Box<RawValue>> = None;
+                let mut blobs: Option<Vec<Blob>> = None;
+                let mut settled: Option<bool> = None;
+                let mut not_applied: Option<Option<String>> = None;
+                let mut timestamp_us: Option<Option<u64>> = None;
+                let mut message: Option<String> = None;
+
+                while let Some(field) = map.next_key::<Field>()? {
+                    match field {
+                        Field::Type => {
+                            if kind.is_some() {
+                                return Err(de::Error::duplicate_field("type"));
+                            }
+                            kind = Some(map.next_value()?);
+                        }
+                        Field::Protocol => {
+                            if protocol.is_some() {
+                                return Err(de::Error::duplicate_field(
+                                    "protocol",
+                                ));
+                            }
+                            protocol = Some(map.next_value()?);
+                        }
+                        Field::Name => {
+                            if name.is_some() {
+                                return Err(de::Error::duplicate_field("name"));
+                            }
+                            name = Some(map.next_value()?);
+                        }
+                        Field::StallTimeoutMs => {
+                            if stall_timeout_ms.is_some() {
+                                return Err(de::Error::duplicate_field(
+                                    "stall_timeout_ms",
+                                ));
+                            }
+                            stall_timeout_ms = Some(map.next_value()?);
+                        }
+                        Field::State => {
+                            if state.is_some() {
+                                return Err(de::Error::duplicate_field(
+                                    "state",
+                                ));
+                            }
+                            state = Some(map.next_value()?);
+                        }
+                        Field::Blobs => {
+                            if blobs.is_some() {
+                                return Err(de::Error::duplicate_field(
+                                    "blobs",
+                                ));
+                            }
+                            blobs = Some(map.next_value()?);
+                        }
+                        Field::Settled => {
+                            if settled.is_some() {
+                                return Err(de::Error::duplicate_field(
+                                    "settled",
+                                ));
+                            }
+                            settled = Some(map.next_value()?);
+                        }
+                        Field::NotApplied => {
+                            if not_applied.is_some() {
+                                return Err(de::Error::duplicate_field(
+                                    "not_applied",
+                                ));
+                            }
+                            not_applied = Some(map.next_value()?);
+                        }
+                        Field::TimestampUs => {
+                            if timestamp_us.is_some() {
+                                return Err(de::Error::duplicate_field(
+                                    "timestamp_us",
+                                ));
+                            }
+                            timestamp_us = Some(map.next_value()?);
+                        }
+                        Field::Message => {
+                            if message.is_some() {
+                                return Err(de::Error::duplicate_field(
+                                    "message",
+                                ));
+                            }
+                            message = Some(map.next_value()?);
+                        }
+                        Field::Unknown => {
+                            let _ = map.next_value::<de::IgnoredAny>()?;
+                        }
+                    }
+                }
+
+                match kind.ok_or_else(|| de::Error::missing_field("type"))? {
+                    MessageType::Initialized => {
+                        Ok(DriverMessage::Initialized {
+                            protocol: protocol.ok_or_else(|| {
+                                de::Error::missing_field("protocol")
+                            })?,
+                            name: name.ok_or_else(|| {
+                                de::Error::missing_field("name")
+                            })?,
+                            stall_timeout_ms: stall_timeout_ms.flatten(),
+                        })
+                    }
+                    MessageType::State => Ok(DriverMessage::State {
+                        state: state
+                            .ok_or_else(|| de::Error::missing_field("state"))?,
+                        blobs: blobs.unwrap_or_default(),
+                        settled: settled.unwrap_or_else(settled_default),
+                        not_applied: not_applied.flatten(),
+                        timestamp_us: timestamp_us.flatten(),
+                    }),
+                    MessageType::Error => Ok(DriverMessage::Error {
+                        message: message.ok_or_else(|| {
+                            de::Error::missing_field("message")
+                        })?,
+                    }),
+                }
+            }
+        }
+
+        deserializer.deserialize_map(DriverMessageVisitor)
+    }
 }
 
 fn settled_default() -> bool {
@@ -113,10 +341,14 @@ mod tests {
                 stall_timeout_ms: tc.draw(optional(integers::<u64>())),
             },
             1 => DriverMessage::State {
-                state: json!({
-                    "count": tc.draw(integers::<i64>()),
-                    "label": tc.draw(text().max_size(16)),
-                }),
+                state: RawValue::from_string(
+                    json::to_string(&json!({
+                        "count": tc.draw(integers::<i64>()),
+                        "label": tc.draw(text().max_size(16)),
+                    }))
+                    .unwrap(),
+                )
+                .unwrap(),
                 blobs: tc.draw(vecs(blob()).max_size(3)),
                 settled: tc.draw(booleans()),
                 not_applied: tc.draw(optional(text().max_size(32))),

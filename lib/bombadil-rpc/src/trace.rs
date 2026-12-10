@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use anyhow::{Result, bail};
 use bombadil::driver::{OutputWriter, RunId, RunState, TraceWriter};
@@ -9,13 +10,46 @@ use bombadil::shrink::TraceActions;
 use bombadil::specification::convert::ToSchema;
 use bombadil::specification::domain::Snapshot;
 use bombadil::tree::Leaves;
-use bombadil_schema::TraceEntry;
 pub use bombadil_schema::external::ExternalTraceEntry;
+use bombadil_schema::{ActionKey, Time};
 use bombadil_trace::{TraceDriver, TraceFileWriter, open_trace};
-use serde_json as json;
+use serde::Serialize;
+use serde_json::{self as json, value::RawValue};
 
 use crate::action::{ExternalAction, ExternalActionTemplate};
 use crate::driver::{ExternalSession, ExternalState};
+
+/// Shared handle to raw state JSON so the trace writer can emit the bytes
+/// verbatim without cloning or re-serializing a `serde_json::Value` tree.
+struct RawJson(Arc<Box<RawValue>>);
+
+impl Serialize for RawJson {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        (**self.0).serialize(serializer)
+    }
+}
+
+/// Wire-identical to [`ExternalTraceEntry`], without `#[serde(flatten)]` so
+/// `RawValue` streams directly through `serde_json::to_writer`.
+#[derive(Serialize)]
+struct RawExternalTraceEntry {
+    timestamp: Time,
+    action: Option<json::Value>,
+    state: RawJson,
+    snapshots: Vec<bombadil_schema::Snapshot>,
+    violations: Vec<bombadil_schema::PropertyViolation>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    settled: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    not_applied: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    actions_available: Option<Vec<(ActionKey, f64)>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    action_taken: Option<ActionKey>,
+}
 
 pub struct ExternalOutputWriter {
     pub root_path: PathBuf,
@@ -34,7 +68,7 @@ impl OutputWriter<ExternalSession> for ExternalOutputWriter {
 
 /// Writes a trace file, one [`ExternalTraceEntry`] per state.
 pub struct ExternalTraceWriter {
-    file: TraceFileWriter<ExternalTraceEntry>,
+    file: TraceFileWriter<RawExternalTraceEntry>,
 }
 
 impl ExternalTraceWriter {
@@ -62,17 +96,12 @@ impl TraceWriter<ExternalSession> for ExternalTraceWriter {
             actions_available,
             action_previous.map(|picked| picked.template),
         );
-        let entry = ExternalTraceEntry {
-            entry: TraceEntry {
-                timestamp: state.timestamp(),
-                action: last_action.map(|action| action.0.clone()),
-                state: state.value.clone(),
-                snapshots: snapshots.iter().map(ToSchema::to_schema).collect(),
-                violations: violations
-                    .iter()
-                    .map(ToSchema::to_schema)
-                    .collect(),
-            },
+        let entry = RawExternalTraceEntry {
+            timestamp: state.timestamp(),
+            action: last_action.map(|action| action.0.clone()),
+            state: RawJson(Arc::clone(&state.value)),
+            snapshots: snapshots.iter().map(ToSchema::to_schema).collect(),
+            violations: violations.iter().map(ToSchema::to_schema).collect(),
             settled: (!state.settled).then_some(false),
             not_applied: state.not_applied.clone(),
             actions_available: Some(model.actions_available),
