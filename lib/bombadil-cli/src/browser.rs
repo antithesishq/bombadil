@@ -367,16 +367,29 @@ impl FromStr for Origin {
     type Err = url::ParseError;
 
     fn from_str(s: &str) -> std::result::Result<Self, Self::Err> {
-        Url::parse(s)
-            .or(Url::parse(&format!(
-                "file://{}",
-                std::path::absolute(s)
-                    .expect("invalid path")
-                    .to_str()
-                    .expect("invalid path")
-            )))
-            .map(|url| Origin { url })
+        #[cfg(windows)]
+        if is_windows_path(s) {
+            return file_url(s);
+        }
+        match Url::parse(s) {
+            Ok(url) => Ok(Origin { url }),
+            Err(_) => file_url(s),
+        }
     }
+}
+
+#[cfg(windows)]
+fn is_windows_path(s: &str) -> bool {
+    let bytes = s.as_bytes();
+    bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':'
+}
+
+fn file_url(s: &str) -> std::result::Result<Origin, url::ParseError> {
+    let path = std::path::absolute(s)
+        .map_err(|_| url::ParseError::RelativeUrlWithoutBase)?;
+    Url::from_file_path(path)
+        .map(|url| Origin { url })
+        .map_err(|_| url::ParseError::RelativeUrlWithoutBase)
 }
 
 pub fn run(command: BrowserCommand) -> Result<()> {
@@ -1153,6 +1166,24 @@ mod tests {
         raw.iter()
             .map(|raw| raw.as_ref().to_string().into())
             .collect()
+    }
+
+    #[test]
+    fn origin_accepts_urls_and_files() {
+        let url: Origin = "https://example.com/a".parse().unwrap();
+        assert_eq!(url.url.as_str(), "https://example.com/a");
+
+        let file: Origin = "fixture.html".parse().unwrap();
+        assert_eq!(file.url.scheme(), "file");
+        assert!(file.url.path().ends_with("/fixture.html"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn origin_accepts_windows_paths() {
+        let origin: Origin = r"D:\work\fixture.html".parse().unwrap();
+        assert_eq!(origin.url.scheme(), "file");
+        assert_eq!(origin.url.path(), "/D:/work/fixture.html");
     }
 
     /// Splits the command the way `sh` would.
