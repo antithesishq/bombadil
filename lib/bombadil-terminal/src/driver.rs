@@ -62,6 +62,7 @@ pub enum TerminalAction<U16 = u16, Text = String> {
     Click { row: U16, column: U16 },
     ScrollUp {},
     ScrollDown {},
+    Wait {},
 }
 
 pub type TerminalActionTemplate =
@@ -84,6 +85,7 @@ impl ActionTemplate<TerminalAction> for TerminalActionTemplate {
             },
             TerminalAction::ScrollUp {} => TerminalAction::ScrollUp {},
             TerminalAction::ScrollDown {} => TerminalAction::ScrollDown {},
+            TerminalAction::Wait {} => TerminalAction::Wait {},
             TerminalAction::Click { row, column } => TerminalAction::Click {
                 row: rng.random_range(row.clone()),
                 column: rng.random_range(column.clone()),
@@ -129,6 +131,7 @@ impl ActionTemplate<TerminalAction> for TerminalActionTemplate {
             (TerminalAction::ScrollDown {}, TerminalAction::ScrollDown {}) => {
                 true
             }
+            (TerminalAction::Wait {}, TerminalAction::Wait {}) => true,
             _ => false,
         }
     }
@@ -144,6 +147,7 @@ impl ActionTemplate<TerminalAction> for TerminalActionTemplate {
             }
             TerminalAction::ScrollUp {} => "ScrollUp".hash(hasher),
             TerminalAction::ScrollDown {} => "ScrollDown".hash(hasher),
+            TerminalAction::Wait {} => "Wait".hash(hasher),
         }
     }
 }
@@ -177,6 +181,9 @@ impl<U16: Format, String: Format> Format for TerminalAction<U16, String> {
             TerminalAction::ScrollDown {} => {
                 write!(f, "{}", styled::bold("Scrolling down"))
             }
+            TerminalAction::Wait {} => {
+                write!(f, "{}", styled::bold("Waiting"))
+            }
             TerminalAction::Click { row, column } => {
                 write!(
                     f,
@@ -205,6 +212,7 @@ impl ToSchema<terminal::TerminalAction> for TerminalAction {
             TerminalAction::ScrollDown {} => {
                 terminal::TerminalAction::ScrollDown {}
             }
+            TerminalAction::Wait {} => terminal::TerminalAction::Wait {},
             TerminalAction::Click { row, column } => {
                 terminal::TerminalAction::Click {
                     row: *row,
@@ -230,6 +238,7 @@ impl ToInternal<TerminalAction> for terminal::TerminalAction {
             terminal::TerminalAction::ScrollDown {} => {
                 TerminalAction::ScrollDown {}
             }
+            terminal::TerminalAction::Wait {} => TerminalAction::Wait {},
             terminal::TerminalAction::Click { row, column } => {
                 TerminalAction::Click {
                     row: *row,
@@ -621,6 +630,7 @@ impl InterfaceSession for TerminalSession {
             TerminalAction::ScrollDown {} => {
                 self.terminal.scroll_viewport(ScrollViewport::Bottom)?;
             }
+            TerminalAction::Wait {} => {}
             TerminalAction::Click { row, column } => {
                 self.process.borrow_mut().write(
                     &format!(
@@ -849,7 +859,8 @@ mod tests {
                 column: range(tc),
             },
             3 => TerminalAction::ScrollUp {},
-            _ => TerminalAction::ScrollDown {},
+            4 => TerminalAction::ScrollDown {},
+            _ => TerminalAction::Wait {},
         }
     }
 
@@ -918,7 +929,9 @@ mod tests {
                         column: widened(column),
                     }]
                 }
-                TerminalAction::ScrollUp {} | TerminalAction::ScrollDown {} => {
+                TerminalAction::ScrollUp {}
+                | TerminalAction::ScrollDown {}
+                | TerminalAction::Wait {} => {
                     vec![]
                 }
             })
@@ -988,6 +1001,7 @@ mod tests {
             },
             TerminalAction::ScrollUp {},
             TerminalAction::ScrollDown {},
+            TerminalAction::Wait {},
         ];
         assert_eq!(
             templates.map(|template| action_key(&template).to_string()),
@@ -997,6 +1011,7 @@ mod tests {
                 "d660c22cb5624b1e",
                 "85945a0874e9846a",
                 "e809786b3eb1b325",
+                "7a8f94b3770568cd",
             ]
         );
     }

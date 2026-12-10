@@ -17,7 +17,8 @@ export type Action<Number = number, String = string> =
   | { Resize: Size<Number> }
   | { Click: { row: Range; column: Range } }
   | { ScrollUp: {} }
-  | { ScrollDown: {} };
+  | { ScrollDown: {} }
+  | { Wait: {} };
 
 export type ActionTemplate = Action<Range, StringGenerator>;
 

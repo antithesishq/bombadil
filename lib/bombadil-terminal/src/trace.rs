@@ -9,7 +9,9 @@
 //! which ghostty's decoder checks; that format has no cross-version
 //! compatibility guarantee yet.
 
-use std::{collections::BTreeMap, fs::File, io::BufReader, path::Path};
+use std::{
+    collections::BTreeMap, fs::File, io::BufReader, path::Path, time::Duration,
+};
 
 use anyhow::{Result, anyhow, bail};
 use bombadil::shrink::TraceActions;
@@ -137,17 +139,26 @@ pub fn load_trace_actions(
         violations_earliest: BTreeMap::new(),
     };
     let mut states = 0;
+    let mut time_previous = None;
+    let is_wait = |action: &schema::TerminalAction| {
+        matches!(action, schema::TerminalAction::Wait {})
+    };
     let mut reader = open_terminal_trace(path)?.without_payloads();
     for state in reader.by_ref() {
         states += 1;
         let entry = state?.metadata;
         if let Some(action) = entry.action {
+            let waited: Option<Duration> =
+                time_previous.filter(|_| is_wait(&action)).map(|time| {
+                    entry.timestamp.duration_since(time).unwrap_or_default()
+                });
             trace.actions.push(Recorded {
                 action,
                 template: entry.state.action_taken,
-                waited: None,
+                waited,
             });
         }
+        time_previous = Some(entry.timestamp);
         for violation in entry.violations {
             trace
                 .violations_earliest
@@ -161,7 +172,7 @@ pub fn load_trace_actions(
     let error = reader.error::<TraceError<schema::TerminalAction>>()?;
     trace
         .actions
-        .extend(error.and_then(|error| error.recorded(|_| false)));
+        .extend(error.and_then(|error| error.recorded(is_wait)));
     Ok(trace)
 }
 
@@ -462,22 +473,56 @@ mod tests {
         );
     }
 
+    fn state_metadata(
+        timestamp: u64,
+        action: &str,
+        violated: &[&str],
+    ) -> String {
+        let violations = violated
+            .iter()
+            .map(|name| {
+                format!(
+                    r#"{{"name":"{name}","violation":{{"False":{{"time":0,"condition":"c","snapshots":[]}}}}}}"#
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(",");
+        format!(
+            r#"{{"timestamp":{timestamp},"action":{action},"state":{{"scroll_offset":0,"cursor":{{"position":{{"column":0,"row":0}},"visible":true,"blinking":false,"visual_style":"Block","color":"None"}},"exit_status":null}},"snapshots":[],"violations":[{violations}]}}"#
+        )
+    }
+
+    #[test]
+    fn test_load_trace_actions_reads_how_long_each_wait_took() {
+        let mut file = Vec::new();
+        write_envelope(&mut file, TraceDriver::Terminal).unwrap();
+        for metadata in [
+            state_metadata(0, "null", &[]),
+            state_metadata(10, r#"{"Wait":{}}"#, &[]),
+            state_metadata(30, r#"{"Wait":{}}"#, &[]),
+            state_metadata(60, r#"{"ScrollUp":{}}"#, &[]),
+        ] {
+            write_record(&mut file, tag::STATE, &[metadata.as_bytes()])
+                .unwrap();
+        }
+        write_record(&mut file, tag::END, &[]).unwrap();
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join(TRACE_FILE_NAME);
+        std::fs::write(&path, &file).unwrap();
+
+        let waited: Vec<_> = load_trace_actions(&path)
+            .unwrap()
+            .actions
+            .iter()
+            .map(|recorded| recorded.waited)
+            .collect();
+        let micros = |micros| Some(Duration::from_micros(micros));
+        assert_eq!(waited, [micros(10), micros(20), None]);
+    }
+
     #[test]
     fn test_load_trace_actions_for_shrinking() {
-        let state = |action: &str, violated: &[&str]| {
-            let violations = violated
-                .iter()
-                .map(|name| {
-                    format!(
-                        r#"{{"name":"{name}","violation":{{"False":{{"time":0,"condition":"c","snapshots":[]}}}}}}"#
-                    )
-                })
-                .collect::<Vec<_>>()
-                .join(",");
-            format!(
-                r#"{{"timestamp":0,"action":{action},"state":{{"scroll_offset":0,"cursor":{{"position":{{"column":0,"row":0}},"visible":true,"blinking":false,"visual_style":"Block","color":"None"}},"exit_status":null}},"snapshots":[],"violations":[{violations}]}}"#
-            )
-        };
+        let state = |action, violated| state_metadata(0, action, violated);
         let mut file = Vec::new();
         write_envelope(&mut file, TraceDriver::Terminal).unwrap();
         for metadata in [
