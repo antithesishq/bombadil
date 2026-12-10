@@ -86,6 +86,7 @@ pub trait RunState {
 
 const POLL_INTERVAL: Duration = Duration::from_millis(200);
 
+#[hotpath::measure]
 pub fn run<
     Session: InterfaceSession,
     Strategy: RunStrategy<Session>,
@@ -198,104 +199,130 @@ fn run_test<
     while !interrupted.load(Ordering::SeqCst) {
         match driver.next_event(POLL_INTERVAL) {
             Some(DriverEvent::StateChanged(state)) => {
-                if antithesis::is_in_guest() {
-                    // This lets the Antithesis fuzzer know of a new state in
-                    // our loop, so that it can fork and change the entropy to
-                    // explore the SUT.
-                    antithesis_fuzzer::mark_state_boundary();
-                }
-
-                let last_action =
-                    last.action.as_ref().map(|picked| &picked.action);
-                let snapshots =
-                    driver.extract_snapshots(state.clone(), last_action)?;
-                for value in snapshots.iter() {
-                    log::debug!(
-                        "snapshot {}: {}",
-                        value.name.as_deref().unwrap_or("<unnamed>"),
-                        value.value
-                    );
-                }
-
-                let step_result = verifier.step::<Session::ActionTemplate>(
-                    &snapshots,
-                    Time::from_system_time(Session::state_timestamp(&state)),
-                )?;
-
-                violations.clear();
-                for (name, value) in step_result.properties() {
-                    let (condition, hit, details) = match value {
-                        eval::Value::False(violation, _) => {
-                            let violation =
-                                violation_with_pretty_functions(violation)
-                                    .to_schema();
-                            violations.push(PropertyViolation {
-                                name: name.clone(),
-                                violation: violation.clone(),
-                            });
-                            (false, true, json!({ "violation": violation }))
+                let stop_value =
+                    hotpath::measure_block!("runner::step_host_total", {
+                        if antithesis::is_in_guest() {
+                            // This lets the Antithesis fuzzer know of a new state in
+                            // our loop, so that it can fork and change the entropy to
+                            // explore the SUT.
+                            antithesis_fuzzer::mark_state_boundary();
                         }
-                        eval::Value::Residual(_) | eval::Value::True(_) => {
-                            (true, true, json!({}))
+
+                        let last_action =
+                            last.action.as_ref().map(|picked| &picked.action);
+                        let snapshots = driver
+                            .extract_snapshots(state.clone(), last_action)?;
+                        for value in snapshots.iter() {
+                            log::debug!(
+                                "snapshot {}: {}",
+                                value.name.as_deref().unwrap_or("<unnamed>"),
+                                value.value
+                            );
                         }
-                    };
 
-                    // Catalog properties, or report their violations, to Antithesis.
-                    assert_raw(
-                        condition,
-                        name.clone(),
-                        &details,
-                        "".into(),
-                        "".into(),
-                        "".into(),
-                        0,
-                        0,
-                        hit,  // hit
-                        true, // must_hit
-                        AssertType::Always,
-                        "Bombadil property".into(),
-                        name.clone(),
-                    );
-                }
+                        let step_result = verifier
+                            .step::<Session::ActionTemplate>(
+                                &snapshots,
+                                Time::from_system_time(
+                                    Session::state_timestamp(&state),
+                                ),
+                            )?;
 
-                let properties = PropertiesState {
-                    violations: &violations,
-                    all_definite: step_result.all_definite,
-                };
+                        hotpath::measure_block!("runner::record_properties", {
+                            violations.clear();
+                            for (name, value) in step_result.properties() {
+                                let (condition, hit, details) = match value {
+                                    eval::Value::False(violation, _) => {
+                                        let violation =
+                                            violation_with_pretty_functions(
+                                                violation,
+                                            )
+                                            .to_schema();
+                                        violations.push(PropertyViolation {
+                                            name: name.clone(),
+                                            violation: violation.clone(),
+                                        });
+                                        (
+                                            false,
+                                            true,
+                                            json!({ "violation": violation }),
+                                        )
+                                    }
+                                    eval::Value::Residual(_)
+                                    | eval::Value::True(_) => {
+                                        (true, true, json!({}))
+                                    }
+                                };
 
-                let actions = strategy.constrain(&state, step_result.actions);
-                let leaves = actions.leaves();
+                                // Catalog properties, or report their violations, to Antithesis.
+                                assert_raw(
+                                    condition,
+                                    name.clone(),
+                                    &details,
+                                    "".into(),
+                                    "".into(),
+                                    "".into(),
+                                    0,
+                                    0,
+                                    hit,  // hit
+                                    true, // must_hit
+                                    AssertType::Always,
+                                    "Bombadil property".into(),
+                                    name.clone(),
+                                );
+                            }
+                        });
 
-                if let Some(templates) = templates {
-                    templates.record(&leaves)?;
-                }
-                writer.write(
-                    &state,
-                    &snapshots,
-                    properties.violations,
-                    &leaves,
-                    last.action.as_ref(),
-                )?;
-                last.action_pending = false;
+                        let properties = PropertiesState {
+                            violations: &violations,
+                            all_definite: step_result.all_definite,
+                        };
 
-                let control = strategy.on_new_state(
-                    &state,
-                    &leaves,
-                    last_action,
-                    &snapshots,
-                    properties,
-                )?;
+                        let actions =
+                            strategy.constrain(&state, step_result.actions);
+                        let leaves = hotpath::measure_block!(
+                            "runner::actions_leaves",
+                            actions.leaves()
+                        );
 
-                match control {
-                    ControlFlow::Stop(value) => return Ok(value),
-                    ControlFlow::Continue(picked) => {
-                        log::info!("picked action: {:?}", picked.action);
-                        let action = picked.action.clone();
-                        last.action = Some(picked);
-                        last.action_pending = true;
-                        driver.apply(action, state.clone())?;
-                        waiting_since = Instant::now();
-                    }
+                        if let Some(templates) = templates {
+                            templates.record(&leaves)?;
+                        }
+                        writer.write(
+                            &state,
+                            &snapshots,
+                            properties.violations,
+                            &leaves,
+                            last.action.as_ref(),
+                        )?;
+                        last.action_pending = false;
+
+                        let control = strategy.on_new_state(
+                            &state,
+                            &leaves,
+                            last_action,
+                            &snapshots,
+                            properties,
+                        )?;
+
+                        match control {
+                            ControlFlow::Stop(value) => Some(value),
+                            ControlFlow::Continue(picked) => {
+                                log::info!(
+                                    "picked action: {:?}",
+                                    picked.action
+                                );
+                                let action = picked.action.clone();
+                                last.action = Some(picked);
+                                last.action_pending = true;
+                                driver.apply(action, state.clone())?;
+                                waiting_since = Instant::now();
+                                None
+                            }
+                        }
+                    });
+                if let Some(value) = stop_value {
+                    return Ok(value);
                 }
             }
             Some(DriverEvent::Timeout) => {

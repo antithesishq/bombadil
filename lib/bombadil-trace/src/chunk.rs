@@ -78,6 +78,7 @@ impl<W: Write, T> ChunkWriter<W, T> {
         }
     }
 
+    #[hotpath::measure]
     pub fn write_state(
         &mut self,
         metadata: &[u8],
@@ -102,12 +103,14 @@ impl<W: Write, T> ChunkWriter<W, T> {
             }
             return self.writer.flush();
         }
-        self.buffer.reserve(length);
-        self.started.get_or_insert(now);
-        write_record(&mut self.buffer, state_tag, &[metadata])?;
-        if let Some(payload) = payload {
-            write_record(&mut self.buffer, tag::STATE_PAYLOAD, &[payload])?;
-        }
+        hotpath::measure_block!("trace_worker::buffer_records", {
+            self.buffer.reserve(length);
+            self.started.get_or_insert(now);
+            write_record(&mut self.buffer, state_tag, &[metadata])?;
+            if let Some(payload) = payload {
+                write_record(&mut self.buffer, tag::STATE_PAYLOAD, &[payload])?;
+            }
+        });
         self.states += 1;
         if self.states >= STATES_MAX
             || self.buffer.len() >= TARGET_BYTES
@@ -118,6 +121,7 @@ impl<W: Write, T> ChunkWriter<W, T> {
         Ok(())
     }
 
+    #[hotpath::measure]
     pub fn flush(&mut self) -> io::Result<()> {
         if self.buffer.is_empty() {
             return self.writer.flush();
@@ -125,22 +129,26 @@ impl<W: Write, T> ChunkWriter<W, T> {
         self.compressed.clear();
         self.compressed
             .reserve(zstd::zstd_safe::compress_bound(self.buffer.len()));
-        self.compressor
-            .compress_to_buffer(&self.buffer, &mut self.compressed)?;
-        if self.compressed.len() + 4 <= RECORD_PAYLOAD_BYTES_MAX {
-            let length = (self.buffer.len() as u32).to_le_bytes();
-            write_record(
-                &mut self.writer,
-                tag::CHUNK,
-                &[&length, &self.compressed],
-            )?;
-        } else {
-            self.writer.write_all(&self.buffer)?;
-        }
-        self.buffer.clear();
-        self.states = 0;
-        self.started = None;
-        self.writer.flush()
+        hotpath::measure_block!("trace_worker::zstd_compress", {
+            self.compressor
+                .compress_to_buffer(&self.buffer, &mut self.compressed)?;
+        });
+        hotpath::measure_block!("trace_worker::disk_write_and_flush", {
+            if self.compressed.len() + 4 <= RECORD_PAYLOAD_BYTES_MAX {
+                let length = (self.buffer.len() as u32).to_le_bytes();
+                write_record(
+                    &mut self.writer,
+                    tag::CHUNK,
+                    &[&length, &self.compressed],
+                )?;
+            } else {
+                self.writer.write_all(&self.buffer)?;
+            }
+            self.buffer.clear();
+            self.states = 0;
+            self.started = None;
+            self.writer.flush()
+        })
     }
 
     pub fn write_error(&mut self, error: &[u8]) -> io::Result<()> {

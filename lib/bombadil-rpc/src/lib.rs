@@ -52,6 +52,7 @@ pub struct ExternalStrategy<Rng: TryRng> {
 }
 
 impl<Rng: TryRng + RngExt> ExternalStrategy<Rng> {
+    #[hotpath::measure]
     fn pick_action(
         &mut self,
         leaves: &Leaves<'_, ExternalActionTemplate>,
@@ -94,6 +95,7 @@ impl<Rng: TryRng + RngExt> RunStrategy<ExternalSession>
 {
     type StopValue = ExitReason;
 
+    #[hotpath::measure]
     fn on_new_state(
         &mut self,
         state: &ExternalState,
@@ -143,14 +145,20 @@ impl<Rng: TryRng + RngExt> RunStrategy<ExternalSession>
 
         let picked = self.pick_action(leaves)?;
         if !self.quiet {
-            let elapsed = Duration::from_micros(
-                state
-                    .timestamp()
-                    .as_micros()
-                    .saturating_sub(test_start.as_micros()),
-            );
-            println!("{} {}", Formatted(&elapsed), Formatted(&picked.action));
-            std::io::stdout().flush()?;
+            hotpath::measure_block!("strategy::stdout_print", {
+                let elapsed = Duration::from_micros(
+                    state
+                        .timestamp()
+                        .as_micros()
+                        .saturating_sub(test_start.as_micros()),
+                );
+                println!(
+                    "{} {}",
+                    Formatted(&elapsed),
+                    Formatted(&picked.action)
+                );
+                std::io::stdout().flush()?;
+            });
         }
         Ok(ControlFlow::Continue(picked))
     }

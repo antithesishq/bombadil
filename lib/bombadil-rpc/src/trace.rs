@@ -85,6 +85,7 @@ impl ExternalTraceWriter {
 }
 
 impl TraceWriter<ExternalSession> for ExternalTraceWriter {
+    #[hotpath::measure]
     fn write(
         &mut self,
         state: &ExternalState,
@@ -94,28 +95,35 @@ impl TraceWriter<ExternalSession> for ExternalTraceWriter {
         action_previous: Option<&Picked<ExternalAction>>,
     ) -> Result<()> {
         let last_action = action_previous.map(|picked| &picked.action);
-        let model = StepModel::new(
-            actions_available,
-            action_previous.map(|picked| picked.template),
-        );
-        let entry = RawExternalTraceEntry {
-            timestamp: state.timestamp(),
-            action: last_action.map(|action| action.0.clone()),
-            state: RawJson(Arc::clone(&state.value)),
-            snapshots: snapshots.iter().map(ToSchema::to_schema).collect(),
-            violations: violations.iter().map(ToSchema::to_schema).collect(),
-            settled: (!state.settled).then_some(false),
-            not_applied: state.not_applied.clone(),
-            actions_available: Some(model.actions_available),
-            action_taken: model.action_taken,
-            coverage: state.coverage.as_ref().map(|coverage| {
-                ExternalCoverage {
-                    edges: coverage.edges.clone(),
-                    blocks: coverage.blocks.clone(),
-                }
-            }),
-        };
-        self.file.write_state(entry, state.screenshot_png.clone())
+        let model = hotpath::measure_block!("trace::step_model_new", {
+            StepModel::new(
+                actions_available,
+                action_previous.map(|picked| picked.template),
+            )
+        });
+        hotpath::measure_block!("trace::enqueue_state", {
+            let entry = RawExternalTraceEntry {
+                timestamp: state.timestamp(),
+                action: last_action.map(|action| action.0.clone()),
+                state: RawJson(Arc::clone(&state.value)),
+                snapshots: snapshots.iter().map(ToSchema::to_schema).collect(),
+                violations: violations
+                    .iter()
+                    .map(ToSchema::to_schema)
+                    .collect(),
+                settled: (!state.settled).then_some(false),
+                not_applied: state.not_applied.clone(),
+                actions_available: Some(model.actions_available),
+                action_taken: model.action_taken,
+                coverage: state.coverage.as_ref().map(|coverage| {
+                    ExternalCoverage {
+                        edges: coverage.edges.clone(),
+                        blocks: coverage.blocks.clone(),
+                    }
+                }),
+            };
+            self.file.write_state(entry, state.screenshot_png.clone())
+        })
     }
 
     fn write_error(

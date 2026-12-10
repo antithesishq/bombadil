@@ -3,7 +3,7 @@ use anyhow::Result;
 use bombadil_cli::Cli;
 use clap::Parser;
 
-#[hotpath::main]
+#[hotpath::main(percentiles = [50, 95, 99], limit = 0)]
 fn main() -> Result<()> {
     let env = env_logger::Env::default().default_filter_or("warn");
     env_logger::Builder::from_env(env)

@@ -312,32 +312,37 @@ impl Verifier {
         };
         let mut evaluator = Evaluator::new(&mut evaluate_thunk);
 
-        for property in self.properties.values_mut() {
-            let value = match &property.state {
-                PropertyState::Initial(formula) => {
-                    evaluator.evaluate(formula, time)?
-                }
-                PropertyState::Evaluated(
-                    eval::Value::Residual(residual)
-                    | eval::Value::False(_, Some(residual)),
-                ) => evaluator.step(residual, time)?,
-                PropertyState::Evaluated(_) | PropertyState::Settled => {
-                    property.state = PropertyState::Settled;
-                    continue;
-                }
-            };
-            property.state = PropertyState::Evaluated(match value {
-                eval::Value::True(_) => {
-                    eval::Value::True(UniqueSnapshots::default())
-                }
-                value => value,
-            });
-        }
+        hotpath::measure_block!("verifier::eval_properties", {
+            for property in self.properties.values_mut() {
+                let value = match &property.state {
+                    PropertyState::Initial(formula) => {
+                        evaluator.evaluate(formula, time)?
+                    }
+                    PropertyState::Evaluated(
+                        eval::Value::Residual(residual)
+                        | eval::Value::False(_, Some(residual)),
+                    ) => evaluator.step(residual, time)?,
+                    PropertyState::Evaluated(_) | PropertyState::Settled => {
+                        property.state = PropertyState::Settled;
+                        continue;
+                    }
+                };
+                property.state = PropertyState::Evaluated(match value {
+                    eval::Value::True(_) => {
+                        eval::Value::True(UniqueSnapshots::default())
+                    }
+                    value => value,
+                });
+            }
+        });
 
-        for action_generator in self.action_generators.values() {
-            // All exported generators are weighted equally.
-            generator_branches.push((1, action_generator.generate(context)?));
-        }
+        hotpath::measure_block!("verifier::generate_actions", {
+            for action_generator in self.action_generators.values() {
+                // All exported generators are weighted equally.
+                generator_branches
+                    .push((1, action_generator.generate(context)?));
+            }
+        });
 
         let action_tree = Tree::Branch {
             branches: generator_branches,
@@ -389,28 +394,33 @@ pub struct ActionGenerator {
 }
 
 impl ActionGenerator {
+    #[hotpath::measure]
     fn generate<A: FromGeneratedAction>(
         &self,
         context: &mut Context,
     ) -> Result<Tree<A>> {
-        let value = self.function.call(&self.this, &[], context)?;
+        let value = hotpath::measure_block!("verifier::action_gen::js_call", {
+            self.function.call(&self.this, &[], context)?
+        });
         if value.is_undefined() {
             return Err(SpecificationError::OtherError(format!(
                 "action generator {} returned undefined",
                 self.name
             )));
         }
-        let mut open = Vec::new();
-        let key_value = js_string!("value");
-        let key_branches = js_string!("branches");
-        tree_from_js(
-            &value,
-            context,
-            &self.name,
-            &key_value,
-            &key_branches,
-            &mut open,
-        )
+        hotpath::measure_block!("verifier::action_gen::tree_from_js", {
+            let mut open = Vec::new();
+            let key_value = js_string!("value");
+            let key_branches = js_string!("branches");
+            tree_from_js(
+                &value,
+                context,
+                &self.name,
+                &key_value,
+                &key_branches,
+                &mut open,
+            )
+        })
     }
 }
 

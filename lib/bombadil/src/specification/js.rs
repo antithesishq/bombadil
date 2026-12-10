@@ -677,26 +677,33 @@ impl Extractors {
     ) -> Result<()> {
         for (index, snapshot) in snapshots.iter().enumerate() {
             if let Some(entry) = self.instances.get_mut(index) {
-                let js_value =
-                    self.cache.from_json(&snapshot.value, context)?;
-                let method = match &entry.update_fn {
-                    Some(method) => method,
-                    None => {
-                        let method = entry
-                            .object
-                            .get(js_string!("update"), context)?
-                            .as_callable()
-                            .ok_or(SpecificationError::OtherError(
-                                "update is not callable".to_string(),
-                            ))?;
-                        entry.update_fn.insert(method)
+                let js_value = hotpath::measure_block!(
+                    "verifier::update_snapshots::from_json",
+                    self.cache.from_json(&snapshot.value, context)?
+                );
+                hotpath::measure_block!(
+                    "verifier::update_snapshots::js_call",
+                    {
+                        let method = match &entry.update_fn {
+                            Some(method) => method,
+                            None => {
+                                let method = entry
+                                    .object
+                                    .get(js_string!("update"), context)?
+                                    .as_callable()
+                                    .ok_or(SpecificationError::OtherError(
+                                        "update is not callable".to_string(),
+                                    ))?;
+                                entry.update_fn.insert(method)
+                            }
+                        };
+                        method.call(
+                            &JsValue::from(entry.object.clone()),
+                            &[js_value],
+                            context,
+                        )?;
                     }
-                };
-                method.call(
-                    &JsValue::from(entry.object.clone()),
-                    &[js_value],
-                    context,
-                )?;
+                );
             }
         }
         Ok(())

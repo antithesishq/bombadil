@@ -329,13 +329,17 @@ fn worker_loop<M: Serialize, W: Write>(
         match message {
             Message::State(state) => {
                 metadata.clear();
-                if let Err(error) =
-                    serde_json::to_writer(&mut metadata, &state.metadata)
-                        .map_err(anyhow::Error::from)
-                        .and_then(|()| {
-                            Ok(check_payload_length(metadata.len())?)
-                        })
-                {
+                let encoded = hotpath::measure_block!(
+                    "trace_worker::encode_metadata_json",
+                    {
+                        serde_json::to_writer(&mut metadata, &state.metadata)
+                            .map_err(anyhow::Error::from)
+                            .and_then(|()| {
+                                Ok(check_payload_length(metadata.len())?)
+                            })
+                    }
+                );
+                if let Err(error) = encoded {
                     // Keep the states before this one.
                     trace_file.flush().map_err(trace_write_error)?;
                     return Err(error.context("failed to encode trace state"));

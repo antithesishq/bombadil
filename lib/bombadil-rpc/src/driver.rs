@@ -207,19 +207,25 @@ const RECEIVE_LINE_CAPACITY_MAX: usize = 1024 * 1024;
 /// Reads the driver's next message: one line of JSON and, after a `state`
 /// with a blob, that blob's bytes. Returns `None` once the driver has
 /// closed its stdout.
+#[hotpath::measure]
 fn receive(
     stdout: &mut impl BufRead,
     line: &mut String,
 ) -> Result<Option<Received>> {
     line.clear();
-    if stdout.read_line(line)? == 0 {
+    let bytes_read = hotpath::measure_block!("rpc::receive::read_line", {
+        stdout.read_line(line)?
+    });
+    if bytes_read == 0 {
         return Ok(None);
     }
     let message = {
         let trimmed = line.trim_end_matches(['\n', '\r']);
-        json::from_str::<DriverMessage>(trimmed).with_context(|| {
-            format!("invalid message from driver: {trimmed}")
-        })?
+        hotpath::measure_block!("rpc::receive::parse_driver_message", {
+            json::from_str::<DriverMessage>(trimmed).with_context(|| {
+                format!("invalid message from driver: {trimmed}")
+            })?
+        })
     };
     if line.capacity() > RECEIVE_LINE_CAPACITY_MAX {
         line.clear();
@@ -247,6 +253,7 @@ fn receive(
     }))
 }
 
+#[hotpath::measure]
 fn read_screenshot(stdout: &mut impl BufRead, blob: &Blob) -> Result<Vec<u8>> {
     let name = &blob.name;
     let media_type = blob.media_type.as_str();
@@ -331,19 +338,28 @@ impl ExternalSession {
         }
     }
 
+    #[hotpath::measure]
     fn send(&mut self, message: &BombadilMessage) -> Result<()> {
         let stdin = self
             .stdin
             .as_mut()
             .ok_or_else(|| anyhow!("driver session is terminated"))?;
-        let mut line = json::to_vec(message)?;
-        line.push(b'\n');
-        stdin
-            .write_all(&line)
-            .and_then(|()| stdin.flush())
-            .with_context(|| {
-                format!("failed to write to driver ({})", self.exit_status())
-            })
+        let line = hotpath::measure_block!("rpc::send::json_to_vec", {
+            let mut v = json::to_vec(message)?;
+            v.push(b'\n');
+            v
+        });
+        hotpath::measure_block!("rpc::send::write_and_flush", {
+            stdin
+                .write_all(&line)
+                .and_then(|()| stdin.flush())
+                .with_context(|| {
+                    format!(
+                        "failed to write to driver ({})",
+                        self.exit_status()
+                    )
+                })
+        })
     }
 
     fn exit_status(&mut self) -> String {
@@ -419,6 +435,7 @@ impl InterfaceSession for ExternalSession {
         Ok(())
     }
 
+    #[hotpath::measure]
     fn next_event(
         &mut self,
         timeout: Duration,
@@ -500,6 +517,7 @@ impl InterfaceSession for ExternalSession {
         })
     }
 
+    #[hotpath::measure]
     fn apply(
         &mut self,
         action: ExternalAction,
@@ -508,6 +526,7 @@ impl InterfaceSession for ExternalSession {
         self.send(&BombadilMessage::ApplyAction { action: action.0 })
     }
 
+    #[hotpath::measure]
     fn extract_snapshots(
         &mut self,
         state: Arc<ExternalState>,
@@ -527,6 +546,7 @@ impl InterfaceSession for ExternalSession {
 /// Streams a raw JSON string directly into Boa `JsValue`s via `serde_json`'s
 /// lexer without building an intermediate `serde_json::Value` tree. Falls back
 /// to Boa's patched `JSON.parse` only if `serde_json` rejects a lone surrogate.
+#[hotpath::measure]
 fn deserialize_json_to_js(
     raw: &str,
     context: &mut JsContext,
@@ -666,6 +686,7 @@ impl<'de> Visitor<'de> for JsValueSeed<'_> {
     }
 }
 
+#[hotpath::measure]
 fn parse_json_in_boa(raw: &str, context: &mut JsContext) -> Result<JsValue> {
     let json = context
         .global_object()

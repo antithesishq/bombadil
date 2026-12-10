@@ -118,84 +118,89 @@ impl SnapshotExtractor {
         to_js: impl FnOnce(&mut Context) -> Result<JsValue>,
     ) -> Result<Vec<Snapshot>> {
         let state_value = to_js(&mut self.context)?;
-        let result = self
-            .run_extractors
-            .call(
-                &JsValue::from(self.runtime.clone()),
-                &[state_value],
-                &mut self.context,
-            )
-            .map_err(from_js_error)?;
-
-        if result.is_undefined() {
-            return Err(anyhow!("runExtractors returned undefined"));
-        }
-        let array_obj = result
-            .as_object()
-            .ok_or(anyhow!("runExtractors did not return an array"))?;
-        let array = JsArray::from_object(array_obj).map_err(from_js_error)?;
-        let length = array.length(&mut self.context).map_err(from_js_error)?;
-        let mut snapshots = Vec::with_capacity(length as usize);
-
-        let key_index = js_string!("index");
-        let key_name = js_string!("name");
-        let key_value = js_string!("value");
-        let key_excluded = js_string!("excluded");
-
-        for i in 0..length {
-            let item = array
-                .at(i as i64, &mut self.context)
+        let result = hotpath::measure_block!("extract::run_extractors_js", {
+            self.run_extractors
+                .call(
+                    &JsValue::from(self.runtime.clone()),
+                    &[state_value],
+                    &mut self.context,
+                )
                 .map_err(from_js_error)?
+        });
+
+        hotpath::measure_block!("extract::to_snapshots", {
+            if result.is_undefined() {
+                return Err(anyhow!("runExtractors returned undefined"));
+            }
+            let array_obj = result
                 .as_object()
-                .ok_or(anyhow!("extractor result is not an object"))?;
+                .ok_or(anyhow!("runExtractors did not return an array"))?;
+            let array =
+                JsArray::from_object(array_obj).map_err(from_js_error)?;
+            let length =
+                array.length(&mut self.context).map_err(from_js_error)?;
+            let mut snapshots = Vec::with_capacity(length as usize);
 
-            let index_val = item
-                .get(key_index.clone(), &mut self.context)
-                .map_err(from_js_error)?;
-            let index = index_val
-                .as_number()
-                .filter(|n| n.is_finite() && *n >= 0.0 && n.fract() == 0.0)
-                .ok_or(anyhow!(
-                    "extractor result `index` is not a non-negative integer"
-                ))? as usize;
+            let key_index = js_string!("index");
+            let key_name = js_string!("name");
+            let key_value = js_string!("value");
+            let key_excluded = js_string!("excluded");
 
-            let name_val = item
-                .get(key_name.clone(), &mut self.context)
-                .map_err(from_js_error)?;
-            let name = if name_val.is_null_or_undefined() {
-                None
-            } else {
-                let s = name_val.as_string().ok_or(anyhow!(
-                    "extractor result `name` is not a string"
-                ))?;
-                Some(to_string_lossy(&s))
-            };
+            for i in 0..length {
+                let item = array
+                    .at(i as i64, &mut self.context)
+                    .map_err(from_js_error)?
+                    .as_object()
+                    .ok_or(anyhow!("extractor result is not an object"))?;
 
-            let excluded = item
-                .get(key_excluded.clone(), &mut self.context)
-                .map_err(from_js_error)?
-                .as_boolean()
-                .ok_or(anyhow!(
-                    "extractor result `excluded` is not a boolean"
-                ))?;
+                let index_val = item
+                    .get(key_index.clone(), &mut self.context)
+                    .map_err(from_js_error)?;
+                let index = index_val
+                    .as_number()
+                    .filter(|n| n.is_finite() && *n >= 0.0 && n.fract() == 0.0)
+                    .ok_or(anyhow!(
+                        "extractor result `index` is not a non-negative integer"
+                    ))? as usize;
 
-            let js_value = item
-                .get(key_value.clone(), &mut self.context)
-                .map_err(from_js_error)?;
-            let value = to_json_lossy(&js_value, &mut self.context)
-                .map_err(from_js_error)?
-                .unwrap_or(json::Value::Null);
+                let name_val = item
+                    .get(key_name.clone(), &mut self.context)
+                    .map_err(from_js_error)?;
+                let name = if name_val.is_null_or_undefined() {
+                    None
+                } else {
+                    let s = name_val.as_string().ok_or(anyhow!(
+                        "extractor result `name` is not a string"
+                    ))?;
+                    Some(to_string_lossy(&s))
+                };
 
-            snapshots.push(Snapshot {
-                index,
-                name,
-                value,
-                time,
-                excluded,
-            });
-        }
+                let excluded = item
+                    .get(key_excluded.clone(), &mut self.context)
+                    .map_err(from_js_error)?
+                    .as_boolean()
+                    .ok_or(anyhow!(
+                        "extractor result `excluded` is not a boolean"
+                    ))?;
 
-        Ok(snapshots)
+                let js_value = item
+                    .get(key_value.clone(), &mut self.context)
+                    .map_err(from_js_error)?;
+                let value = to_json_lossy(&js_value, &mut self.context)
+                    .map_err(from_js_error)?
+                    .unwrap_or(json::Value::Null);
+
+                snapshots.push(Snapshot {
+                    index,
+                    name,
+                    value,
+                    time,
+                    excluded,
+                });
+            }
+
+            Ok(snapshots)
+        })
     }
 }
 
