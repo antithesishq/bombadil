@@ -40,6 +40,13 @@ then the program and its arguments. Without a custom specification, Bombadil
 uses the driver's defaults. For domain-specific checks, run
 `bombadil skill show writing-specifications`.
 
+The defaults differ between versions. List what the installed ones check and do:
+
+```sh
+bombadil api list --module browser/defaults
+bombadil api list --module terminal/defaults
+```
+
 ## Keep browser exploration in bounds
 
 Browser exploration stays on the starting URL's scheme, host, and port by default.

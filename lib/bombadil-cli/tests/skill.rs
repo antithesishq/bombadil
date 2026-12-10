@@ -26,14 +26,13 @@ fn topics() -> Vec<String> {
 }
 
 /// Checks the commands `text` tells an agent to run: whole-line examples and
-/// inline `bombadil skill ...` references to other guides.
+/// inline `bombadil skill ...` and `bombadil api ...` references. An api
+/// command is also run, so a guide cannot name an export that does not exist.
 fn check_commands(source: &str, text: &str) {
     let examples = text.lines().filter(|line| line.starts_with("bombadil "));
-    let references = text
-        .split('`')
-        .skip(1)
-        .step_by(2)
-        .filter(|code| code.starts_with("bombadil skill"));
+    let references = text.split('`').skip(1).step_by(2).filter(|code| {
+        code.starts_with("bombadil skill") || code.starts_with("bombadil api")
+    });
     for command in examples.chain(references) {
         if cfg!(feature = "terminal")
             || !command.starts_with("bombadil terminal ")
@@ -43,6 +42,16 @@ fn check_commands(source: &str, text: &str) {
                     panic!("invalid command in {source}: {command}\n{error}")
                 },
             );
+            if command.starts_with("bombadil api ") {
+                let output = Command::new(env!("CARGO_BIN_EXE_bombadil"))
+                    .args(command.split_whitespace().skip(1))
+                    .output()
+                    .unwrap();
+                assert!(
+                    output.status.success(),
+                    "failing command in {source}: {command}\n{output:?}"
+                );
+            }
         }
     }
 }
