@@ -1,10 +1,9 @@
-use std::collections::VecDeque;
 use std::io::Write;
 use std::time::SystemTime;
 
 use anyhow::{Result, anyhow, bail};
 use bombadil::driver::RunState;
-use bombadil::model::{Picked, Recorded, accepting_key};
+use bombadil::model::{Picked, Replay};
 use bombadil::render::Formatted;
 use bombadil::runner::{ControlFlow, PropertiesState, RunStrategy};
 use bombadil::specification::convert::ToSchema;
@@ -30,7 +29,7 @@ pub mod trace;
 
 pub enum TerminalTestMode {
     RandomWalk,
-    Reproduce(VecDeque<Recorded<TerminalAction>>),
+    Reproduce(Replay<TerminalAction>),
 }
 
 pub struct TerminalStrategy<Rng: TryRng> {
@@ -45,41 +44,37 @@ pub struct TerminalStrategy<Rng: TryRng> {
 }
 
 impl<Rng: TryRng + RngExt> TerminalStrategy<Rng> {
+    /// The next action, or `None` when a reproduction has finished.
     #[hotpath::measure]
     fn pick_action(
         &mut self,
         leaves: &Leaves<'_, TerminalActionTemplate>,
-    ) -> Result<Picked<TerminalAction>> {
-        if leaves.as_slice().is_empty() {
-            bail!("no actions available");
-        }
-        match &mut self.mode {
+        now: bombadil_schema::Time,
+    ) -> Result<Option<Picked<TerminalAction>>> {
+        let replay = match &mut self.mode {
             TerminalTestMode::RandomWalk => {
-                Ok(Picked::generate(leaves.pick(&mut self.rng)?, &mut self.rng))
-            }
-            TerminalTestMode::Reproduce(actions) => {
-                let original = actions.pop_front().ok_or_else(|| {
-                    anyhow!("no remaining actions in reproduce queue")
-                })?;
-                if let Some(template) = accepting_key(leaves, &original) {
-                    Ok(Picked {
-                        action: original.action,
-                        template,
-                    })
-                } else {
-                    let available: Vec<_> = leaves
-                        .as_slice()
-                        .iter()
-                        .map(|(template, _)| template)
-                        .collect();
-                    bail!(
-                        "reproduce: action {:?} not produced by the spec at this state:\n\n{:?}",
-                        original.action,
-                        available
-                    );
+                if leaves.as_slice().is_empty() {
+                    bail!("no actions available");
                 }
+                return Ok(Some(Picked::generate(
+                    leaves.pick(&mut self.rng)?,
+                    &mut self.rng,
+                )));
             }
-        }
+            TerminalTestMode::Reproduce(replay) => replay,
+        };
+        replay.next(leaves, now).map_err(|diverged| {
+            let available: Vec<_> = leaves
+                .as_slice()
+                .iter()
+                .map(|(template, _)| template)
+                .collect();
+            anyhow!(
+                "{diverged}\n\naction {:?} not produced by the spec at this state:\n\n{:?}",
+                diverged.original.action,
+                available
+            )
+        })
     }
 
     fn stop(
@@ -187,7 +182,10 @@ impl<Rng: TryRng + RngExt> RunStrategy<TerminalSession>
             return self.stop(ExitReason::TimeLimit);
         }
 
-        let picked = self.pick_action(leaves)?;
+        let Some(picked) = self.pick_action(leaves, state.timestamp())? else {
+            log::info!("reproduction complete, stopping");
+            return self.stop(ExitReason::Reproduced);
+        };
         let elapsed = std::time::Duration::from_micros(
             state
                 .timestamp()

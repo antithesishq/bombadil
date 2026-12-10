@@ -145,6 +145,7 @@ pub fn load_trace_actions(
             trace.actions.push(Recorded {
                 action,
                 template: entry.state.action_taken,
+                waited: None,
             });
         }
         for violation in entry.violations {
@@ -158,7 +159,9 @@ pub fn load_trace_actions(
         bail!("{} holds no states", path.display());
     }
     let error = reader.error::<TraceError<schema::TerminalAction>>()?;
-    trace.actions.extend(error.and_then(TraceError::recorded));
+    trace
+        .actions
+        .extend(error.and_then(|error| error.recorded(|_| false)));
     Ok(trace)
 }
 
@@ -250,7 +253,7 @@ mod tests {
 
     use crate::driver::TerminalAction;
     use crate::{TerminalStrategy, TerminalTestMode};
-    use bombadil::model::action_key;
+    use bombadil::model::{Replay, action_key};
     use bombadil::specification::convert::ToInternal;
     use bombadil::specification::generators::StringGenerator;
     use bombadil::tree::Tree;
@@ -410,7 +413,7 @@ mod tests {
             .actions;
         let mut strategy = TerminalStrategy {
             rng: StdRng::seed_from_u64(0),
-            mode: TerminalTestMode::Reproduce(actions.into()),
+            mode: TerminalTestMode::Reproduce(Replay::new(actions)),
             test_start: None,
             violations_count: 0,
             exit_on_violation: false,
@@ -418,7 +421,10 @@ mod tests {
             states_seen: 0,
             quiet: true,
         };
-        assert_eq!(strategy.pick_action(&leaves).unwrap(), picked);
+        assert_eq!(
+            strategy.pick_action(&leaves, Time::from_micros(0)).unwrap(),
+            Some(picked)
+        );
     }
 
     /// A sibling browser trace is neither a conflict nor cleanup material.

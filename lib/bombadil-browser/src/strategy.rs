@@ -4,7 +4,7 @@ use crate::match_pattern::MatchPattern;
 use crate::url::parse_browser_url;
 use anyhow::{Result, bail};
 use bombadil::driver::RunState;
-use bombadil::model::{Picked, Recorded, accepting_key};
+use bombadil::model::{Picked, Replay};
 use bombadil::render::Formatted;
 use bombadil::runner::PropertiesState;
 use bombadil::styled;
@@ -14,7 +14,7 @@ use bombadil::{
 };
 use bombadil_schema::browser::Fingerprint;
 use rand::{RngExt, TryRng};
-use std::{collections::VecDeque, time::SystemTime};
+use std::time::SystemTime;
 use url::Url;
 
 use crate::{
@@ -26,7 +26,7 @@ use bombadil_schema::markup;
 
 pub enum TestMode {
     RandomWalk,
-    Reproduce(VecDeque<Recorded<BrowserAction>>),
+    Reproduce(Replay<BrowserAction>),
 }
 
 pub struct TestStrategy<Rng> {
@@ -94,51 +94,41 @@ impl<Rng: TryRng + RngExt> TestStrategy<Rng> {
         }
     }
 
+    /// The next action, or `None` when a reproduction has finished.
     fn pick_action(
         &mut self,
         leaves: &Leaves<'_, BrowserActionTemplate>,
-    ) -> Result<Picked<BrowserAction>> {
-        if leaves.as_slice().is_empty() {
-            bail!("no actions available");
-        }
-        match &mut self.mode {
+        now: bombadil_schema::Time,
+    ) -> Result<Option<Picked<BrowserAction>>> {
+        let replay = match &mut self.mode {
             TestMode::RandomWalk => {
-                Ok(Picked::generate(leaves.pick(&mut self.rng)?, &mut self.rng))
-            }
-            TestMode::Reproduce(actions_original) => {
-                if let Some(original) = actions_original.pop_front() {
-                    let available_actions = leaves.as_slice();
-                    if let Some(template) = accepting_key(leaves, &original) {
-                        Ok(Picked {
-                            action: original.action,
-                            template,
-                        })
-                    } else {
-                        println!(
-                            "\n{}\n\n{}\n\n{}\n\n{}\n",
-                            styled::red(styled::bold("no match for original:")),
-                            Formatted(&original.action),
-                            styled::red(styled::bold(
-                                "in the set of available actions:"
-                            )),
-                            available_actions
-                                .iter()
-                                .map(|(action, _)| format!(
-                                    "{}",
-                                    Formatted(*action)
-                                ))
-                                .collect::<Vec<String>>()
-                                .join("\n")
-                        );
-                        bail!("reproduction and original test diverged!");
-                    }
-                } else {
-                    bail!(
-                        "no remaining actions in prefix to apply (this is a bug)"
-                    )
+                if leaves.as_slice().is_empty() {
+                    bail!("no actions available");
                 }
+                return Ok(Some(Picked::generate(
+                    leaves.pick(&mut self.rng)?,
+                    &mut self.rng,
+                )));
             }
-        }
+            TestMode::Reproduce(replay) => replay,
+        };
+        let diverged = match replay.next(leaves, now) {
+            Ok(picked) => return Ok(picked),
+            Err(diverged) => diverged,
+        };
+        println!(
+            "\n{}\n\n{}\n\n{}\n\n{}\n",
+            styled::red(styled::bold("no match for original:")),
+            Formatted(&diverged.original.action),
+            styled::red(styled::bold("in the set of available actions:")),
+            leaves
+                .as_slice()
+                .iter()
+                .map(|(action, _)| format!("{}", Formatted(*action)))
+                .collect::<Vec<String>>()
+                .join("\n")
+        );
+        bail!("{diverged}");
     }
 }
 
@@ -191,15 +181,6 @@ impl<Rng: TryRng + RngExt> RunStrategy<BrowserSession> for TestStrategy<Rng> {
             }));
         }
 
-        if let TestMode::Reproduce(browser_actions) = &self.mode
-            && browser_actions.is_empty()
-        {
-            return Ok(ControlFlow::Stop(TestResult {
-                exit_reason: ExitReason::Reproduced,
-                violations_count: self.violations_count,
-            }));
-        }
-
         if let Some(deadline) = self.deadline()
             && state.timestamp() >= deadline
         {
@@ -210,7 +191,12 @@ impl<Rng: TryRng + RngExt> RunStrategy<BrowserSession> for TestStrategy<Rng> {
             }));
         }
 
-        let picked = self.pick_action(leaves)?;
+        let Some(picked) = self.pick_action(leaves, state.timestamp())? else {
+            return Ok(ControlFlow::Stop(TestResult {
+                exit_reason: ExitReason::Reproduced,
+                violations_count: self.violations_count,
+            }));
+        };
         let elapsed = std::time::Duration::from_micros(
             state
                 .timestamp()
@@ -261,8 +247,9 @@ impl<Rng: TryRng + RngExt> RunStrategy<BrowserSession> for TestStrategy<Rng> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bombadil::model::action_key;
+    use bombadil::model::{Recorded, action_key};
     use bombadil::specification::generators::StringGenerator;
+    use bombadil_schema::Time;
     use rand::{SeedableRng, rngs::StdRng};
 
     /// The recorded key wins over an earlier template that also accepts
@@ -290,10 +277,11 @@ mod tests {
         let recorded = Recorded {
             action: picked.action.clone(),
             template: Some(picked.template),
+            waited: None,
         };
         let mut strategy = TestStrategy {
             rng: StdRng::seed_from_u64(0),
-            mode: TestMode::Reproduce([recorded].into()),
+            mode: TestMode::Reproduce(Replay::new([recorded])),
             exit_on_violation: false,
             test_start: None,
             deadline: None,
@@ -301,6 +289,11 @@ mod tests {
             violations_count: 0,
             quiet: true,
         };
-        assert_eq!(strategy.pick_action(&tree.leaves()).unwrap(), picked);
+        assert_eq!(
+            strategy
+                .pick_action(&tree.leaves(), Time::from_micros(0))
+                .unwrap(),
+            Some(picked)
+        );
     }
 }

@@ -343,6 +343,7 @@ fn recorded(action: FakeAction) -> Recorded<FakeAction> {
     Recorded {
         action,
         template: Some(action_key(&FakeTemplate::recorded_for(action))),
+        waited: None,
     }
 }
 
