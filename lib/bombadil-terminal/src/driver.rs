@@ -959,6 +959,7 @@ mod tests {
             let recorded = Recorded {
                 action: picked.action,
                 template: Some(picked.template),
+                waited: None,
             };
             assert_eq!(
                 accepting_key(&leaves, &recorded),

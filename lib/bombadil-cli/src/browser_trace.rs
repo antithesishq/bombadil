@@ -1,6 +1,6 @@
 //! Reading binary browser traces and their embedded screenshots.
 
-use std::{collections::BTreeMap, path::Path};
+use std::{collections::BTreeMap, path::Path, time::Duration};
 
 #[cfg(test)]
 use bombadil_schema::browser::BrowserTraceEntry;
@@ -12,7 +12,7 @@ use bombadil::{
     model::{Recorded, TraceError},
     shrink::TraceActions,
 };
-use bombadil_schema::{ActionKey, browser::BrowserAction};
+use bombadil_schema::{ActionKey, Time, browser::BrowserAction};
 use bombadil_trace::{TraceDriver, open_trace};
 use serde::Deserialize;
 
@@ -53,6 +53,7 @@ pub fn load_trace_actions(path: &Path) -> Result<TraceActions<BrowserAction>> {
     // which fail on, or misread, some JSON.
     #[derive(Deserialize)]
     struct Entry {
+        timestamp: Time,
         #[serde(default)]
         action: Option<BrowserAction>,
         #[serde(default)]
@@ -72,6 +73,8 @@ pub fn load_trace_actions(path: &Path) -> Result<TraceActions<BrowserAction>> {
     let mut actions = Vec::new();
     let mut violations_earliest = BTreeMap::new();
     let mut states = 0;
+    let mut time_previous = None;
+    let is_wait = |action: &BrowserAction| *action == BrowserAction::Wait;
     let mut reader = open_trace::<Entry>(&file)?
         .expect_driver(TraceDriver::Browser)?
         .without_payloads();
@@ -79,11 +82,17 @@ pub fn load_trace_actions(path: &Path) -> Result<TraceActions<BrowserAction>> {
         let entry = state?.metadata;
         states += 1;
         if let Some(action) = entry.action {
+            let waited: Option<Duration> =
+                time_previous.filter(|_| is_wait(&action)).map(|time| {
+                    entry.timestamp.duration_since(time).unwrap_or_default()
+                });
             actions.push(Recorded {
                 action,
                 template: entry.state.action_taken,
+                waited,
             });
         }
+        time_previous = Some(entry.timestamp);
         for violation in entry.violations {
             violations_earliest
                 .entry(violation.name)
@@ -94,7 +103,7 @@ pub fn load_trace_actions(path: &Path) -> Result<TraceActions<BrowserAction>> {
         bail!("{} holds no states", path.display());
     }
     let error = reader.error::<TraceError<BrowserAction>>()?;
-    actions.extend(error.and_then(TraceError::recorded));
+    actions.extend(error.and_then(|error| error.recorded(is_wait)));
     Ok(TraceActions {
         actions,
         violations_earliest,
@@ -236,10 +245,48 @@ mod tests {
         let recorded = |template| Recorded {
             action: BrowserAction::Back,
             template,
+            waited: None,
         };
         assert_eq!(
             load_actions(&directory.path().join(TRACE_FILE_NAME)).unwrap(),
             vec![recorded(Some(ActionKey(0xa1))), recorded(None)]
+        );
+    }
+
+    #[test]
+    fn reads_how_long_each_wait_took() {
+        let directory = tempfile::tempdir().unwrap();
+        let state = |timestamp: u64, action: &str| {
+            STATE.replace(
+                r#""timestamp":0,"action":"Back""#,
+                &format!(r#""timestamp":{timestamp},"action":{action}"#),
+            )
+        };
+        let mut file = Vec::new();
+        write_envelope(&mut file, TraceDriver::Browser).unwrap();
+        for metadata in [
+            state(0, "null"),
+            state(10, r#""Wait""#),
+            state(30, r#""Wait""#),
+            state(60, r#""Back""#),
+        ] {
+            write_record(&mut file, tag::STATE, &[metadata.as_bytes()])
+                .unwrap();
+        }
+        write_record(&mut file, tag::END, &[]).unwrap();
+        std::fs::write(directory.path().join(TRACE_FILE_NAME), file).unwrap();
+        let recorded = |action, waited: Option<u64>| Recorded {
+            action,
+            template: None,
+            waited: waited.map(Duration::from_micros),
+        };
+        assert_eq!(
+            load_actions(&directory.path().join(TRACE_FILE_NAME)).unwrap(),
+            vec![
+                recorded(BrowserAction::Wait, Some(10)),
+                recorded(BrowserAction::Wait, Some(20)),
+                recorded(BrowserAction::Back, None),
+            ]
         );
     }
 

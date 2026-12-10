@@ -3,18 +3,20 @@
 //! Actions are identified by their template's `category_hash` under
 //! [`StableHasher`].
 
-use std::collections::HashSet;
+use std::collections::{HashSet, VecDeque};
 use std::hash::Hasher;
 use std::io::{self, Write};
 use std::iter;
 use std::sync::{Arc, Mutex, mpsc};
+use std::time::Duration;
 
 use anyhow::{Context, Result};
-use bombadil_schema::ActionKey;
+use bombadil_schema::{ActionKey, Time};
 use rand::{RngExt, TryRng};
 use serde::{Deserialize, Serialize};
 
 use crate::driver::ActionTemplate;
+use crate::render::Formatted;
 use crate::tree::Leaves;
 use stdx::hash::StableHasher;
 
@@ -74,6 +76,8 @@ pub struct Recorded<A> {
     /// The trace's `action_taken`: the key of the template the action
     /// was credited to. `None` for traces that don't record it.
     pub template: Option<ActionKey>,
+    /// How long a wait took.
+    pub waited: Option<Duration>,
 }
 
 impl<A> Recorded<A> {
@@ -81,6 +85,7 @@ impl<A> Recorded<A> {
         Recorded {
             action: f(self.action),
             template: self.template,
+            waited: self.waited,
         }
     }
 }
@@ -125,8 +130,13 @@ pub struct TraceError<A> {
 }
 
 impl<A> TraceError<A> {
-    pub fn recorded(self) -> Option<Recorded<A>> {
+    /// The last action, which took no time if it was a wait.
+    pub fn recorded(
+        self,
+        is_wait: impl FnOnce(&A) -> bool,
+    ) -> Option<Recorded<A>> {
         self.action.map(|action| Recorded {
+            waited: is_wait(&action).then_some(Duration::ZERO),
             action,
             template: self.action_template_key,
         })
@@ -163,6 +173,134 @@ pub fn accepting_key<A, T: ActionTemplate<A>>(
     templates()
         .find(|template| template.accepts(&recorded.action))
         .map(action_key)
+}
+
+/// How many times longer than the original a replay waits for the next
+/// action.
+const WAIT_DURATION_FACTOR_MAX: f64 = 1.5;
+
+/// Key of the template to keep waiting with, for as long as the original
+/// did, or longer unless `next` is available.
+pub fn waiting_key<A, T: ActionTemplate<A>>(
+    actions_available: &Leaves<'_, T>,
+    wait: &Recorded<A>,
+    waited_original: Duration,
+    next: Option<&Recorded<A>>,
+    waited: Duration,
+) -> Option<ActionKey> {
+    let next_available = next
+        .is_some_and(|next| accepting_key(actions_available, next).is_some());
+    let waited_max = if next_available {
+        waited_original
+    } else {
+        waited_original.mul_f64(WAIT_DURATION_FACTOR_MAX)
+    };
+    if waited < waited_max {
+        accepting_key(actions_available, wait)
+    } else {
+        None
+    }
+}
+
+/// Recorded actions being replayed in order, with consecutive waits as one,
+/// since how many states a wait takes varies between runs.
+#[derive(Debug)]
+pub struct Replay<A> {
+    actions: VecDeque<Recorded<A>>,
+    /// When the wait at the front started.
+    waiting_since: Option<Time>,
+}
+
+/// No available template accepts `original`.
+#[derive(Debug, PartialEq)]
+pub struct Diverged<A> {
+    pub original: Recorded<A>,
+    /// How long the replay and the original waited before it.
+    pub waited: Option<(Duration, Duration)>,
+}
+
+impl<A> std::fmt::Display for Diverged<A> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "reproduction and original test diverged")?;
+        if let Some((waited, waited_original)) = self.waited {
+            write!(
+                f,
+                " after waiting {} (originally {})",
+                Formatted(&waited),
+                Formatted(&waited_original)
+            )?;
+        }
+        write!(f, "!")
+    }
+}
+
+impl<A> Replay<A> {
+    pub fn new(recorded: impl IntoIterator<Item = Recorded<A>>) -> Self {
+        let mut actions: VecDeque<Recorded<A>> = VecDeque::new();
+        for recorded in recorded {
+            match (
+                actions.back_mut().and_then(|last| last.waited.as_mut()),
+                recorded.waited,
+            ) {
+                (Some(waited), Some(more)) => *waited += more,
+                _ => actions.push_back(recorded),
+            }
+        }
+        Replay {
+            actions,
+            waiting_since: None,
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.actions.is_empty()
+    }
+
+    /// The action to apply at `now`, or `None` when none remain.
+    pub fn next<T: ActionTemplate<A>>(
+        &mut self,
+        actions_available: &Leaves<'_, T>,
+        now: Time,
+    ) -> Result<Option<Picked<A>>, Diverged<A>>
+    where
+        A: Clone,
+    {
+        let mut waited_before = None;
+        if let Some(wait) = self.actions.front()
+            && let Some(waited_original) = wait.waited
+        {
+            let since = *self.waiting_since.get_or_insert(now);
+            let waited = now.duration_since(since).unwrap_or_default();
+            if let Some(template) = waiting_key(
+                actions_available,
+                wait,
+                waited_original,
+                self.actions.get(1),
+                waited,
+            ) {
+                return Ok(Some(Picked {
+                    action: wait.action.clone(),
+                    template,
+                }));
+            }
+            self.actions.pop_front();
+            self.waiting_since = None;
+            waited_before = Some((waited, waited_original));
+        }
+        let Some(original) = self.actions.pop_front() else {
+            return Ok(None);
+        };
+        match accepting_key(actions_available, &original) {
+            Some(template) => Ok(Some(Picked {
+                action: original.action,
+                template,
+            })),
+            None => Err(Diverged {
+                original,
+                waited: waited_before,
+            }),
+        }
+    }
 }
 
 /// The table that `--action-templates` writes. It maps each action key in a
@@ -417,6 +555,7 @@ mod tests {
             let recorded = Recorded {
                 action: picked.action.clone(),
                 template: recorded_key,
+                waited: None,
             };
             assert_eq!(
                 accepting_key(&leaves, &recorded),
@@ -425,6 +564,7 @@ mod tests {
             let unavailable = Recorded {
                 action: Key("other"),
                 template: recorded_key,
+                waited: None,
             };
             assert_eq!(accepting_key(&leaves, &unavailable), None);
         }
@@ -441,6 +581,7 @@ mod tests {
         let recorded = Recorded {
             action: template.generate(&mut rand::rng()),
             template: Some(action_key(template)),
+            waited: None,
         };
 
         assert_eq!(
@@ -471,6 +612,7 @@ mod tests {
         let recorded = Recorded {
             action: action.clone(),
             template: recorded_key,
+            waited: None,
         };
 
         let expected = templates

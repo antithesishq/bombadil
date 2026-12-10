@@ -32,7 +32,7 @@ use bombadil::{
     antithesis,
     driver::{RunId, TraceWriter},
     fuzzer,
-    model::{Recorded, TemplateRegistry},
+    model::{Recorded, Replay, TemplateRegistry},
     specification::{bundler::bundle, verifier::Specification},
     styled,
 };
@@ -201,6 +201,8 @@ pub struct TestOptions {
     pub time_limit: Option<Duration>,
 
     /// Reproduce a previous test run from a trace file, instead of random exploration.
+    /// Consecutive waits are replayed as one wait for as long as they took, or up to
+    /// 1.5 times that unless the action after them is available.
     /// Mutually exclusive with `--time-limit` and `--exit-on-violation`.
     #[arg(long, value_name = "TRACE_FILE", conflicts_with_all = ["time_limit", "exit_on_violation"])]
     pub reproduce: Option<PathBuf>,
@@ -747,7 +749,7 @@ fn resolve_test_mode(test_options: &TestOptions) -> Result<TestMode> {
                     .into_iter()
                     .map(|recorded| recorded.map(|action| action.to_internal()))
                     .collect();
-            Ok(TestMode::Reproduce(actions.into()))
+            Ok(TestMode::Reproduce(Replay::new(actions)))
         }
     }
 }
