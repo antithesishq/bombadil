@@ -17,6 +17,7 @@ use cdp_protocol::cdp::{
 use const_format::formatcp;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json as json;
+use std::collections::BTreeMap;
 use std::sync::{Arc, LazyLock};
 use std::time::SystemTime;
 use url::Url;
@@ -59,11 +60,16 @@ pub struct BrowserState {
     pub screenshot: Arc<PendingScreenshot>,
     pub resources: Resources,
     pub media_queries: Vec<MediaQuery>,
+    pub hashes: BTreeMap<String, u64>,
 }
 
 impl RunState for BrowserState {
     fn timestamp(&self) -> bombadil_schema::Time {
         Time::from_system_time(self.timestamp)
+    }
+
+    fn hashes(&self) -> &BTreeMap<String, u64> {
+        &self.hashes
     }
 }
 
@@ -593,6 +599,7 @@ impl BrowserState {
             screenshot,
             resources,
             media_queries: MediaQuery::from_medias(media_queries_result.medias),
+            hashes: BTreeMap::new(),
         })
     }
 
