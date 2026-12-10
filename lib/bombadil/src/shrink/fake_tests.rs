@@ -28,8 +28,9 @@ use crate::{
         ActionTemplate, DriverEvent, FromGeneratedAction, InterfaceDriver,
         InterfaceSession, RunId, RunState, TraceWriter,
     },
-    model::{Picked, Recorded, action_key},
+    model::{Picked, action_key},
     render::Format,
+    replay::Recorded,
     runner::{ControlFlow, PropertiesState, PropertyViolation, RunStrategy},
     specification::{bundler::bundle, domain::Snapshot, verifier::Verifier},
     tree::{Leaves, Tree},
@@ -346,6 +347,7 @@ fn recorded(action: FakeAction) -> Recorded<FakeAction> {
     Recorded {
         action,
         template: Some(action_key(&FakeTemplate::recorded_for(action))),
+        waited: None,
     }
 }
 

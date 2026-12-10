@@ -30,7 +30,8 @@ use bombadil::{
     antithesis,
     driver::{RunId, TraceWriter},
     fuzzer,
-    model::{Recorded, TemplateRegistry, Weights},
+    model::{TemplateRegistry, Weights},
+    replay::{Recorded, Replay},
     specification::{bundler::bundle, verifier::Specification},
     styled,
 };
@@ -798,7 +799,7 @@ fn resolve_test_mode(test_options: &TestOptions) -> Result<TestMode> {
                     .into_iter()
                     .map(|recorded| recorded.map(|action| action.to_internal()))
                     .collect();
-            Ok(TestMode::Reproduce(actions.into()))
+            Ok(TestMode::Reproduce(Replay::new(actions)))
         }
     }
 }

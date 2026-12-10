@@ -6,7 +6,8 @@ use anyhow::{Result, bail};
 use bombadil_schema::ActionKey;
 use serde::{Deserialize, de::DeserializeOwned};
 
-use crate::model::{Recorded, TraceError};
+use crate::model::TraceError;
+use crate::replay::Recorded;
 
 #[derive(Debug, Clone)]
 pub struct TraceActions<A> {
@@ -51,6 +52,7 @@ pub fn load_trace_actions<A: DeserializeOwned>(
             actions.push(Recorded {
                 action,
                 template: entry.state.action_taken,
+                waited: None,
             });
         }
         for violation in entry.violations {
@@ -60,7 +62,7 @@ pub fn load_trace_actions<A: DeserializeOwned>(
         }
     }
     let error = reader.error::<TraceError<A>>()?;
-    actions.extend(error.and_then(TraceError::recorded));
+    actions.extend(error.and_then(|error| error.recorded(|_| false)));
     Ok(TraceActions {
         actions,
         violations_earliest,
@@ -151,6 +153,7 @@ mod tests {
         let recorded = |action: &str, template| Recorded {
             action: action.to_string(),
             template,
+            waited: None,
         };
         assert_eq!(
             trace.actions,

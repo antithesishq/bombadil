@@ -11,6 +11,7 @@ use std::ops::Range;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
+use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 use bombadil_schema::ActionKey;
@@ -20,6 +21,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 use crate::driver::{ActionTemplate, RunState};
+use crate::replay::Recorded;
 use crate::specification::domain::Snapshot;
 use crate::tree::Leaves;
 use stdx::hash::{FNV_OFFSET, StableHasher, fnv1a64_from};
@@ -73,24 +75,6 @@ impl<A> Picked<A> {
     }
 }
 
-/// An action read back from a trace, for replay.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Recorded<A> {
-    pub action: A,
-    /// The trace's `action_taken`: the key of the template the action
-    /// was credited to. `None` for traces that don't record it.
-    pub template: Option<ActionKey>,
-}
-
-impl<A> Recorded<A> {
-    pub fn map<B>(self, f: impl FnOnce(A) -> B) -> Recorded<B> {
-        Recorded {
-            action: f(self.action),
-            template: self.template,
-        }
-    }
-}
-
 /// How a run ended, if not with a state.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -131,44 +115,17 @@ pub struct TraceError<A> {
 }
 
 impl<A> TraceError<A> {
-    pub fn recorded(self) -> Option<Recorded<A>> {
+    /// The last action, which took no time if it was a wait.
+    pub fn recorded(
+        self,
+        is_wait: impl FnOnce(&A) -> bool,
+    ) -> Option<Recorded<A>> {
         self.action.map(|action| Recorded {
+            waited: is_wait(&action).then_some(Duration::ZERO),
             action,
             template: self.action_template_key,
         })
     }
-}
-
-/// Key of the template to credit for a replayed action, or `None` if no
-/// available template accepts it.
-///
-/// The recorded key wins if a template with that key accepts the action.
-/// Otherwise the first accepting template is credited, which is a guess
-/// when several accept: the action alone can't tell them apart. That
-/// happens when the trace has no key, or no accepting template has it: a
-/// shrunk sequence, a changed spec, or a click on an element whose
-/// fingerprint changed (the key hashes the whole fingerprint, accepting
-/// matches it loosely).
-pub fn accepting_key<A, T: ActionTemplate<A>>(
-    actions_available: &Leaves<'_, T>,
-    recorded: &Recorded<A>,
-) -> Option<ActionKey> {
-    let templates = || {
-        actions_available
-            .as_slice()
-            .iter()
-            .map(|(template, _)| *template)
-    };
-    if let Some(key) = recorded.template
-        && templates().any(|template| {
-            action_key(template) == key && template.accepts(&recorded.action)
-        })
-    {
-        return Some(key);
-    }
-    templates()
-        .find(|template| template.accepts(&recorded.action))
-        .map(action_key)
 }
 
 /// The table that `--action-templates` writes. It maps each action key in a
@@ -1172,6 +1129,7 @@ impl<T> SeededWeightsRun<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::replay::accepting_key;
     use crate::tree::Tree;
     use crate::tree::Weight;
     use bombadil_schema::Time;
@@ -1320,6 +1278,7 @@ mod tests {
             let recorded = Recorded {
                 action: picked.action.clone(),
                 template: recorded_key,
+                waited: None,
             };
             assert_eq!(
                 accepting_key(&leaves, &recorded),
@@ -1328,6 +1287,7 @@ mod tests {
             let unavailable = Recorded {
                 action: Key("other"),
                 template: recorded_key,
+                waited: None,
             };
             assert_eq!(accepting_key(&leaves, &unavailable), None);
         }
@@ -1344,6 +1304,7 @@ mod tests {
         let recorded = Recorded {
             action: template.generate(&mut rand::rng()),
             template: Some(action_key(template)),
+            waited: None,
         };
 
         assert_eq!(
@@ -1374,6 +1335,7 @@ mod tests {
         let recorded = Recorded {
             action: action.clone(),
             template: recorded_key,
+            waited: None,
         };
 
         let expected = templates
