@@ -649,7 +649,7 @@ impl<T> Weights<T> {
         Ok(Arc::new(weights))
     }
 
-    fn parse<A>(text: &str) -> Result<Self>
+    pub fn parse<A>(text: &str) -> Result<Self>
     where
         T: ActionTemplate<A> + DeserializeOwned,
     {
