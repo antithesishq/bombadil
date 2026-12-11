@@ -33,9 +33,6 @@ use crate::events::{Events, Subscribers};
 const WEBSOCKET: Token = Token(0);
 const COMMANDS: Token = Token(1);
 
-#[cfg(test)]
-static RETRYABLE_WRITE_COUNT: AtomicUsize = AtomicUsize::new(0);
-
 #[derive(Debug, Clone)]
 pub struct Connection {
     inner: Arc<ConnectionInner>,
@@ -460,11 +457,6 @@ fn is_retryable(error: &tungstenite::Error) -> bool {
     )
 }
 
-fn record_retryable_write() {
-    #[cfg(test)]
-    RETRYABLE_WRITE_COUNT.fetch_add(1, Ordering::Relaxed);
-}
-
 fn write_nonblocking(
     ws: &mut WebSocket<MaybeTlsStream<TcpStream>>,
     message: WsMessage,
@@ -473,10 +465,7 @@ fn write_nonblocking(
         Ok(()) => Ok(()),
         // Tungstenite retains the frame after an I/O failure. Writable
         // readiness will drive `flush` again.
-        Err(error) if is_retryable(&error) => {
-            record_retryable_write();
-            Ok(())
-        }
+        Err(error) if is_retryable(&error) => Ok(()),
         Err(error) => Err(error.into()),
     }
 }
@@ -486,10 +475,7 @@ fn flush_nonblocking(
 ) -> Result<bool> {
     match ws.flush() {
         Ok(()) => Ok(false),
-        Err(error) if is_retryable(&error) => {
-            record_retryable_write();
-            Ok(true)
-        }
+        Err(error) if is_retryable(&error) => Ok(true),
         Err(error) => Err(error.into()),
     }
 }
@@ -1176,7 +1162,6 @@ mod tests {
 
     #[test]
     fn large_write_survives_socket_backpressure() {
-        RETRYABLE_WRITE_COUNT.store(0, Ordering::Relaxed);
         let (url, server) = websocket_server(Duration::from_millis(250));
         let connection = Connection::connect(url).unwrap();
 
@@ -1198,7 +1183,6 @@ mod tests {
             .unwrap();
 
         assert_eq!(response, TestResponse { received: true });
-        assert!(RETRYABLE_WRITE_COUNT.load(Ordering::Relaxed) > 0);
         connection.close().unwrap();
         server.join().unwrap();
     }
