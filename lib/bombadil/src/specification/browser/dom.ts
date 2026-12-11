@@ -1,4 +1,6 @@
-// Like querySelectorAll, but searches recursively into shadow roots and iframes.
+/**
+ * Like `querySelectorAll`, but also searches inside shadow roots and iframes.
+ */
 export function queryAll(root: Element, selector: string): Element[] {
   const queue: Element[] = [root];
   const results: Element[] = [];
@@ -31,6 +33,7 @@ export function queryAll(root: Element, selector: string): Element[] {
   return results;
 }
 
+/** Whether the element's computed style displays it. */
 export function isVisible(window: Window, element: Element): boolean {
   const style = window.getComputedStyle(element);
   return (

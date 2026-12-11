@@ -17,6 +17,7 @@ import {
 import { ActionGenerator } from "@antithesishq/bombadil";
 import { ActionTemplate, weighted } from "@antithesishq/bombadil/browser";
 
+/** The default actions: clicks, inputs, scrolling, navigation, and waiting. */
 export const defaultActions: ActionGenerator<ActionTemplate> = weighted([
   [100, clicks],
   [100, inputs],

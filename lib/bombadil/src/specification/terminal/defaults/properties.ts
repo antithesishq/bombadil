@@ -3,6 +3,7 @@ import { extract } from "@antithesishq/bombadil/terminal";
 
 const exitStatus = extract((state) => state.exitStatus);
 
+/** The program never exits with a nonzero exit code. */
 export const exitSuccess: Formula = always(
   not(
     () =>
@@ -35,6 +36,7 @@ const replacementChars = extract((state) => {
   return result;
 });
 
+/** The screen never shows the Unicode replacement character, U+FFFD. */
 export const noReplacementChars: Formula = always(
   () => (replacementChars.current ?? []).length === 0,
 );

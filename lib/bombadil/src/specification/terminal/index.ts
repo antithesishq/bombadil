@@ -7,11 +7,13 @@ import {
 import * as bombadil from "@antithesishq/bombadil";
 import { Range, StringGenerator } from "@antithesishq/bombadil/actions";
 
+/** A terminal size in character cells. */
 export type Size<Number = number> = {
   columns: Number;
   rows: Number;
 };
 
+/** An action the terminal driver performs, with concrete values. */
 export type Action<Number = number, String = string> =
   | { TypeText: String }
   | { Resize: Size<Number> }
@@ -19,17 +21,22 @@ export type Action<Number = number, String = string> =
   | { ScrollUp: {} }
   | { ScrollDown: {} };
 
+/** An action with ranges and string generators as parameters. */
 export type ActionTemplate = Action<Range, StringGenerator>;
 
+/** A grid of character cells: the visible screen or the scrollback. */
 export interface Grid {
   size: Size;
-  // @returns the cells of the row at `index`.
+  /** @returns the cells of the row at `index`. */
   row(index: number): GridCell[];
-  // @returns the rendered text of the row at `index`. Use {@link row}
-  // if you need styling information of the individual grid cells.
+  /**
+   * @returns the rendered text of the row at `index`. Use {@link row} if you
+   * need styling information of the individual grid cells.
+   */
   rowText(index: number): string;
 }
 
+/** One character cell of a grid. */
 export interface GridCell {
   /**
    * The cell's text. A single space for an empty cell, and the empty string
@@ -41,8 +48,9 @@ export interface GridCell {
   style: Style;
 }
 
+/** The terminal's cursor. */
 export interface Cursor {
-  // Zero-indexed cursor position in the terminal's active screen.
+  /** Zero-indexed cursor position in the terminal's active screen. */
   position: CursorPosition;
   visible: boolean;
   blinking: boolean;
@@ -50,11 +58,13 @@ export interface Cursor {
   color: Color;
 }
 
+/** A zero-indexed position in the grid. */
 export interface CursorPosition {
   column: number;
   row: number;
 }
 
+/** The shape the cursor is drawn with. */
 export type CursorVisualStyle =
   | "Bar"
   | "Block"
@@ -62,11 +72,13 @@ export type CursorVisualStyle =
   | "BlockHollow"
   | "Unknown";
 
+/** The terminal's default color, a palette index, or an RGB value. */
 export type Color =
   | "None"
   | { Palette: number }
   | { RGB: { r: number; g: number; b: number } };
 
+/** The underline style of a cell. */
 export type Underline =
   | "None"
   | "Single"
@@ -75,8 +87,10 @@ export type Underline =
   | "Dotted"
   | "Dashed";
 
-// Bit flags packed into {@link Style.attributes}. Use {@link Attributes.has}
-// to test membership rather than the bitwise operators directly.
+/**
+ * Bit flags packed into {@link Style.attributes}. Use {@link Attributes.has} to
+ * test membership rather than the bitwise operators directly.
+ */
 export enum Attributes {
   Bold = 0b00000001,
   Italic = 0b00000010,
@@ -88,22 +102,25 @@ export enum Attributes {
   Overline = 0b10000000,
 }
 
+/** Helpers for the `Attributes` flags. */
 export namespace Attributes {
-  // @returns whether `style` has the given `attribute` set.
+  /** @returns whether `style` has the given `attribute` set. */
   export function has(style: Style, attribute: Attributes): boolean {
     return (style.attributes & attribute) !== 0;
   }
 }
 
+/** The colors and text attributes of a cell. */
 export interface Style {
   foregroundColor: Color;
   backgroundColor: Color;
   underlineColor: Color;
   underline: Underline;
-  // Bit mask of the {@link Attributes} flags. Query with {@link Attributes.has}.
+  /** Bit mask of the {@link Attributes} flags. Query with {@link Attributes.has}. */
   attributes: number;
 }
 
+/** The terminal state that extractors read. */
 export interface State {
   grid: Grid;
   scrollback: Grid;
@@ -116,16 +133,21 @@ export interface State {
   lastAction: Action | null;
 }
 
+/** Creates a cell whose value is extracted from each captured state. */
 export function extract<T extends JSON>(query: (state: State) => T): Cell<T> {
   return bombadil.extract<State, T>(query);
 }
 
+/**
+ * Creates an action generator from the templates possible in the current state.
+ */
 export function actions(
   generate: () => Tree<ActionTemplate> | ActionTemplate[],
 ): ActionGenerator<ActionTemplate> {
   return bombadil.actions<ActionTemplate>(generate);
 }
 
+/** Combines actions and generators, each with a relative weight. */
 export function weighted(
   value: [number, ActionTemplate | ActionGenerator<ActionTemplate>][],
 ): ActionGenerator<ActionTemplate> {

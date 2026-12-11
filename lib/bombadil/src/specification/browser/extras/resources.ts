@@ -9,22 +9,27 @@ const resourceMetrics = [
   "layout_objects",
 ] as const;
 
-// Resource metric to watch.
+/** A resource metric to watch. */
 export type ResourceMetric = (typeof resourceMetrics)[number];
 
+/** Options for `noResourceLeak`. */
 export interface ResourceLeakOptions {
-  // Metric to watch.
+  /** Metric to watch. */
   metric: ResourceMetric;
-  // Max growth allowed across any window. Size in bytes for heap metrics,
-  // raw count otherwise.
+  /**
+   * Max growth allowed across any window. Size in bytes for heap metrics, raw
+   * count otherwise.
+   */
   growthLimit: number;
-  // Length of the sliding window, in milliseconds.
+  /** Length of the sliding window, in milliseconds. */
   windowMillis: number;
 }
 
-// Property that fails when the resource identified by `metric` grows by more
-// than `growthLimit` across any sliding window of `windowMillis`. See the manual
-// for tuning guidance.
+/**
+ * Property that fails when the resource identified by `metric` grows by more
+ * than `growthLimit` across any sliding window of `windowMillis`. See the
+ * manual for tuning guidance.
+ */
 export function noResourceLeak({
   metric,
   growthLimit,

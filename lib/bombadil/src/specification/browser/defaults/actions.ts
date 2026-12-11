@@ -32,6 +32,7 @@ const canGoForwardSameOrigin = extract((state) => {
   }
 });
 
+/** The most recent action, or `null` if there is none. */
 export const lastAction: Cell<Action | null> = extract(
   (state) => state.lastAction,
 ).setStateKeyBehavior("excluded");
@@ -55,6 +56,7 @@ const window = extract((state) => {
   };
 });
 
+/** Waits, unless the last action was a wait. */
 export const waitOnce: ActionGenerator<ActionTemplate> = actions(() => {
   if (lastAction.current !== "Wait") {
     return ["Wait"];
@@ -63,6 +65,7 @@ export const waitOnce: ActionGenerator<ActionTemplate> = actions(() => {
   }
 });
 
+/** Scrolls down to the end of the page, then back to the top. */
 export const scroll: ActionGenerator<ActionTemplate> = actions(() => {
   if (contentType.current !== "text/html") return [];
 
@@ -214,6 +217,7 @@ const clickablePoints = extract((state) => {
   return targets;
 }).setStateKeyBehavior("default");
 
+/** Clicks visible links, form controls, labels, and clickable ARIA roles. */
 export const clicks: ActionGenerator<ActionTemplate> = actions(() => {
   if (contentType.current !== "text/html") return [];
   return (clickablePoints.current ?? []).map(({ fingerprint, point }) => ({
@@ -390,6 +394,7 @@ const activeInput = extract((state) => {
   return null;
 });
 
+/** Types generated text or presses a key in the focused input or text area. */
 export const inputs: ActionGenerator<ActionTemplate> = actions(() => {
   if (contentType.current !== "text/html") return [];
   const type = activeInput.current;
@@ -508,22 +513,26 @@ export const viewports: ActionGenerator<ActionTemplate> = actions(() => {
 
 // Navigation
 
+/** Goes back in the navigation history. */
 export const back: ActionGenerator<ActionTemplate> = actions(() => {
   if (canGoBack.current) return ["Back"];
   return [];
 });
 
+/** Goes forward in the navigation history, staying on the same origin. */
 export const forward: ActionGenerator<ActionTemplate> = actions(() => {
   if (canGoForwardSameOrigin.current) return ["Forward"];
   return [];
 });
 
+/** Reloads the page, unless the last action was a reload or a wait. */
 export const reload: ActionGenerator<ActionTemplate> = actions(() => {
   if (lastAction.current !== "Reload" && lastAction.current !== "Wait")
     return ["Reload"];
   return [];
 });
 
+/** Goes back, forward, or reloads. */
 export const navigation: ActionGenerator<ActionTemplate> = weighted([
   [10, back],
   [1, forward],
