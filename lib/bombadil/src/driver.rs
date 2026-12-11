@@ -48,8 +48,6 @@ pub trait InterfaceDriver {
 pub trait RunState {
     fn timestamp(&self) -> Time;
 
-    /// Named 64-bit hashes of the state, as the driver defines them. Each is
-    /// equal for two states when the hashed part of the state is.
     fn hashes(&self) -> &BTreeMap<String, u64> {
         static NONE: BTreeMap<String, u64> = BTreeMap::new();
         &NONE
@@ -65,6 +63,12 @@ pub trait ActionTemplate<Action> {
     fn accepts(&self, original: &Action) -> bool;
 
     fn category_hash<H: Hasher>(&self, hasher: &mut H);
+
+    /// Whether this template generates every action that `other` does. It may
+    /// return false when it does, but never true when it doesn't. Learned
+    /// weights for a finer template are served through a template that contains
+    /// it.
+    fn contains(&self, other: &Self) -> bool;
 }
 
 pub trait OutputWriter<Session: InterfaceSession> {

@@ -50,6 +50,7 @@ pub fn launch<
         verifier,
         &mut trace_writer,
         templates,
+        None,
         interrupted,
     )
 }

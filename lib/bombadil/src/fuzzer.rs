@@ -24,7 +24,7 @@ use crate::{
         ActionTemplate, InterfaceDriver, InterfaceSession, OutputWriter, RunId,
         RunState,
     },
-    model::{Picked, TemplateRegistry},
+    model::{Picked, TemplateRegistry, Weights, WeightsRun},
     render::Formatted,
     runner::{
         self, ControlFlow, PropertiesState, PropertyViolation, RunStrategy,
@@ -108,6 +108,9 @@ pub struct FuzzOptions<
     pub output_writer: Writer,
     /// Receives the action templates of every run.
     pub templates: Option<TemplateRegistry>,
+    /// Learned action weights that every run picks its actions by.
+    pub weights:
+        Option<Arc<Weights<<D::Session as InterfaceSession>::ActionTemplate>>>,
     pub interrupted: Arc<AtomicBool>,
     pub time_limit_fuzz: Duration,
     pub time_limit_run: Duration,
@@ -163,10 +166,13 @@ pub fn fuzz<
         exit_on_violation,
         output_writer,
         templates,
+        weights,
     }: FuzzOptions<D, Writer, Rng, MakeStrategy>,
 ) -> Result<FuzzResult>
 where
     <<D as InterfaceDriver>::Session as InterfaceSession>::Action: Send + Sync,
+    <<D as InterfaceDriver>::Session as InterfaceSession>::ActionTemplate:
+        Send + Sync + 'static,
 {
     let fuzz_start = Time::from_system_time(SystemTime::now());
     let fuzz_deadline = fuzz_start + time_limit_fuzz;
@@ -185,6 +191,7 @@ where
         let strategy = strategy.clone();
         let output_writer = output_writer.clone();
         let templates = templates.clone();
+        let weights = weights.clone();
         let seed = rng.next_u64();
         let interrupted = interrupted.clone();
         log::debug!("spawning {worker_id}");
@@ -194,6 +201,7 @@ where
                 strategy,
                 output_writer,
                 templates,
+                weights,
                 worker_tx,
                 interrupted,
                 seed,
@@ -461,6 +469,8 @@ struct FuzzWorkerThread<
     strategy: Arc<MakeStrategy>,
     output_writer: Arc<Mutex<Writer>>,
     templates: Option<TemplateRegistry>,
+    weights:
+        Option<Arc<Weights<<D::Session as InterfaceSession>::ActionTemplate>>>,
     worker_tx: mpmc::Sender<WorkerMessage<D::Session>>,
     interrupted: Arc<AtomicBool>,
     seed: u64,
@@ -539,12 +549,14 @@ impl<
                 log::error!("failed to send worker message: {:#}", error);
             }
 
+            let mut weights = self.weights.clone().map(WeightsRun::new);
             let result = runner::run(
                 &mut session,
                 &mut strategy,
                 verifier,
                 &mut trace_writer,
                 self.templates.as_ref(),
+                weights.as_mut(),
                 self.interrupted.clone(),
             );
 
@@ -814,6 +826,9 @@ mod tests {
         }
         fn category_hash<H: Hasher>(&self, hasher: &mut H) {
             hasher.write_u8(self.0);
+        }
+        fn contains(&self, other: &Self) -> bool {
+            self == other
         }
     }
 
