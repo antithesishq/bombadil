@@ -8,8 +8,8 @@ static void *libvoidstar_handle = NULL;
 static bool libvoidstar_checked = false;
 static bool libvoidstar_loaded = false;
 
-typedef void (*init_coverage_module_fn)(size_t edge_count,
-                                        const char *symbol_file_name);
+typedef size_t (*init_coverage_module_fn)(size_t edge_count,
+                                          const char *symbol_file_name);
 typedef void (*notify_coverage_fn)(size_t edge_index);
 typedef int (*fuzz_getchar_fn)();
 
@@ -60,11 +60,13 @@ static void libvoidstar_ensure_loaded(void) {
 // This is called from the init section.
 void antithesis_load_libvoidstar(void) { libvoidstar_ensure_loaded(); }
 
-void antithesis_init_coverage_module(size_t edge_count,
-                                     const char *symbol_file_name) {
+size_t antithesis_init_coverage_module(size_t edge_count,
+                                       const char *symbol_file_name) {
   libvoidstar_ensure_loaded();
   if (libvoidstar_loaded) {
-    init_coverage_module_real(edge_count, symbol_file_name);
+    return init_coverage_module_real(edge_count, symbol_file_name);
+  } else {
+    return 0;
   }
 }
 
