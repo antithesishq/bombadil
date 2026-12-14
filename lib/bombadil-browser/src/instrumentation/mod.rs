@@ -4,6 +4,7 @@ pub mod source_id;
 pub mod source_map;
 
 use std::collections::{BTreeMap, HashMap};
+use std::fmt::Write as _;
 use std::io::{self, Write};
 use std::iter;
 use std::sync::{Arc, mpsc};
@@ -138,6 +139,48 @@ struct BlockTable {
     /// Receives each new block, in registration order.
     new_blocks: Option<mpsc::Sender<Block>>,
     components: Option<Components>,
+    /// In order of `blocks_start`, and the first one starts at 0.
+    modules: Vec<Module>,
+}
+
+/// The most coverage modules we register with Antithesis. The last one is
+/// shared by all the blocks registered after the others.
+const MODULES_MAX: usize = 1024;
+/// A block of the shared module reports to the slot at its ID modulo this.
+const MODULE_SHARED_SLOTS_COUNT: usize = 64 * 1024;
+
+/// The blocks that one [`BlockRegistry::register`] call added, as an
+/// Antithesis coverage module with a slot per block. Blocks of different
+/// modules never share a slot.
+#[derive(Clone, Copy, Debug)]
+struct Module {
+    /// Position in `blocks` of the module's first block.
+    blocks_start: usize,
+    /// Where the module starts in the Antithesis coverage map, once
+    /// Antithesis has told us.
+    offset: Option<usize>,
+    shared: bool,
+}
+
+#[derive(Debug)]
+struct ModuleNew {
+    index: usize,
+    slots_count: usize,
+    symbol_file_name: String,
+}
+
+/// Unique per module, because the first block's ID is.
+fn symbol_file_name(block: &Block) -> String {
+    const SCRIPT_LENGTH_MAX: usize = 96;
+    let mut name = String::from("bombadil-");
+    name.extend(block.script.chars().take(SCRIPT_LENGTH_MAX).map(
+        |character| match character {
+            'a'..='z' | 'A'..='Z' | '0'..='9' | '.' | '-' => character,
+            _ => '_',
+        },
+    ));
+    write!(name, "-{:08x}.tsv", block.id).expect("writing to a string");
+    name
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -244,11 +287,30 @@ impl BlockRegistry {
     /// the first one, and coverage of the second is counted as coverage of
     /// the first. We don't give the second a new ID, because which one
     /// comes first depends on the order the scripts load in.
+    ///
+    /// The new blocks become a coverage module in Antithesis.
     pub fn register(&self, blocks: impl IntoIterator<Item = Block>) {
+        // TODO: write coverage files with real data
+        self.register_with(
+            blocks,
+            MODULES_MAX,
+            antithesis_fuzzer::init_coverage_module,
+        );
+    }
+
+    /// `init_module` takes a slot count and a symbol file name, and returns
+    /// the module's offset. We call it without holding the lock.
+    fn register_with(
+        &self,
+        blocks: impl IntoIterator<Item = Block>,
+        modules_max: usize,
+        init_module: impl FnOnce(usize, &str) -> usize,
+    ) {
         // We log these after releasing the lock.
         let mut shared_new: Vec<(Block, Block)> = Vec::new();
-        {
+        let module_new = {
             let table = &mut *self.lock();
+            let blocks_start = table.blocks.len();
             for block in blocks {
                 let Some(&index) = table.ids.get(&block.id) else {
                     let index = table.blocks.len();
@@ -271,6 +333,36 @@ impl BlockRegistry {
                     shared_new.push((block, registered.clone()));
                 }
             }
+            let index = table.modules.len();
+            match table.blocks.get(blocks_start) {
+                Some(first) if index < modules_max => {
+                    let shared = index == modules_max - 1;
+                    table.modules.push(Module {
+                        blocks_start,
+                        offset: None,
+                        shared,
+                    });
+                    Some(if shared {
+                        ModuleNew {
+                            index,
+                            slots_count: MODULE_SHARED_SLOTS_COUNT,
+                            symbol_file_name: "bombadil-shared.tsv".into(),
+                        }
+                    } else {
+                        ModuleNew {
+                            index,
+                            slots_count: table.blocks.len() - blocks_start,
+                            symbol_file_name: symbol_file_name(first),
+                        }
+                    })
+                }
+                _ => None,
+            }
+        };
+        if let Some(module) = module_new {
+            let offset =
+                init_module(module.slots_count, &module.symbol_file_name);
+            self.lock().modules[module.index].offset = Some(offset);
         }
         for (block, registered) in shared_new {
             log::debug!(
@@ -413,6 +505,73 @@ impl Instrumented {
     }
 }
 
+/// Reports covered blocks to Antithesis, each block once.
+pub struct CoverageReporter {
+    blocks: BlockRegistry,
+    /// By position in the block registry.
+    reported: Vec<bool>,
+    /// Scratch space, empty between reports.
+    slots: Vec<usize>,
+}
+
+impl CoverageReporter {
+    pub fn new(blocks: BlockRegistry) -> Self {
+        CoverageReporter {
+            blocks,
+            reported: Vec::new(),
+            slots: Vec::new(),
+        }
+    }
+
+    pub fn report(&mut self, ids: &[u32]) {
+        self.report_with(ids, antithesis_fuzzer::notify_coverage);
+    }
+
+    /// `notify` takes a slot of the Antithesis coverage map. We call it
+    /// without holding the lock.
+    fn report_with(&mut self, ids: &[u32], notify: impl FnMut(usize)) {
+        if ids.is_empty() {
+            return;
+        }
+        {
+            let table = self.blocks.lock();
+            if self.reported.len() < table.blocks.len() {
+                self.reported.resize(table.blocks.len(), false);
+            }
+            for id in ids {
+                let Some(&index) = table.ids.get(id) else {
+                    continue;
+                };
+                if self.reported[index] {
+                    continue;
+                }
+                let module = table
+                    .modules
+                    .partition_point(|module| module.blocks_start <= index)
+                    - 1;
+                let Module {
+                    blocks_start,
+                    offset,
+                    shared,
+                } = table.modules[module];
+                // Another thread is registering the module right now, so we
+                // leave the block for the next time it runs.
+                let Some(offset) = offset else {
+                    continue;
+                };
+                let slot = if shared {
+                    *id as usize % MODULE_SHARED_SLOTS_COUNT
+                } else {
+                    index - blocks_start
+                };
+                self.reported[index] = true;
+                self.slots.push(offset + slot);
+            }
+        }
+        self.slots.drain(..).for_each(notify);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -460,6 +619,94 @@ mod tests {
             })
             .collect();
         assert!(positions.is_sorted());
+    }
+
+    /// Blocks whose IDs meet both in the registry and in the shared module.
+    #[hegel::composite]
+    fn blocks_sharing_slots(tc: &TestCase) -> Block {
+        let mut block = tc.draw_silent(blocks());
+        let lap = tc.draw_silent(integers::<u32>().max_value(2));
+        block.id += lap * MODULE_SHARED_SLOTS_COUNT as u32;
+        block
+    }
+
+    #[hegel::test]
+    fn coverage_slots_are_per_module_until_the_shared_one(tc: TestCase) {
+        let modules_max =
+            tc.draw(integers::<usize>().min_value(1).max_value(4));
+        let registry = BlockRegistry::default();
+        let mut reporter = CoverageReporter::new(registry.clone());
+        let mut slots_expected: BTreeMap<u32, usize> = BTreeMap::new();
+        let mut modules_count = 0;
+        let mut offset_shared = None;
+        let mut offset_next = 0;
+        let mut names = BTreeSet::new();
+        let mut ids_reported = BTreeSet::new();
+
+        for _ in 0..tc.draw(integers::<usize>().max_value(8)) {
+            let batch = tc.draw(
+                vecs(blocks_sharing_slots()).max_size(6).print_as_debug(),
+            );
+            let mut ids_new = Vec::new();
+            for block in &batch {
+                if !slots_expected.contains_key(&block.id)
+                    && !ids_new.contains(&block.id)
+                {
+                    ids_new.push(block.id);
+                }
+            }
+            let gap = tc.draw(integers::<usize>().max_value(3));
+            let mut module = None;
+            registry.register_with(batch, modules_max, |slots_count, name| {
+                assert!(names.insert(name.to_string()), "{name} twice");
+                module = Some(slots_count);
+                offset_next += gap;
+                offset_next
+            });
+            match module {
+                Some(slots_count) => {
+                    modules_count += 1;
+                    assert!(!ids_new.is_empty());
+                    if modules_count == modules_max {
+                        assert_eq!(slots_count, MODULE_SHARED_SLOTS_COUNT);
+                        offset_shared = Some(offset_next);
+                    } else {
+                        assert_eq!(slots_count, ids_new.len());
+                    }
+                    offset_next += slots_count;
+                }
+                None => {
+                    assert!(ids_new.is_empty() || offset_shared.is_some())
+                }
+            }
+            for (index, id) in ids_new.into_iter().enumerate() {
+                let slot = match offset_shared {
+                    Some(offset) => {
+                        offset + id as usize % MODULE_SHARED_SLOTS_COUNT
+                    }
+                    None => offset_next - module.unwrap() + index,
+                };
+                slots_expected.insert(id, slot);
+            }
+
+            let known: Vec<u32> = slots_expected.keys().copied().collect();
+            let ids = tc.draw(vecs(one_of!(
+                integers::<usize>()
+                    .max_value(known.len())
+                    .map(move |index| known.get(index).copied().unwrap_or(0)),
+                integers::<u32>()
+            )));
+            let mut slots = Vec::new();
+            reporter.report_with(&ids, |slot| slots.push(slot));
+            let expected: Vec<usize> = ids
+                .iter()
+                .filter(|id| {
+                    slots_expected.contains_key(id) && ids_reported.insert(**id)
+                })
+                .map(|id| slots_expected[id])
+                .collect();
+            assert_eq!(slots, expected);
+        }
     }
 
     #[hegel::test]

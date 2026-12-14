@@ -21,11 +21,7 @@ use crate::browser::{Browser, BrowserEvent, NAVIGATION_TIMEOUT};
 use crate::browser_options::BrowserOptions;
 use crate::chromium;
 use crate::chromium::Chromium;
-use crate::instrumentation::{BlockRegistry, InstrumentationConfig};
-
-/// The number of slots in the coverage module registered with Antithesis. A
-/// block reports to the slot at its ID modulo this.
-const COVERAGE_MAP_SIZE: usize = 64 * 1024;
+use crate::instrumentation::{BlockRegistry, CoverageReporter};
 
 pub enum DebuggerOptions {
     External {
@@ -51,26 +47,6 @@ impl InterfaceDriver for BrowserDriver {
     fn new_session(&self, _: RunId) -> Result<(Self::Session, Verifier)> {
         let verifier = Verifier::new(&self.specification_bundle)?;
 
-        let coverage = if self.browser_options.instrumentation
-            == InstrumentationConfig::none()
-        {
-            None
-        } else {
-            // TODO: write coverage file with real data
-            let coverage_map_offset = antithesis_fuzzer::init_coverage_module(
-                COVERAGE_MAP_SIZE,
-                "bombadil.tsv",
-            );
-            assert!(
-                coverage_map_offset <= usize::MAX - COVERAGE_MAP_SIZE,
-                "offset + slot overflows usize"
-            );
-            Some(BrowserSessionCoverage {
-                reported: vec![false; COVERAGE_MAP_SIZE],
-                coverage_map_offset,
-            })
-        };
-
         let chromium = match &self.debugger_options {
             DebuggerOptions::External { remote_debugger } => {
                 Chromium::connect(remote_debugger)?
@@ -94,16 +70,11 @@ impl InterfaceDriver for BrowserDriver {
                 _chromium: chromium,
                 browser,
                 specification_bundle: self.specification_bundle.clone(),
-                coverage,
+                coverage: CoverageReporter::new(self.blocks.clone()),
             },
             verifier,
         ))
     }
-}
-
-pub struct BrowserSessionCoverage {
-    reported: Vec<bool>,
-    coverage_map_offset: usize,
 }
 
 pub struct BrowserSession {
@@ -111,7 +82,7 @@ pub struct BrowserSession {
     // dropping a managed Chromium value terminates the spawned
     // browser process.
     _chromium: Chromium,
-    coverage: Option<BrowserSessionCoverage>,
+    coverage: CoverageReporter,
     browser: Browser,
     specification_bundle: Arc<str>,
 }
@@ -147,17 +118,7 @@ impl InterfaceSession for BrowserSession {
     ) -> Option<DriverEvent<BrowserState>> {
         match self.browser.next_event(timeout) {
             Ok(BrowserEvent::StateChanged(state)) => {
-                if let Some(coverage) = &mut self.coverage {
-                    for block in &state.coverage.branches {
-                        let slot = *block as usize % COVERAGE_MAP_SIZE;
-                        if !coverage.reported[slot] {
-                            coverage.reported[slot] = true;
-                            antithesis_fuzzer::notify_coverage(
-                                coverage.coverage_map_offset + slot,
-                            );
-                        }
-                    }
-                }
+                self.coverage.report(&state.coverage.branches);
                 // Then forward the event.
                 Some(DriverEvent::StateChanged(Arc::new(state)))
             }
