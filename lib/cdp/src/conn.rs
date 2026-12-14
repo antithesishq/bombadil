@@ -2,7 +2,7 @@ use std::borrow::Cow;
 use std::collections::HashMap;
 use std::io::{ErrorKind, Read, Write};
 use std::marker::PhantomData;
-use std::net::{TcpStream, ToSocketAddrs};
+use std::net::TcpStream;
 use std::ops::Range;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -13,6 +13,7 @@ use cdp_protocol::cdp::browser_protocol::target::SessionId;
 use crossbeam_channel as mpmc;
 use mio::net::TcpStream as MioTcpStream;
 use mio::{Events as MioEvents, Interest, Poll, Token, Waker};
+use socket2::SockRef;
 use tungstenite::client::{IntoClientRequest, client_with_config};
 use tungstenite::handshake::HandshakeError;
 use tungstenite::protocol::WebSocketConfig;
@@ -343,7 +344,7 @@ fn connect_websocket(
         .max_message_size(None)
         .max_frame_size(None);
     let request = url.into_client_request()?;
-    let uri = request.uri().clone();
+    let uri = request.uri();
 
     if uri.scheme_str() != Some("ws") {
         bail!("unsupported WebSocket scheme in {uri} (expected ws://)");
@@ -355,82 +356,43 @@ fn connect_websocket(
     let host = host
         .strip_prefix('[')
         .and_then(|host| host.strip_suffix(']'))
-        .unwrap_or(host);
+        .unwrap_or(host)
+        .to_owned();
     let port = uri.port_u16().unwrap_or(80);
 
-    let mut last_error = None;
-    let mut stream = None;
-    for address in (host, port).to_socket_addrs()? {
-        match TcpStream::connect(address) {
-            Ok(connected) => {
-                stream = Some(connected);
-                break;
-            }
-            Err(error) => last_error = Some(error),
-        }
-    }
-    let stream = stream.ok_or_else(|| {
-        anyhow!(
-            "failed to connect to {host}:{port}{}",
-            last_error
-                .map(|error| format!(": {error}"))
-                .unwrap_or_default()
-        )
-    })?;
+    let stream = TcpStream::connect((host.as_str(), port))
+        .with_context(|| format!("failed to connect to {host}:{port}"))?;
     stream.set_nodelay(true)?;
-    stream.set_nonblocking(true)?;
+    // Handshake while the socket still blocks. mio only polls the stream
+    // once it is registered, so until then it behaves like the std one.
+    stream.set_read_timeout(Some(HANDSHAKE_TIMEOUT))?;
+    stream.set_write_timeout(Some(HANDSHAKE_TIMEOUT))?;
+    let (mut ws, _response) = client_with_config(
+        request,
+        MioTcpStream::from_std(stream),
+        Some(config),
+    )
+    .map_err(|error| match error {
+        HandshakeError::Failure(error) => error,
+        // A timed-out read or write is WouldBlock on Unix, which
+        // interrupts the handshake instead of failing it.
+        HandshakeError::Interrupted(_) => {
+            tungstenite::Error::Io(ErrorKind::TimedOut.into())
+        }
+    })
+    .with_context(|| {
+        format!("WebSocket handshake with {host}:{port} failed")
+    })?;
 
-    let stream = MioTcpStream::from_std(stream);
-    let mut poll = Poll::new()?;
-    let mut handshake = match client_with_config(request, stream, Some(config))
-    {
-        Ok((mut ws, _response)) => {
-            poll.registry().register(
-                ws.get_mut(),
-                WEBSOCKET,
-                Interest::READABLE,
-            )?;
-            return Ok((ws, poll));
-        }
-        Err(HandshakeError::Failure(error)) => return Err(error.into()),
-        Err(HandshakeError::Interrupted(handshake)) => handshake,
-    };
+    let socket = SockRef::from(ws.get_ref());
+    socket.set_read_timeout(None)?;
+    socket.set_write_timeout(None)?;
+    socket.set_nonblocking(true)?;
 
-    poll.registry().register(
-        handshake.get_mut().get_mut(),
-        WEBSOCKET,
-        Interest::READABLE.add(Interest::WRITABLE),
-    )?;
-    let deadline = Instant::now() + HANDSHAKE_TIMEOUT;
-    let mut events = MioEvents::with_capacity(4);
-    loop {
-        let Some(remaining) = deadline.checked_duration_since(Instant::now())
-        else {
-            bail!("timed out during WebSocket handshake with {host}:{port}");
-        };
-        match poll.poll(&mut events, Some(remaining)) {
-            Ok(()) => {}
-            Err(error) if error.kind() == ErrorKind::Interrupted => continue,
-            Err(error) => return Err(error.into()),
-        }
-        if events.is_empty() {
-            bail!("timed out during WebSocket handshake with {host}:{port}");
-        }
-        handshake = match handshake.handshake() {
-            Ok((mut ws, _response)) => {
-                poll.registry().reregister(
-                    ws.get_mut(),
-                    WEBSOCKET,
-                    Interest::READABLE,
-                )?;
-                return Ok((ws, poll));
-            }
-            Err(HandshakeError::Interrupted(handshake)) => handshake,
-            Err(HandshakeError::Failure(error)) => {
-                return Err(error.into());
-            }
-        };
-    }
+    let poll = Poll::new()?;
+    poll.registry()
+        .register(ws.get_mut(), WEBSOCKET, Interest::READABLE)?;
+    Ok((ws, poll))
 }
 
 fn supervise_worker(
