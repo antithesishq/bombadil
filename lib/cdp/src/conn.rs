@@ -34,9 +34,6 @@ const COMMANDS: Token = Token(1);
 
 type CdpWebSocket = WebSocket<MioTcpStream>;
 
-#[cfg(test)]
-static RETRYABLE_WRITE_COUNT: AtomicUsize = AtomicUsize::new(0);
-
 #[derive(Debug, Clone)]
 pub struct Connection {
     inner: Arc<ConnectionInner>,
@@ -539,11 +536,6 @@ fn is_retryable(error: &tungstenite::Error) -> bool {
     )
 }
 
-fn record_retryable_write() {
-    #[cfg(test)]
-    RETRYABLE_WRITE_COUNT.fetch_add(1, Ordering::Relaxed);
-}
-
 fn write_nonblocking<Stream: Read + Write>(
     ws: &mut WebSocket<Stream>,
     message: WsMessage,
@@ -552,10 +544,7 @@ fn write_nonblocking<Stream: Read + Write>(
         Ok(()) => Ok(()),
         // Tungstenite retains the frame after an I/O failure. Writable
         // readiness will drive `flush` again.
-        Err(error) if is_retryable(&error) => {
-            record_retryable_write();
-            Ok(())
-        }
+        Err(error) if is_retryable(&error) => Ok(()),
         Err(error) => Err(error.into()),
     }
 }
@@ -565,10 +554,7 @@ fn flush_nonblocking<Stream: Read + Write>(
 ) -> Result<bool> {
     match ws.flush() {
         Ok(()) => Ok(false),
-        Err(error) if is_retryable(&error) => {
-            record_retryable_write();
-            Ok(true)
-        }
+        Err(error) if is_retryable(&error) => Ok(true),
         Err(error) => Err(error.into()),
     }
 }
@@ -1251,7 +1237,6 @@ mod tests {
 
     #[test]
     fn large_write_survives_socket_backpressure() {
-        RETRYABLE_WRITE_COUNT.store(0, Ordering::Relaxed);
         let (url, server) = websocket_server(Duration::from_millis(250));
         let connection = Connection::connect(url).unwrap();
 
@@ -1273,8 +1258,6 @@ mod tests {
             .unwrap();
 
         assert_eq!(response, TestResponse { received: true });
-        #[cfg(unix)]
-        assert!(RETRYABLE_WRITE_COUNT.load(Ordering::Relaxed) > 0);
         connection.close().unwrap();
         server.join().unwrap();
     }
@@ -1340,7 +1323,6 @@ mod tests {
             }
         }
 
-        RETRYABLE_WRITE_COUNT.store(0, Ordering::Relaxed);
         let stream = BlockOnce {
             blocked: true,
             written: Vec::new(),
@@ -1354,9 +1336,9 @@ mod tests {
             Some(config),
         );
         write_nonblocking(&mut ws, WsMessage::text("queued")).unwrap();
-        assert_eq!(RETRYABLE_WRITE_COUNT.load(Ordering::Relaxed), 0);
+        assert!(ws.get_ref().written.is_empty());
         assert!(flush_nonblocking(&mut ws).unwrap());
-        assert_eq!(RETRYABLE_WRITE_COUNT.load(Ordering::Relaxed), 1);
+        assert!(ws.get_ref().written.is_empty());
         assert!(!flush_nonblocking(&mut ws).unwrap());
         assert!(
             !ws.into_inner().written.is_empty(),

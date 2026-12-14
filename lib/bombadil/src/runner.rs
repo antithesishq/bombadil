@@ -11,7 +11,7 @@ use serde_json::json;
 
 use crate::antithesis;
 use crate::driver::{DriverEvent, InterfaceSession, TraceWriter};
-use crate::model::{Picked, StepError, TemplateRegistry};
+use crate::model::{Picked, StepError, TemplateRegistry, WeightsRun};
 use crate::specification::convert::{
     ToSchema, violation_with_pretty_functions,
 };
@@ -48,8 +48,9 @@ pub struct PropertiesState<'a> {
 pub trait RunStrategy<Session: InterfaceSession> {
     type StopValue;
 
-    /// `leaves` are the actions available in `state`, as the trace records
-    /// them.
+    /// `leaves` are the actions available in `state`, with the probabilities
+    /// to pick them by. These are the learned ones in a state that the run's
+    /// weights cover, and the spec's otherwise.
     fn on_new_state(
         &mut self,
         state: &Session::State,
@@ -96,6 +97,7 @@ pub fn run<
     verifier: Verifier,
     writer: &mut Writer,
     templates: Option<&TemplateRegistry>,
+    weights: Option<&mut WeightsRun<Session::ActionTemplate>>,
     interrupted: Arc<AtomicBool>,
 ) -> Result<Strategy::StopValue> {
     log::info!("starting test");
@@ -111,6 +113,7 @@ pub fn run<
         verifier,
         writer,
         templates,
+        weights,
         interrupted,
         strategy,
         &mut last,
@@ -178,6 +181,7 @@ struct LastStep<Action> {
     error: Option<StepError>,
 }
 
+#[allow(clippy::too_many_arguments)]
 fn run_test<
     Session: InterfaceSession,
     Strategy: RunStrategy<Session>,
@@ -187,6 +191,7 @@ fn run_test<
     mut verifier: Verifier,
     writer: &mut Writer,
     templates: Option<&TemplateRegistry>,
+    mut weights: Option<&mut WeightsRun<Session::ActionTemplate>>,
     interrupted: Arc<AtomicBool>,
     strategy: &mut Strategy,
     last: &mut LastStep<Session::Action>,
@@ -278,9 +283,14 @@ fn run_test<
                 )?;
                 last.action_pending = false;
 
+                // Reweighted after the trace is written: the trace records the
+                // spec's probabilities, not the learned ones.
+                let reweighted = weights.as_deref_mut().and_then(|weights| {
+                    weights.reweight(&*state, &snapshots, &leaves)
+                });
                 let control = strategy.on_new_state(
                     &state,
-                    &leaves,
+                    reweighted.as_ref().unwrap_or(&leaves),
                     last_action,
                     &snapshots,
                     properties,

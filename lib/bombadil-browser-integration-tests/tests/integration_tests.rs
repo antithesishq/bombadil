@@ -36,13 +36,13 @@ use bombadil::{
 };
 use bombadil_browser::{
     browser::actions::{BrowserAction, BrowserActionTemplate},
-    browser_options::{BrowserOptions, Emulation},
+    browser_options::{BrowserOptions, Emulation, VirtualTimePolicy},
     chromium::{self, LaunchOptions},
     convert::ToSchema,
     cookie::BrowserCookie,
     driver::{BrowserSession, DebuggerOptions},
     header::HeaderValue,
-    instrumentation::{BlockRegistry, InstrumentationConfig},
+    instrumentation::{self, BlockRegistry, InstrumentationConfig},
     match_pattern::MatchPattern,
     runner,
     strategy::{ExitReason, TestResult, TestStrategy},
@@ -115,6 +115,8 @@ struct BrowserIntegrationTest<'a> {
     instrumentation: InstrumentationConfig,
     requires_full_browser: bool,
     screenshot_check: Option<ScreenshotCheck>,
+    block_table_expected: Vec<serde_json::Value>,
+    virtual_time_policy: Option<VirtualTimePolicy>,
 }
 
 /// A boolean extractor, and the size a screenshot only exceeds when showing
@@ -150,7 +152,9 @@ impl<'a> BrowserIntegrationTest<'a> {
             blocks_hit_expected: false,
             instrumentation: InstrumentationConfig::default(),
             requires_full_browser: false,
+            block_table_expected: vec![],
             screenshot_check: None,
+            virtual_time_policy: Some(VirtualTimePolicy::Advance),
         }
     }
 
@@ -173,6 +177,11 @@ impl<'a> BrowserIntegrationTest<'a> {
 
     fn instrumentation(mut self, config: InstrumentationConfig) -> Self {
         self.instrumentation = config;
+        self
+    }
+
+    fn expect_block_table(mut self, blocks: Vec<serde_json::Value>) -> Self {
+        self.block_table_expected = blocks;
         self
     }
 
@@ -243,6 +252,14 @@ impl<'a> BrowserIntegrationTest<'a> {
         self
     }
 
+    fn virtual_time_policy(
+        mut self,
+        virtual_time_policy: Option<VirtualTimePolicy>,
+    ) -> Self {
+        self.virtual_time_policy = virtual_time_policy;
+        self
+    }
+
     fn fixture_directory(name: &str) -> String {
         format!("{}/tests/{name}", env!("CARGO_MANIFEST_DIR"))
     }
@@ -273,7 +290,9 @@ impl<'a> BrowserIntegrationTest<'a> {
             blocks_hit_expected,
             instrumentation,
             requires_full_browser,
+            block_table_expected,
             screenshot_check,
+            virtual_time_policy,
         } = self;
         setup();
         let _guard = acquire();
@@ -477,9 +496,8 @@ impl<'a> BrowserIntegrationTest<'a> {
             extra_headers,
             cookies,
             // The screenshot check needs the page's clock to be the real one.
-            virtual_time_policy: screenshot_check.is_none().then_some(
-                bombadil_browser::browser_options::VirtualTimePolicy::Advance,
-            ),
+            virtual_time_policy: virtual_time_policy
+                .filter(|_| screenshot_check.is_none()),
         };
         let debugger_options = DebuggerOptions::Managed {
             launch_options: LaunchOptions {
@@ -593,7 +611,7 @@ impl<'a> BrowserIntegrationTest<'a> {
         });
         log::info!("starting runner with infrastructure safety timeout");
         let (result_tx, result_rx) = crossbeam_channel::bounded(1);
-        let blocks = BlockRegistry::default();
+        let (blocks, new_blocks) = BlockRegistry::with_channel(None);
         {
             let trace_writer = trace_writer.clone();
             let blocks = blocks.clone();
@@ -708,6 +726,25 @@ impl<'a> BrowserIntegrationTest<'a> {
                 "{stale} of {} screenshots are stale",
                 fresh.len()
             );
+        }
+
+        if !block_table_expected.is_empty() {
+            blocks.close();
+            let mut table = Vec::new();
+            instrumentation::write_blocks(new_blocks, &mut table).unwrap();
+            let mut table: Vec<serde_json::Value> = table
+                .split_inclusive(|&byte| byte == b'\n')
+                .map(|line| {
+                    let mut block: serde_json::Value =
+                        serde_json::from_slice(line).unwrap();
+                    block.as_object_mut().unwrap().remove("id");
+                    block
+                })
+                .collect();
+            table.sort_by_key(|block| {
+                (block["line"].as_u64(), block["column"].as_u64())
+            });
+            assert_eq!(table, block_table_expected);
         }
 
         log::info!("checking outcome");
@@ -873,6 +910,50 @@ fn test_file_origin_instruments_its_script_files() {
         .file_origin()
         .time_limit(Duration::from_secs(5))
         .expect_blocks_hit()
+        .run();
+}
+
+#[test]
+fn test_blocks_resolve_through_the_source_map_of_their_script() {
+    BrowserIntegrationTest::new("source-map")
+        .time_limit(Duration::from_secs(5))
+        .expect_blocks_hit()
+        .expect_block_table(vec![
+            serde_json::json!({
+                "script": "/source-map/app.js",
+                "function": "label",
+                "line": 1,
+                "column": 43,
+                "source": "node_modules/label/index.js",
+                "source_line": 1,
+                "vendor": true,
+            }),
+            serde_json::json!({
+                "script": "/source-map/app.js",
+                "function": "label",
+                "line": 1,
+                "column": 54,
+                "source": "node_modules/label/index.js",
+                "source_line": 1,
+                "vendor": true,
+            }),
+            serde_json::json!({
+                "script": "/source-map/app.js",
+                "function": "<top>",
+                "line": 2,
+                "column": 95,
+                "source": "src/app.ts",
+                "source_line": 1,
+            }),
+            serde_json::json!({
+                "script": "/source-map/app.js",
+                "function": "<top>",
+                "line": 2,
+                "column": 110,
+                "source": "src/app.ts",
+                "source_line": 1,
+            }),
+        ])
         .run();
 }
 
@@ -1447,6 +1528,38 @@ export const servedByNetwork = now(() => {
     protocols.current.every((protocol) => protocol !== "")
   );
 });
+"##,
+        )
+        .run();
+}
+
+#[test]
+fn test_service_worker() {
+    BrowserIntegrationTest::new("service-worker")
+        .time_limit(Duration::from_secs(10))
+        // A worker that fetches during install never activates under
+        // virtual time.
+        .virtual_time_policy(None)
+        // Only script.js has blocks, so a block hit means the page ran the
+        // instrumented script and not the worker's cached copy.
+        .instrumentation(InstrumentationConfig {
+            instrument_files: true,
+            instrument_inline: false,
+        })
+        .expect_blocks_hit()
+        .specification(
+            r##"
+import { eventually } from "@antithesishq/bombadil";
+import { extract } from "@antithesishq/bombadil/browser";
+export { clicks } from "@antithesishq/bombadil/browser/defaults/actions";
+
+const count = extract((state) =>
+  Number(state.document.querySelector("#count")?.textContent)
+);
+
+export const scriptHandlesClicks = eventually(
+  () => count.current > 0
+).within(8, "seconds");
 "##,
         )
         .run();

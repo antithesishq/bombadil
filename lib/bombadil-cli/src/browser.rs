@@ -32,7 +32,7 @@ use bombadil::{
     antithesis,
     driver::{RunId, TraceWriter},
     fuzzer,
-    model::{Recorded, TemplateRegistry},
+    model::{Recorded, TemplateRegistry, Weights},
     specification::{bundler::bundle, verifier::Specification},
     styled,
 };
@@ -40,8 +40,10 @@ use bombadil_browser::strategy::{
     ExitReason, TestMode, TestResult, TestStrategy,
 };
 use bombadil_browser::{
-    browser::actions::BrowserAction,
-    instrumentation::{self, BlockRegistry, InstrumentationConfig},
+    browser::actions::{BrowserAction, BrowserActionTemplate},
+    instrumentation::{
+        self, BlockRegistry, CoverageComponents, InstrumentationConfig,
+    },
 };
 
 use crate::action_templates::{ActionTemplates, ActionTemplatesOptions};
@@ -179,14 +181,32 @@ pub struct RunSharedOptions {
     pub output_path_overwrite: bool,
 
     /// Write the table of instrumented coverage blocks that trace `branches`
-    /// ids refer to (id, script, function, line) to this file, as JSON
-    /// lines, as scripts are instrumented. The file must not exist, and its
-    /// parent must. Without it no table is written.
+    /// ids refer to (id, script, function, line, column, original source)
+    /// to this file, as JSON lines, as scripts are instrumented. The file
+    /// must not exist, and its parent must. Without it no table is written.
     #[arg(long = "coverage-symbols", value_name = "FILE")]
     pub coverage_symbols_path: Option<PathBuf>,
 
     #[clap(flatten)]
     pub action_templates: ActionTemplatesOptions,
+
+    /// Give each state a `coverage.<script>#<function>` hash for every
+    /// function whose blocks ran in that step: coverage as named hashes of
+    /// the state. PREFIXES are script ID prefixes to include, comma separated
+    /// (`--coverage-components=/app.js,/assets/chunks/theme`); without them
+    /// every script is included. Vendor code never is. A script ID is the
+    /// path and query of the script's URL, behind its host when the script
+    /// is of another origin than the one under test
+    /// (`cdn.example.com/lib/`).
+    #[arg(
+        long,
+        value_name = "PREFIXES",
+        num_args = 0..,
+        require_equals = true,
+        value_delimiter = ',',
+        value_parser = clap::builder::NonEmptyStringValueParser::new(),
+    )]
+    pub coverage_components: Option<Vec<String>>,
 
     /// Whether to exit the test when first failing property is found (useful in development and CI)
     #[arg(long)]
@@ -234,7 +254,8 @@ pub struct TargetOptions {
     pub device_scale_factor: f64,
 
     /// What types of JavaScript to instrument for coverage tracking.
-    /// Comma-separated list of: "files", "inline"
+    /// Comma-separated list of: "files", "inline". While any is instrumented,
+    /// the page's service workers are bypassed.
     #[arg(long, default_value = "files,inline", value_parser = parse_instrumentation_config)]
     pub instrument_javascript: InstrumentationConfig,
 
@@ -355,6 +376,10 @@ pub struct FuzzOptions {
     /// s (seconds), m (minutes), h (hours), or d (days).
     #[arg(long, value_parser = duration::parse_duration, default_value = "30s")]
     pub time_limit_run: Duration,
+    /// Learned action weights (JSON) to pick actions by in the states they
+    /// cover. Other states use spec weights.
+    #[arg(long, value_name = "WEIGHTS_FILE")]
+    pub weights: Option<PathBuf>,
 }
 
 #[derive(Clone)]
@@ -687,6 +712,17 @@ fn load_specification(target: &TargetOptions) -> Specification {
     }
 }
 
+fn coverage_components(
+    shared_options: &RunSharedOptions,
+) -> Option<CoverageComponents> {
+    let prefixes = shared_options.coverage_components.as_ref()?;
+    Some(if prefixes.is_empty() {
+        CoverageComponents::AllScripts
+    } else {
+        CoverageComponents::ScriptPrefixes(prefixes.clone())
+    })
+}
+
 fn resolve_allow_urls(target: &TargetOptions) -> Result<Vec<MatchPattern>> {
     if target.allow_urls.is_empty() {
         Ok(vec![
@@ -777,9 +813,14 @@ impl CoverageSymbols {
     fn create(
         path: Option<&Path>,
         output_path: &Path,
+        components: Option<CoverageComponents>,
     ) -> Result<(BlockRegistry, Option<Self>)> {
         let Some(path) = path else {
-            return Ok((BlockRegistry::default(), None));
+            let blocks = components.map_or_else(
+                BlockRegistry::default,
+                BlockRegistry::with_coverage_components,
+            );
+            return Ok((blocks, None));
         };
         if stdx::fs::same_file(path, output_path)
             || stdx::fs::same_location(path, output_path)
@@ -792,7 +833,7 @@ impl CoverageSymbols {
         let file = File::create_new(path).with_context(|| {
             format!("creating coverage symbols file {}", path.display())
         })?;
-        let (blocks, new_blocks) = BlockRegistry::with_channel();
+        let (blocks, new_blocks) = BlockRegistry::with_channel(components);
         let writer = thread::Builder::new()
             .name("coverage-symbols".into())
             .spawn(move || instrumentation::write_blocks(new_blocks, file))?;
@@ -830,6 +871,7 @@ fn browser_test(
     let (blocks, coverage_symbols) = CoverageSymbols::create(
         shared_options.coverage_symbols_path.as_deref(),
         &output_path,
+        coverage_components(&shared_options),
     )?;
     let action_templates =
         ActionTemplates::create(&shared_options.action_templates)?;
@@ -961,10 +1003,17 @@ fn browser_fuzz(
     let (blocks, coverage_symbols) = CoverageSymbols::create(
         shared_options.coverage_symbols_path.as_deref(),
         &output_path,
+        coverage_components(&shared_options),
     )?;
     let action_templates =
         ActionTemplates::create(&shared_options.action_templates)?;
     let specification = load_specification(&shared_options.target);
+
+    let weights = fuzz_options
+        .weights
+        .as_deref()
+        .map(Weights::<BrowserActionTemplate>::load)
+        .transpose()?;
 
     let interrupted = Arc::new(AtomicBool::new(false));
     {
@@ -1004,6 +1053,7 @@ fn browser_fuzz(
             allow_urls: allow_urls.clone(),
             quiet: true,
         },
+        weights,
         interrupted,
         time_limit_fuzz: fuzz_options.time_limit_fuzz,
         time_limit_run: fuzz_options.time_limit_run,
@@ -1156,9 +1206,10 @@ fn browser_shrink(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use clap::Parser;
     use hegel::{
         TestCase,
-        generators::{booleans, optional, sampled_from, text, vecs},
+        generators::{booleans, integers, optional, sampled_from, text, vecs},
     };
 
     fn secrets<Raw: AsRef<str>>(raw: &[Raw]) -> Vec<Secret> {
@@ -1354,8 +1405,55 @@ mod tests {
         }
     }
 
-    const BLOCK_ROW: &str =
-        "{\"id\":7,\"script\":\"/app.js\",\"function\":\"<top>\",\"line\":1}\n";
+    fn coverage_components(
+        argument: String,
+    ) -> Result<Option<Vec<String>>, clap::Error> {
+        let cli = crate::Cli::try_parse_from([
+            "bombadil",
+            "browser",
+            "test",
+            &argument,
+            "https://example.com",
+        ])?;
+        let crate::Command::Browser {
+            command: BrowserCommand::Test { shared, .. },
+        } = cli.command
+        else {
+            unreachable!()
+        };
+        assert_eq!(shared.target.origin.url.as_str(), "https://example.com/");
+        Ok(shared.coverage_components)
+    }
+
+    #[hegel::composite]
+    fn script_prefixes(tc: &TestCase) -> Vec<String> {
+        tc.draw_silent(vecs(text()))
+            .into_iter()
+            .map(|text| format!("/{}", text.replace(',', "")))
+            .collect()
+    }
+
+    #[hegel::test]
+    fn coverage_components_takes_prefixes_and_leaves_the_origin(tc: TestCase) {
+        let prefixes = tc.draw(script_prefixes());
+        let argument = if prefixes.is_empty() {
+            "--coverage-components".to_string()
+        } else {
+            format!("--coverage-components={}", prefixes.join(","))
+        };
+        assert_eq!(coverage_components(argument).unwrap(), Some(prefixes));
+    }
+
+    #[hegel::test]
+    fn coverage_components_rejects_an_empty_prefix(tc: TestCase) {
+        let mut prefixes = tc.draw(script_prefixes());
+        let index = tc.draw(integers().max_value(prefixes.len()));
+        prefixes.insert(index, String::new());
+        let argument = format!("--coverage-components={}", prefixes.join(","));
+        assert!(coverage_components(argument).is_err());
+    }
+
+    const BLOCK_ROW: &str = "{\"id\":7,\"script\":\"/app.js\",\"function\":\"<top>\",\"line\":1,\"column\":0}\n";
 
     fn block() -> instrumentation::Block {
         instrumentation::Block {
@@ -1363,6 +1461,10 @@ mod tests {
             script: "/app.js".into(),
             function: "<top>".into(),
             line: 1,
+            column: 0,
+            source: None,
+            source_line: None,
+            vendor: false,
         }
     }
 
@@ -1371,8 +1473,9 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("blocks.jsonl");
         let trace_path = directory.path().join("trace.bin");
-        let create =
-            |path: &Path| CoverageSymbols::create(Some(path), &trace_path);
+        let create = |path: &Path| {
+            CoverageSymbols::create(Some(path), &trace_path, None)
+        };
 
         assert!(create(&path).unwrap().1.is_some());
         assert!(create(&path).is_err());
@@ -1401,7 +1504,7 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("blocks.jsonl");
         let (blocks, symbols) =
-            CoverageSymbols::create(Some(&path), Path::new("trace.bin"))
+            CoverageSymbols::create(Some(&path), Path::new("trace.bin"), None)
                 .unwrap();
         blocks.register([block()]);
 

@@ -1,0 +1,11 @@
+---
+source: lib/bombadil-browser/src/instrumentation/source_map.rs
+expression: located
+---
+"app.js.map" => remote https://example.com/static/app.js.map
+"/maps/app.map" => remote https://example.com/maps/app.map
+"https://maps.example.com/app.map" => remote https://maps.example.com/app.map
+"data:application/json;base64,e30=" => inline {}
+"data:application/json,%7B%7D" => error: data URL is not base64
+"data:application/json;base64" => error: malformed data URL
+"data:application/json;base64,e30" => error: Invalid padding

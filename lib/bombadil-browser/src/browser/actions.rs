@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, anyhow, bail};
 use bombadil::driver::{ActionTemplate, FromGeneratedAction};
-use bombadil::specification::generators::StringGenerator;
+use bombadil::specification::generators::{StringGenerator, range_contains};
 use bombadil_schema::browser::Fingerprint;
 use cdp_protocol::cdp::browser_protocol::target::SessionId;
 use cdp_protocol::cdp::browser_protocol::{dom, emulation, input, page};
@@ -673,6 +673,111 @@ impl ActionTemplate<BrowserAction> for BrowserActionTemplate {
             }
         }
     }
+
+    fn contains(&self, other: &Self) -> bool {
+        use BrowserAction::*;
+        match (self, other) {
+            (Back, Back)
+            | (Forward, Forward)
+            | (Reload, Reload)
+            | (Wait, Wait) => true,
+            (
+                Click {
+                    fingerprint: a,
+                    point: point_a,
+                },
+                Click {
+                    fingerprint: b,
+                    point: point_b,
+                },
+            )
+            | (
+                DoubleClick {
+                    fingerprint: a,
+                    point: point_a,
+                },
+                DoubleClick {
+                    fingerprint: b,
+                    point: point_b,
+                },
+            )
+            | (
+                Hover {
+                    fingerprint: a,
+                    point: point_a,
+                },
+                Hover {
+                    fingerprint: b,
+                    point: point_b,
+                },
+            ) => a == b && point_a.contains(point_b),
+            (TypeText { text: a }, TypeText { text: b }) => a.contains(b),
+            (PressKey { code: a }, PressKey { code: b }) => a == b,
+            (
+                Scroll {
+                    origin: origin_a,
+                    delta: delta_a,
+                },
+                Scroll {
+                    origin: origin_b,
+                    delta: delta_b,
+                },
+            ) => origin_a.contains(origin_b) && delta_a.contains(delta_b),
+            (
+                SetFileInputFiles {
+                    selector: a,
+                    files: files_a,
+                },
+                SetFileInputFiles {
+                    selector: b,
+                    files: files_b,
+                },
+            ) => a == b && files_a == files_b,
+            (
+                MouseDrag {
+                    from: from_a,
+                    to: to_a,
+                    steps: steps_a,
+                    delay_millis: delay_a,
+                },
+                MouseDrag {
+                    from: from_b,
+                    to: to_b,
+                    steps: steps_b,
+                    delay_millis: delay_b,
+                },
+            ) => {
+                from_a.contains(from_b)
+                    && to_a.contains(to_b)
+                    && range_contains(steps_a, steps_b)
+                    && range_contains(delay_a, delay_b)
+            }
+            (
+                SetViewport {
+                    width: width_a,
+                    height: height_a,
+                },
+                SetViewport {
+                    width: width_b,
+                    height: height_b,
+                },
+            ) => {
+                range_contains(width_a, width_b)
+                    && range_contains(height_a, height_b)
+            }
+            (
+                Custom {
+                    name: a,
+                    arguments: arguments_a,
+                },
+                Custom {
+                    name: b,
+                    arguments: arguments_b,
+                },
+            ) => a == b && arguments_a == arguments_b,
+            _ => false,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -715,6 +820,81 @@ mod tests {
         let start = tc.draw(integers().min_value(1_u16).max_value(10_000));
         let end = tc.draw(integers().min_value(start).max_value(10_000));
         start..=end
+    }
+
+    fn range_within<T: hegel::generators::Integer>(
+        tc: &TestCase,
+        outer: &RangeInclusive<T>,
+    ) -> RangeInclusive<T> {
+        let bounds =
+            || integers().min_value(*outer.start()).max_value(*outer.end());
+        let start = tc.draw_silent(bounds());
+        let end = tc.draw_silent(bounds().min_value(start));
+        start..=end
+    }
+
+    /// The coordinates of generated templates are whole numbers.
+    fn point_within(
+        tc: &TestCase,
+        outer: &Point<RangeInclusive<f64>>,
+    ) -> Point<RangeInclusive<f64>> {
+        let within = |outer: &RangeInclusive<f64>| {
+            let range =
+                range_within(tc, &(*outer.start() as u8..=*outer.end() as u8));
+            f64::from(*range.start())..=f64::from(*range.end())
+        };
+        Point {
+            x: within(&outer.x),
+            y: within(&outer.y),
+        }
+    }
+
+    fn narrowed(
+        tc: &TestCase,
+        template: &BrowserActionTemplate,
+    ) -> BrowserActionTemplate {
+        use BrowserAction::*;
+        match template {
+            Click { fingerprint, point } => Click {
+                fingerprint: fingerprint.clone(),
+                point: point_within(tc, point),
+            },
+            DoubleClick { fingerprint, point } => DoubleClick {
+                fingerprint: fingerprint.clone(),
+                point: point_within(tc, point),
+            },
+            Hover { fingerprint, point } => Hover {
+                fingerprint: fingerprint.clone(),
+                point: point_within(tc, point),
+            },
+            TypeText {
+                text: StringGenerator::Text { length },
+            } => TypeText {
+                text: StringGenerator::Text {
+                    length: range_within(tc, length),
+                },
+            },
+            Scroll { origin, delta } => Scroll {
+                origin: point_within(tc, origin),
+                delta: point_within(tc, delta),
+            },
+            MouseDrag {
+                from,
+                to,
+                steps,
+                delay_millis,
+            } => MouseDrag {
+                from: point_within(tc, from),
+                to: point_within(tc, to),
+                steps: range_within(tc, steps),
+                delay_millis: range_within(tc, delay_millis),
+            },
+            SetViewport { width, height } => SetViewport {
+                width: range_within(tc, width),
+                height: range_within(tc, height),
+            },
+            other => other.clone(),
+        }
     }
 
     #[hegel::composite]
@@ -810,6 +990,53 @@ mod tests {
                 template.accepts(&action),
                 "template {template:?} rejected {action:?} with seed {seed}"
             );
+        }
+    }
+
+    #[hegel::test]
+    fn templates_accept_the_actions_of_the_templates_they_contain(
+        tc: TestCase,
+    ) {
+        let seed = tc.draw(integers());
+        let containing = tc.draw(action_templates().print_as_debug());
+        let contained = if tc.draw(hegel::generators::booleans()) {
+            containing
+                .iter()
+                .map(|template| narrowed(&tc, template))
+                .collect()
+        } else {
+            tc.draw(action_templates().print_as_debug())
+        };
+        for (containing, contained) in containing.iter().zip(&contained) {
+            if containing.contains(contained) {
+                let action =
+                    contained.generate(&mut StdRng::seed_from_u64(seed));
+                assert!(
+                    containing.accepts(&action),
+                    "{containing:?} contains {contained:?}, action {action:?}"
+                );
+            }
+        }
+    }
+
+    #[hegel::test]
+    fn templates_contain_their_narrowings(tc: TestCase) {
+        for template in tc.draw(action_templates().print_as_debug()) {
+            assert!(template.contains(&template), "{template:?}");
+            let narrowed = narrowed(&tc, &template);
+            assert!(
+                template.contains(&narrowed),
+                "{template:?} does not contain {narrowed:?}"
+            );
+        }
+    }
+
+    #[hegel::test]
+    fn templates_parse_back_from_their_json(tc: TestCase) {
+        for template in tc.draw(action_templates().print_as_debug()) {
+            let json = json::to_value(&template).unwrap();
+            let parsed: BrowserActionTemplate = json::from_value(json).unwrap();
+            assert_eq!(parsed, template);
         }
     }
 

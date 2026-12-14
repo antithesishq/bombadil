@@ -1,0 +1,17 @@
+---
+source: lib/bombadil-browser/src/instrumentation/source_map.rs
+expression: keys
+---
+"src/app.ts" => "src/app.ts"
+"./src/app.ts" => "src/app.ts"
+"../../src/app.ts" => "src/app.ts"
+"/src/app.ts" => "src/app.ts"
+"webpack://app/./src/app.ts" => "src/app.ts"
+"webpack:///src/app.ts" => "src/app.ts"
+"webpack://_N_E/../src/app.ts" => "src/app.ts"
+"webpack://my app/src/app.ts" => "src/app.ts"
+"file:///home/user/app/src/app.ts" => "home/user/app/src/app.ts"
+"https://example.com/static/app.ts" => "static/app.ts"
+"node_modules/a:b/index.js" => "node_modules/a:b/index.js"
+"webpack://app" => ""
+"" => ""
