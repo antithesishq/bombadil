@@ -8,7 +8,7 @@ fn main() {
             .opt_level(3)
             .warnings(true)
             .warnings_into_errors(true)
-            .flag_if_supported("-Wextra")
+            .flag("-Wextra")
             .compile("libvoidstar_shim");
     }
     println!("cargo::rerun-if-changed=src/libvoidstar_shim.c");
