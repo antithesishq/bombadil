@@ -3,26 +3,19 @@ source: lib/bombadil-browser/src/instrumentation/js.rs
 expression: "instrument_with(bundle, SourceType::unambiguous(),\nSome(&source_map)).snapshot()"
 ---
 globalThis.__bombadil__ = globalThis.__bombadil__ || {
-	edges_previous: new globalThis.Uint8Array(65536),
-	edges_current: new globalThis.Uint8Array(65536),
-	previous: 0,
 	hits: new globalThis.Set(),
 	hits_cache: new globalThis.Int32Array(65536).fill(-1)
 };
 (() => {
-	var x = self.x ? (__bombadil__.edges_current[((225366393 ^ __bombadil__.previous) >>> 0) % 65536] += 1, __bombadil__.previous = 225366393 >> 1, __bombadil__.hits_cache[53625] === 225366393 || (__bombadil__.hits_cache[53625] = 225366393, __bombadil__.hits.add(225366393)), 1) : (__bombadil__.edges_current[((459648410 ^ __bombadil__.previous) >>> 0) % 65536] += 1, __bombadil__.previous = 459648410 >> 1, __bombadil__.hits_cache[44442] === 459648410 || (__bombadil__.hits_cache[44442] = 459648410, __bombadil__.hits.add(459648410)), 0);
+	var x = self.x ? (__bombadil__.hits_cache[53625] === 225366393 || (__bombadil__.hits_cache[53625] = 225366393, __bombadil__.hits.add(225366393)), 1) : (__bombadil__.hits_cache[44442] === 459648410 || (__bombadil__.hits_cache[44442] = 459648410, __bombadil__.hits.add(459648410)), 0);
 	function t(n) {
-		return n > 1 ? (__bombadil__.edges_current[((807008327 ^ __bombadil__.previous) >>> 0) % 65536] += 1, __bombadil__.previous = 807008327 >> 1, __bombadil__.hits_cache[63559] === 807008327 || (__bombadil__.hits_cache[63559] = 807008327, __bombadil__.hits.add(807008327)), "clicks") : (__bombadil__.edges_current[((447268292 ^ __bombadil__.previous) >>> 0) % 65536] += 1, __bombadil__.previous = 447268292 >> 1, __bombadil__.hits_cache[50628] === 447268292 || (__bombadil__.hits_cache[50628] = 447268292, __bombadil__.hits.add(447268292)), "click");
+		return n > 1 ? (__bombadil__.hits_cache[63559] === 807008327 || (__bombadil__.hits_cache[63559] = 807008327, __bombadil__.hits.add(807008327)), "clicks") : (__bombadil__.hits_cache[50628] === 447268292 || (__bombadil__.hits_cache[50628] = 447268292, __bombadil__.hits.add(447268292)), "click");
 	}
 	var e = { o: function(n) {
 		if (n) {
-			__bombadil__.edges_current[((289890571 ^ __bombadil__.previous) >>> 0) % 65536] += 1;
-			__bombadil__.previous = 289890571 >> 1;
 			__bombadil__.hits_cache[24843] === 289890571 || (__bombadil__.hits_cache[24843] = 289890571, __bombadil__.hits.add(289890571));
 			t(n);
 		} else {
-			__bombadil__.edges_current[((721510024 ^ __bombadil__.previous) >>> 0) % 65536] += 1;
-			__bombadil__.previous = 721510024 >> 1;
 			__bombadil__.hits_cache[24200] === 721510024 || (__bombadil__.hits_cache[24200] = 721510024, __bombadil__.hits.add(721510024));
 		}
 	} };
