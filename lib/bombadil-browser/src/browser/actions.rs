@@ -1302,6 +1302,8 @@ mod tests {
             let modified: BrowserActionTemplate = press_m(modifiers);
             assert!(!plain.accepts(&press_m(modifiers)), "{modifiers:?}");
             assert!(!modified.accepts(&press_m(none)), "{modifiers:?}");
+            assert!(!plain.contains(&modified), "{modifiers:?}");
+            assert!(!modified.contains(&plain), "{modifiers:?}");
         }
     }
 
