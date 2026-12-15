@@ -57,6 +57,15 @@ pub fn key_code(code: u8) -> Option<&'static str> {
     }
 }
 
+/// Returns how to show the key to people, e.g. `"m"`, `"Enter"`, or
+/// `"Space"`: its unshifted DOM `key` value, but named where that is blank.
+pub fn key_label(code: u8) -> Option<&'static str> {
+    match code {
+        32 => Some("Space"),
+        _ => unshifted_key_name(code),
+    }
+}
+
 fn shifted_character(code: u8) -> Option<&'static str> {
     const LETTERS: [&str; 26] = [
         "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N",

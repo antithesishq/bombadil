@@ -4,7 +4,7 @@ use bombadil::{
     render::{Format, Formatted},
     styled,
 };
-use bombadil_browser_keys::key_name;
+use bombadil_browser_keys::key_label;
 
 use bombadil_schema::browser::Fingerprint;
 
@@ -70,7 +70,7 @@ impl<U8: Format, U16: Format, U64: Format, F64: Format, Text: Format> Format
                 )
             }
             BrowserAction::PressKey { code, modifiers } => {
-                let key = key_name(*code, false).unwrap_or("Unknown");
+                let key = key_label(*code).unwrap_or("Unknown");
                 write!(
                     f,
                     "{} {modifiers}{key} (code: {})",
@@ -173,5 +173,8 @@ mod tests {
     fn press_key_renders_plain_key_without_modifiers() {
         let rendered = render_press_key(13, KeyModifiers::default());
         assert!(rendered.contains(" Enter (code: "), "{rendered:?}");
+
+        let rendered = render_press_key(32, KeyModifiers::default());
+        assert!(rendered.contains(" Space (code: "), "{rendered:?}");
     }
 }
