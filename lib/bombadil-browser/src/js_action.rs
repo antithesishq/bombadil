@@ -13,7 +13,7 @@ use crate::geometry::Point;
 /// TypeScript-friendly action representation with camelCase and f64 for numbers.
 /// This matches the JSON that comes from the JavaScript specification layer.
 #[derive(Clone, Debug, Serialize, Deserialize)]
-pub enum JsAction {
+pub enum JsAction<Text = JsStringGenerator> {
     Back,
     Forward,
     #[serde(rename_all = "camelCase")]
@@ -26,6 +26,7 @@ pub enum JsAction {
         fingerprint: JsFingerprint,
         point: JsPoint,
         #[deprecated]
+        #[serde(skip_serializing_if = "Option::is_none")]
         delay_millis: Option<JsRange>,
     },
     #[serde(rename_all = "camelCase")]
@@ -35,8 +36,9 @@ pub enum JsAction {
     },
     #[serde(rename_all = "camelCase")]
     TypeText {
-        text: JsStringGenerator,
+        text: Text,
         #[deprecated]
+        #[serde(skip_serializing_if = "Option::is_none")]
         delay_millis: Option<JsRange>,
     },
     #[serde(rename_all = "camelCase")]
@@ -251,6 +253,94 @@ pub struct JsFingerprint {
     structural_path: Option<String>,
 }
 
+impl From<&Fingerprint> for JsFingerprint {
+    fn from(fingerprint: &Fingerprint) -> Self {
+        JsFingerprint {
+            test_id: fingerprint.test_id.clone(),
+            id: fingerprint.id.clone(),
+            role: fingerprint.role.clone(),
+            accessible_name: fingerprint.accessible_name.clone(),
+            tag: fingerprint.tag.clone(),
+            href: fingerprint.href.clone(),
+            name_attr: fingerprint.name_attr.clone(),
+            placeholder: fingerprint.placeholder.clone(),
+            input_type: fingerprint.input_type.clone(),
+            text_content: fingerprint.text_content.clone(),
+            structural_path: fingerprint.structural_path.clone(),
+        }
+    }
+}
+
+impl From<&BrowserAction> for JsAction<String> {
+    fn from(action: &BrowserAction) -> Self {
+        match action {
+            BrowserAction::Back => JsAction::Back,
+            BrowserAction::Forward => JsAction::Forward,
+            BrowserAction::Click { fingerprint, point } => JsAction::Click {
+                fingerprint: fingerprint.into(),
+                point: point.into(),
+            },
+            BrowserAction::DoubleClick { fingerprint, point } =>
+            {
+                #[allow(deprecated)]
+                JsAction::DoubleClick {
+                    fingerprint: fingerprint.into(),
+                    point: point.into(),
+                    delay_millis: None,
+                }
+            }
+            BrowserAction::Hover { fingerprint, point } => JsAction::Hover {
+                fingerprint: fingerprint.into(),
+                point: point.into(),
+            },
+            BrowserAction::TypeText { text } =>
+            {
+                #[allow(deprecated)]
+                JsAction::TypeText {
+                    text: text.clone(),
+                    delay_millis: None,
+                }
+            }
+            BrowserAction::PressKey { code } => JsAction::PressKey {
+                code: f64::from(*code),
+            },
+            BrowserAction::Scroll { origin, delta } => JsAction::Scroll {
+                origin: origin.into(),
+                delta: delta.into(),
+            },
+            BrowserAction::Reload => JsAction::Reload,
+            BrowserAction::Wait => JsAction::Wait,
+            BrowserAction::SetFileInputFiles { selector, files } => {
+                JsAction::SetFileInputFiles {
+                    selector: selector.clone(),
+                    files: files.clone(),
+                }
+            }
+            BrowserAction::MouseDrag {
+                from,
+                to,
+                steps,
+                delay_millis,
+            } => JsAction::MouseDrag {
+                from: from.into(),
+                to: to.into(),
+                steps: JsRange::Fixed(f64::from(*steps)),
+                delay_millis: JsRange::Fixed(*delay_millis as f64),
+            },
+            BrowserAction::SetViewport { width, height } => {
+                JsAction::SetViewport {
+                    width: JsRange::Fixed(f64::from(*width)),
+                    height: JsRange::Fixed(f64::from(*height)),
+                }
+            }
+            BrowserAction::Custom { name, arguments } => JsAction::Custom {
+                name: name.clone(),
+                args: arguments.clone(),
+            },
+        }
+    }
+}
+
 impl TryInto<Fingerprint> for JsFingerprint {
     type Error = anyhow::Error;
 
@@ -326,6 +416,15 @@ impl TryFrom<JsRect> for Rect {
 pub struct JsPoint {
     pub x: JsRange,
     pub y: JsRange,
+}
+
+impl From<&Point> for JsPoint {
+    fn from(point: &Point) -> Self {
+        JsPoint {
+            x: JsRange::Fixed(point.x),
+            y: JsRange::Fixed(point.y),
+        }
+    }
 }
 
 impl TryFrom<JsPoint> for Point<RangeInclusive<f64>> {

@@ -22,6 +22,7 @@ use crate::browser_options::BrowserOptions;
 use crate::chromium;
 use crate::chromium::Chromium;
 use crate::instrumentation::{BlockRegistry, CoverageReporter};
+use crate::js_action::JsAction;
 
 pub enum DebuggerOptions {
     External {
@@ -192,7 +193,7 @@ fn run_extractors(
         },
         "console": console_entries,
         "navigationHistory": &state.navigation_history,
-        "lastAction": json::to_value(last_action)?,
+        "lastAction": last_action.map(JsAction::<String>::from),
         "resources": &state.resources,
         "mediaQueries": &state.media_queries,
     });
