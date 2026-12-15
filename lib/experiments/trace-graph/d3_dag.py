@@ -181,7 +181,12 @@ def summarize_action(action):
     if variant == "TypeText":
         return f"Type"
     if variant == "PressKey":
-        return f"Key({data.get('code')})"
+        held = "".join(
+            f"{name}+"
+            for field, name in [("ctrl", "Ctrl"), ("alt", "Alt"), ("shift", "Shift"), ("meta", "Meta")]
+            if data.get(field)
+        )
+        return f"Key({held}{data.get('code')})"
     return variant
 
 
