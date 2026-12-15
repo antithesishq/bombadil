@@ -31,7 +31,7 @@ enum Command {
         #[command(subcommand)]
         command: browser::BrowserCommand,
     },
-    /// (EXPERIMENTAL) Property-based testing for terminal UIs
+    /// Property-based testing for terminal UIs
     #[cfg(feature = "terminal")]
     Terminal {
         #[command(subcommand)]

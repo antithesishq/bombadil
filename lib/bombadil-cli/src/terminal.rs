@@ -89,7 +89,7 @@ pub struct ProgramArgs {
 
 #[derive(clap::Subcommand)]
 pub enum Command {
-    /// (EXPERIMENTAL) Test the given program against a TypeScript specification
+    /// Test the given program against a TypeScript specification
     #[command(after_help = TEST_EXAMPLES)]
     Test {
         /// Path to a TypeScript specification file (uses the
@@ -150,8 +150,8 @@ pub enum Command {
         program: ProgramArgs,
     },
 
-    /// (EXPERIMENTAL) Fuzz (running many short test runs) the given program against a
-    /// TypeScript specification
+    /// Fuzz (running many short test runs) the given program against a
+    /// TypeScript specification (preferred over `test`)
     Fuzz {
         /// Path to a TypeScript specification file (uses the
         /// `@antithesishq/bombadil/terminal` API). Unless specified, Bombadil will

@@ -129,7 +129,8 @@ pub enum BrowserCommand {
         #[arg(long)]
         create_target: bool,
     },
-    /// (EXPERIMENTAL) Fuzz (running many tests) with a browser managed by Bombadil
+    /// Fuzz (running many tests) with a browser managed by Bombadil (preferred
+    /// over `test`)
     Fuzz {
         #[clap(flatten)]
         run_shared_options: RunSharedOptions,
