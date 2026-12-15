@@ -1,6 +1,6 @@
 use std::borrow::Cow;
 use std::collections::HashMap;
-use std::io::ErrorKind;
+use std::io::{ErrorKind, Read, Write};
 use std::marker::PhantomData;
 use std::net::TcpStream;
 use std::ops::Range;
@@ -498,7 +498,10 @@ fn is_retryable(error: &tungstenite::Error) -> bool {
     )
 }
 
-fn write_nonblocking(ws: &mut CdpWebSocket, message: WsMessage) -> Result<()> {
+fn write_nonblocking<Stream: Read + Write>(
+    ws: &mut WebSocket<Stream>,
+    message: WsMessage,
+) -> Result<()> {
     match ws.write(message) {
         Ok(()) => Ok(()),
         // Tungstenite retains the frame after an I/O failure. Writable
@@ -508,7 +511,9 @@ fn write_nonblocking(ws: &mut CdpWebSocket, message: WsMessage) -> Result<()> {
     }
 }
 
-fn flush_nonblocking(ws: &mut CdpWebSocket) -> Result<bool> {
+fn flush_nonblocking<Stream: Read + Write>(
+    ws: &mut WebSocket<Stream>,
+) -> Result<bool> {
     match ws.flush() {
         Ok(()) => Ok(false),
         Err(error) if is_retryable(&error) => Ok(true),
@@ -1249,6 +1254,61 @@ mod tests {
                 .unwrap();
         connection.close().unwrap();
         server.join().unwrap();
+    }
+
+    // Windows loopback takes large_write_survives_socket_backpressure's whole
+    // write without WouldBlock, so only this fake socket covers the retry
+    // path there.
+    #[test]
+    fn retryable_write_keeps_frame_until_writable() {
+        #[derive(Debug)]
+        struct BlockOnce {
+            blocked: bool,
+            written: Vec<u8>,
+        }
+
+        impl Read for BlockOnce {
+            fn read(&mut self, _buf: &mut [u8]) -> std::io::Result<usize> {
+                Err(std::io::ErrorKind::WouldBlock.into())
+            }
+        }
+
+        impl Write for BlockOnce {
+            fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+                if self.blocked {
+                    self.blocked = false;
+                    return Err(std::io::ErrorKind::WouldBlock.into());
+                }
+                self.written.extend_from_slice(buf);
+                Ok(buf.len())
+            }
+
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+
+        let stream = BlockOnce {
+            blocked: true,
+            written: Vec::new(),
+        };
+        // Buffer this small write so it is flushed by the first explicit flush,
+        // which is where the injected WouldBlock occurs.
+        let config = WebSocketConfig::default().write_buffer_size(16 * 1024);
+        let mut ws = WebSocket::from_raw_socket(
+            stream,
+            tungstenite::protocol::Role::Client,
+            Some(config),
+        );
+        write_nonblocking(&mut ws, WsMessage::text("queued")).unwrap();
+        assert!(ws.get_ref().written.is_empty());
+        assert!(flush_nonblocking(&mut ws).unwrap());
+        assert!(ws.get_ref().written.is_empty());
+        assert!(!flush_nonblocking(&mut ws).unwrap());
+        assert!(
+            !ws.into_inner().written.is_empty(),
+            "the queued frame was not written after readiness returned"
+        );
     }
 
     #[test]
