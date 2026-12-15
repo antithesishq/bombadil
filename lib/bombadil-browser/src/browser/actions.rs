@@ -146,6 +146,7 @@ pub enum BrowserAction<U8 = u8, U16 = u16, U64 = u64, F64 = f64, Text = String>
     },
     PressKey {
         code: u8,
+        #[serde(flatten)]
         modifiers: KeyModifiers,
     },
     Scroll {
@@ -1305,6 +1306,33 @@ mod tests {
             assert!(!plain.contains(&modified), "{modifiers:?}");
             assert!(!modified.contains(&plain), "{modifiers:?}");
         }
+    }
+
+    /// Template tables and weights files store templates, so a key without
+    /// modifiers keeps the JSON it had before they existed.
+    #[test]
+    fn press_key_templates_keep_their_json() {
+        let plain: BrowserActionTemplate =
+            json::from_str(r#"{"PressKey":{"code":13}}"#).unwrap();
+        assert_eq!(
+            plain,
+            BrowserAction::PressKey {
+                code: 13,
+                modifiers: KeyModifiers::default(),
+            }
+        );
+        let ctrl_shift: BrowserActionTemplate = BrowserAction::PressKey {
+            code: 77,
+            modifiers: KeyModifiers {
+                ctrl: true,
+                shift: true,
+                ..KeyModifiers::default()
+            },
+        };
+        assert_eq!(
+            json::to_string(&ctrl_shift).unwrap(),
+            r#"{"PressKey":{"code":77,"ctrl":true,"shift":true}}"#
+        );
     }
 
     /// Keys are recorded in traces, so a change here invalidates them.
