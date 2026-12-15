@@ -9,7 +9,7 @@ recorded failure; `bombadil skill show investigating-failures` has the commands.
 
 Read the application's existing specifications and test setup. Use the project's
 installed Bombadil executable. Check `bombadil --help` and subcommand help;
-terminal support is experimental and may be absent from the build.
+terminal support may be absent from the build.
 
 Start the application with its usual development command and check it is ready.
 Use a local or disposable environment. Random actions can submit forms, delete
@@ -75,8 +75,8 @@ output.
 
 ## Limitations
 
-Fuzzing and terminal support are experimental. Inside an Antithesis guest, use
-`test` instead; local fuzzing mode is not available there.
+Inside an Antithesis guest, use `test` instead as local fuzzing mode is not
+available there.
 A violation indicates a failed property, not necessarily an application bug;
 check the specification and setup too.
 A bounded campaign without violations does not prove correctness.
