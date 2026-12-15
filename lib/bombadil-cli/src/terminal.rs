@@ -71,7 +71,11 @@ pub struct ProgramArgs {
     /// Terminal rows at startup
     #[arg(long, default_value_t = defaults::ROWS)]
     rows: u16,
-    /// Maximum line count to keep in scrollback buffer
+    /// Approximate line count to keep in the scrollback buffer. Old lines
+    /// are dropped in blocks, so the buffer can hold more or fewer. The
+    /// state's scrollback holds at most this many.
+    ///
+    /// Every state copies the scrollback, so large values slow each step.
     #[arg(long, default_value_t = defaults::SCROLLBACK_LINES_MAX)]
     scrollback_lines_max: u16,
     /// How long to wait (in milliseconds) for the program to stop emitting
@@ -86,16 +90,35 @@ pub struct ProgramArgs {
     command: Vec<String>,
 }
 
+impl ProgramArgs {
+    fn driver(self) -> Result<TerminalDriver> {
+        let mut command = self.command.into_iter();
+        let Some(program) = command.next() else {
+            bail!("expected `<program> [args...]` after `--`");
+        };
+        TerminalDriver::new(
+            load_specification(self.specification_file),
+            TerminalProgramOptions {
+                size: TerminalSize {
+                    columns: self.columns,
+                    rows: self.rows,
+                },
+                scrollback_lines_max: self.scrollback_lines_max,
+                quiescence_timeout: Duration::from_millis(
+                    self.quiescence_timeout_ms,
+                ),
+                program,
+                arguments: command.collect(),
+            },
+        )
+    }
+}
+
 #[derive(clap::Subcommand)]
 pub enum Command {
     /// Test the given program against a TypeScript specification
     #[command(after_help = TEST_EXAMPLES)]
     Test {
-        /// Path to a TypeScript specification file (uses the
-        /// `@antithesishq/bombadil/terminal` API). Unless specified, Bombadil will
-        /// use the default specification for terminal UIs.
-        #[arg(long = "specification")]
-        specification_file: Option<PathBuf>,
         /// Whether to exit the test when first failing property is found (useful in development and CI)
         #[arg(long)]
         exit_on_violation: bool,
@@ -103,21 +126,6 @@ pub enum Command {
         /// s (seconds), m (minutes), h (hours), or d (days).
         #[arg(long, value_parser = duration::parse_duration)]
         time_limit: Option<Duration>,
-        /// Terminal columns at startup
-        #[arg(long, default_value_t = defaults::COLUMNS)]
-        columns: u16,
-        /// Terminal rows at startup
-        #[arg(long, default_value_t = defaults::ROWS)]
-        rows: u16,
-        /// Maximum line count to keep in scrollback buffer
-        #[arg(long, default_value_t = defaults::SCROLLBACK_LINES_MAX)]
-        scrollback_lines_max: u16,
-        /// How long to wait (in milliseconds) for the program to stop emitting
-        /// output before extracting the next state. Lower values increase
-        /// throughput but risk sampling mid-render; higher values give the
-        /// program more time to finish drawing.
-        #[arg(long, default_value_t = defaults::QUIESCENCE_TIMEOUT_MS)]
-        quiescence_timeout_ms: u64,
         /// Trace FILE to write (any filename). Defaults to a unique file
         /// in system temp. Parent directories must already exist.
         #[arg(long)]
@@ -133,10 +141,8 @@ pub enum Command {
         reproduce: Option<PathBuf>,
         #[clap(flatten)]
         action_templates: ActionTemplatesOptions,
-        /// The command to run as the system under test. Everything after
-        /// `--` is forwarded as program + arguments.
-        #[clap(trailing_var_arg = true)]
-        command: Vec<String>,
+        #[clap(flatten)]
+        program: ProgramArgs,
     },
 
     /// (EXPERIMENTAL) Shrink a trace with a property violation into a
@@ -152,11 +158,6 @@ pub enum Command {
     /// Fuzz (running many short test runs) the given program against a
     /// TypeScript specification (preferred over `test`)
     Fuzz {
-        /// Path to a TypeScript specification file (uses the
-        /// `@antithesishq/bombadil/terminal` API). Unless specified, Bombadil will
-        /// use the default specification for terminal UIs.
-        #[arg(long = "specification")]
-        specification_file: Option<PathBuf>,
         /// Whether to exit the test when first failing property is found (useful in development and CI)
         #[arg(long)]
         exit_on_violation: bool,
@@ -180,27 +181,8 @@ pub enum Command {
         #[arg(long, value_name = "WEIGHTS_FILE")]
         weights: Option<PathBuf>,
 
-        /// Terminal columns at startup
-        #[arg(long, default_value_t = defaults::COLUMNS)]
-        columns: u16,
-        /// Terminal rows at startup
-        #[arg(long, default_value_t = defaults::ROWS)]
-        rows: u16,
-        /// Maximum line count to keep in scrollback buffer
-        #[arg(long, default_value_t = defaults::SCROLLBACK_LINES_MAX)]
-        scrollback_lines_max: u16,
-        /// How long to wait (in milliseconds) for the program to stop emitting
-        /// output before extracting the next state. Lower values increase
-        /// throughput but risk sampling mid-render; higher values give the
-        /// program more time to finish drawing.
-        #[arg(long, default_value_t = defaults::QUIESCENCE_TIMEOUT_MS)]
-        quiescence_timeout_ms: u64,
         #[clap(flatten)]
         action_templates: ActionTemplatesOptions,
-        /// The command to run as the system under test. Everything after
-        /// `--` is forwarded as program + arguments.
-        #[clap(trailing_var_arg = true)]
-        command: Vec<String>,
         /// Trace file base: run.bin writes sibling files run-0.bin,
         /// run-1.bin, etc. Defaults to a unique base in system temp.
         #[arg(long)]
@@ -209,6 +191,8 @@ pub enum Command {
         /// flag, Bombadil refuses to replace an existing numbered file.
         #[arg(long)]
         output_path_overwrite: bool,
+        #[clap(flatten)]
+        program: ProgramArgs,
     },
 }
 
@@ -224,26 +208,16 @@ pub fn run(command: Command) {
             }
         }
         Command::Test {
-            specification_file,
             exit_on_violation,
             time_limit,
-            columns,
-            rows,
-            scrollback_lines_max,
-            quiescence_timeout_ms,
             output_path,
             output_path_overwrite,
             reproduce,
             action_templates,
-            command,
+            program,
         } => {
             let run_test = || -> Result<u64> {
-                let (program, arguments) = match &command[..] {
-                    [program, args @ ..] => (program.as_str(), args),
-                    _ => bail!("expected `<program> [args...]` after `--`"),
-                };
-
-                let specification = load_specification(specification_file);
+                let driver = program.driver()?;
 
                 let output_path = resolve_output_path(&output_path)?;
                 let action_templates =
@@ -255,18 +229,6 @@ pub fn run(command: Command) {
                     ),
                     None => TerminalTestMode::RandomWalk,
                 };
-
-                let program_options = TerminalProgramOptions {
-                    size: TerminalSize { columns, rows },
-                    scrollback_lines_max: scrollback_lines_max as usize,
-                    quiescence_timeout: Duration::from_millis(
-                        quiescence_timeout_ms,
-                    ),
-                    program: program.to_string(),
-                    arguments: arguments.to_vec(),
-                };
-                let driver =
-                    TerminalDriver::new(specification, program_options)?;
 
                 let test_start = SystemTime::now();
                 let deadline = time_limit.map(|d| test_start + d);
@@ -376,21 +338,16 @@ pub fn run(command: Command) {
             }
         }
         Command::Fuzz {
-            specification_file,
             exit_on_violation,
             time_limit_run,
             time_limit_fuzz,
             swarm,
             parallelism,
             weights,
-            columns,
-            rows,
-            scrollback_lines_max,
-            quiescence_timeout_ms,
-            command,
             output_path,
             output_path_overwrite,
             action_templates,
+            program,
         } => {
             let run_fuzz = || {
                 if antithesis::is_in_guest() {
@@ -399,17 +356,12 @@ pub fn run(command: Command) {
                     );
                 };
 
-                let (program, arguments) = match &command[..] {
-                    [program, args @ ..] => (program.as_str(), args),
-                    _ => bail!("expected `<program> [args...]` after `--`"),
-                };
+                let driver = Arc::new(program.driver()?);
 
                 let weights = weights
                     .as_deref()
                     .map(Weights::<TerminalActionTemplate>::load)
                     .transpose()?;
-
-                let specification = load_specification(specification_file);
 
                 let output_path = resolve_output_path(&output_path)?;
                 let action_templates =
@@ -419,20 +371,6 @@ pub fn run(command: Command) {
                     root_path: output_path.clone(),
                     overwrite: output_path_overwrite,
                 };
-
-                let program_options = TerminalProgramOptions {
-                    size: TerminalSize { columns, rows },
-                    scrollback_lines_max: scrollback_lines_max as usize,
-                    quiescence_timeout: Duration::from_millis(
-                        quiescence_timeout_ms,
-                    ),
-                    program: program.to_string(),
-                    arguments: arguments.to_vec(),
-                };
-                let driver = Arc::new(TerminalDriver::new(
-                    specification,
-                    program_options,
-                )?);
 
                 let interrupted = Arc::new(AtomicBool::new(false));
                 {
@@ -513,29 +451,8 @@ fn terminal_shrink(
     shrink_options: ShrinkOptions,
     program: ProgramArgs,
 ) -> Result<()> {
-    let ProgramArgs {
-        specification_file,
-        columns,
-        rows,
-        scrollback_lines_max,
-        quiescence_timeout_ms,
-        command,
-    } = program;
-    let (program, arguments) = match &command[..] {
-        [program, args @ ..] => (program.clone(), args.to_vec()),
-        _ => bail!("expected `<program> [args...]` after `--`"),
-    };
+    let driver = Arc::new(program.driver()?);
     let options = shrink_options.resolve(load_trace_actions)?;
-    let driver = Arc::new(TerminalDriver::new(
-        load_specification(specification_file),
-        TerminalProgramOptions {
-            size: TerminalSize { columns, rows },
-            scrollback_lines_max: scrollback_lines_max as usize,
-            quiescence_timeout: Duration::from_millis(quiescence_timeout_ms),
-            program,
-            arguments,
-        },
-    )?);
 
     let result = bombadil::shrink::shrink(bombadil::shrink::ShrinkOptions {
         driver,

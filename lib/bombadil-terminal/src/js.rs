@@ -91,12 +91,25 @@ pub fn terminal_state_to_js(
         }
         None => JsValue::null(),
     };
+    let scroll = ObjectInitializer::new(context)
+        .property(
+            js_string!("above"),
+            JsValue::from(state.scroll.above),
+            Attribute::all(),
+        )
+        .property(
+            js_string!("below"),
+            JsValue::from(state.scroll.below),
+            Attribute::all(),
+        )
+        .build();
     ObjectInitializer::new(context)
         .property(js_string!("grid"), grid, Attribute::all())
         .property(js_string!("scrollback"), scrollback, Attribute::all())
+        .property(js_string!("scroll"), scroll, Attribute::all())
         .property(
             js_string!("scrollOffset"),
-            JsValue::from(state.scroll_offset as f64),
+            JsValue::from(state.scroll.above),
             Attribute::all(),
         )
         .property(js_string!("cursor"), cursor, Attribute::all())

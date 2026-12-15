@@ -124,7 +124,13 @@ export interface Style {
 /** The terminal state that extractors read. */
 export interface State {
   grid: Grid;
+  // Lines scrolled off the top of the screen, oldest first: at most
+  // `--scrollback-lines-max`, often fewer as old lines are dropped in blocks.
+  // Empty on the alternate screen.
   scrollback: Grid;
+  // How many lines the viewport can scroll up and down.
+  scroll: { above: number; below: number };
+  /** @deprecated Use `scroll.above`. */
   scrollOffset: number;
   cursor: Cursor;
   exitStatus: {
