@@ -1129,6 +1129,7 @@ export const shortcuts = actions(() => [
   { PressKey: { code: 75, meta: true } },
   { PressKey: { code: 74, ctrl: true } },
   { PressKey: { code: 76, alt: true } },
+  { PressKey: { code: 49, shift: true } },
 ]);
 
 const keys = extract(
@@ -1138,14 +1139,19 @@ const text = extract(
   (state) => state.document.getElementById("editor")?.value ?? ""
 );
 
-export const modifiedKeysReachThePage = eventually(
-  () =>
-    keys.current.includes("Shift+M|KeyM") &&
-    keys.current.includes("Meta+k|KeyK") &&
-    keys.current.includes("Ctrl+j|KeyJ") &&
-    keys.current.includes("Alt+l|KeyL") &&
-    text.current.includes("M")
-).within(4, "seconds");
+export const modifiedKeysReachThePage = eventually(() => {
+  const lines = keys.current.split("\n");
+  return (
+    lines.includes("Shift+M|KeyM") &&
+    lines.includes("Meta+k|KeyK") &&
+    lines.includes("Ctrl+j|KeyJ") &&
+    lines.includes("Alt+l|KeyL") &&
+    lines.includes("Shift+!|Digit1") &&
+    lines.includes("press:!") &&
+    text.current.includes("M") &&
+    text.current.includes("!")
+  );
+}).within(4, "seconds");
 
 export const shortcutsTypeNoText = always(
   () => !/[kjl]/.test(text.current) && !/press:[kjl]/.test(keys.current)

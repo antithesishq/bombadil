@@ -768,6 +768,39 @@ mod tests {
         }
     }
 
+    /// Specs see the last action as `lastAction`, so its modifiers must reach
+    /// them as the same fields a spec writes.
+    #[test]
+    fn test_press_key_modifiers_survive_last_action() {
+        let none = KeyModifiers::default();
+        for modifiers in [
+            none,
+            KeyModifiers { alt: true, ..none },
+            KeyModifiers { ctrl: true, ..none },
+            KeyModifiers { meta: true, ..none },
+            KeyModifiers {
+                shift: true,
+                ..none
+            },
+        ] {
+            let action = BrowserAction::PressKey {
+                code: 77,
+                modifiers,
+            };
+            let json = serde_json::to_string(&JsAction::from(&action)).unwrap();
+            let parsed: JsAction = serde_json::from_str(&json).unwrap();
+            let template: BrowserActionTemplate = parsed.try_into().unwrap();
+            assert_eq!(
+                template,
+                BrowserAction::PressKey {
+                    code: 77,
+                    modifiers
+                },
+                "{json}"
+            );
+        }
+    }
+
     fn press_key(code: f64) -> JsAction {
         JsAction::PressKey(JsPressKey {
             code,
