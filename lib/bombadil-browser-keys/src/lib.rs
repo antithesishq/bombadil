@@ -190,18 +190,55 @@ mod tests {
     }
 
     #[test]
-    fn shift_produces_the_us_layout_shifted_character() {
-        for (code, shifted) in [
-            (77, "M"),
-            (65, "A"),
-            (49, "!"),
-            (48, ")"),
-            (186, ":"),
-            (191, "?"),
-            (222, "\""),
-        ] {
-            assert_eq!(key_name(code, true), Some(shifted), "code {code}");
-            assert_eq!(key_text(code, true), Some(shifted), "code {code}");
+    fn character_keys_follow_the_us_layout() {
+        let symbols = [
+            (192, "`", "~", "Backquote"),
+            (49, "1", "!", "Digit1"),
+            (50, "2", "@", "Digit2"),
+            (51, "3", "#", "Digit3"),
+            (52, "4", "$", "Digit4"),
+            (53, "5", "%", "Digit5"),
+            (54, "6", "^", "Digit6"),
+            (55, "7", "&", "Digit7"),
+            (56, "8", "*", "Digit8"),
+            (57, "9", "(", "Digit9"),
+            (48, "0", ")", "Digit0"),
+            (189, "-", "_", "Minus"),
+            (187, "=", "+", "Equal"),
+            (219, "[", "{", "BracketLeft"),
+            (221, "]", "}", "BracketRight"),
+            (220, "\\", "|", "Backslash"),
+            (186, ";", ":", "Semicolon"),
+            (222, "'", "\"", "Quote"),
+            (188, ",", "<", "Comma"),
+            (190, ".", ">", "Period"),
+            (191, "/", "?", "Slash"),
+        ]
+        .map(|(code, plain, shifted, physical)| {
+            (
+                code,
+                plain.to_string(),
+                shifted.to_string(),
+                physical.to_string(),
+            )
+        });
+        let letters = (65..=90).zip('a'..='z').map(|(code, letter)| {
+            let upper = letter.to_ascii_uppercase();
+            (
+                code,
+                letter.to_string(),
+                upper.to_string(),
+                format!("Key{upper}"),
+            )
+        });
+        for (code, plain, shifted, physical) in
+            symbols.into_iter().chain(letters)
+        {
+            assert_eq!(key_name(code, false), Some(plain.as_str()), "{code}");
+            assert_eq!(key_text(code, false), Some(plain.as_str()), "{code}");
+            assert_eq!(key_name(code, true), Some(shifted.as_str()), "{code}");
+            assert_eq!(key_text(code, true), Some(shifted.as_str()), "{code}");
+            assert_eq!(key_code(code), Some(physical.as_str()), "{code}");
         }
     }
 
@@ -226,11 +263,7 @@ mod tests {
     #[test]
     fn physical_codes_name_the_key_not_its_character() {
         for (code, physical) in [
-            (77, "KeyM"),
-            (48, "Digit0"),
             (32, "Space"),
-            (186, "Semicolon"),
-            (222, "Quote"),
             (16, "ShiftLeft"),
             (91, "MetaLeft"),
             (13, "Enter"),
