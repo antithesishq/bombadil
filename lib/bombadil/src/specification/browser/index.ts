@@ -42,7 +42,15 @@ export type Action<Number = number, String = string> =
         delayMillis?: Range;
       };
     }
-  | { PressKey: { code: number } }
+  | {
+      PressKey: {
+        code: number;
+        shift?: boolean;
+        ctrl?: boolean;
+        alt?: boolean;
+        meta?: boolean;
+      };
+    }
   | { Scroll: { origin: Point<Number>; delta: Point<Number> } }
   | { SetFileInputFiles: { selector: string; files: string[] } }
   | {

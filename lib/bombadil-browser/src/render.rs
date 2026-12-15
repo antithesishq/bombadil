@@ -4,7 +4,7 @@ use bombadil::{
     render::{Format, Formatted},
     styled,
 };
-use bombadil_browser_keys::key_name;
+use bombadil_browser_keys::key_label;
 
 use bombadil_schema::browser::Fingerprint;
 
@@ -69,13 +69,12 @@ impl<U8: Format, U16: Format, U64: Format, F64: Format, Text: Format> Format
                     styled::blue(Formatted(text)),
                 )
             }
-            BrowserAction::PressKey { code } => {
-                let key = key_name(*code).unwrap_or("Unknown");
+            BrowserAction::PressKey { code, modifiers } => {
+                let key = key_label(*code).unwrap_or("Unknown");
                 write!(
                     f,
-                    "{} {} (code: {})",
+                    "{} {modifiers}{key} (code: {})",
                     styled::bold("Pressing"),
-                    key,
                     styled::blue(code)
                 )
             }
@@ -139,5 +138,43 @@ impl<U8: Format, U16: Format, U64: Format, F64: Format, Text: Format> Format
                 )
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bombadil_schema::browser::KeyModifiers;
+
+    fn render_press_key(code: u8, modifiers: KeyModifiers) -> String {
+        let action: BrowserAction = BrowserAction::PressKey { code, modifiers };
+        Formatted(&action).to_string()
+    }
+
+    #[test]
+    fn press_key_renders_modifiers_with_unshifted_key() {
+        let shift = KeyModifiers {
+            shift: true,
+            ..KeyModifiers::default()
+        };
+        let rendered = render_press_key(49, shift);
+        assert!(rendered.contains(" Shift+1 (code: "), "{rendered:?}");
+
+        let ctrl_shift = KeyModifiers {
+            ctrl: true,
+            shift: true,
+            ..KeyModifiers::default()
+        };
+        let rendered = render_press_key(77, ctrl_shift);
+        assert!(rendered.contains(" Ctrl+Shift+m (code: "), "{rendered:?}");
+    }
+
+    #[test]
+    fn press_key_renders_plain_key_without_modifiers() {
+        let rendered = render_press_key(13, KeyModifiers::default());
+        assert!(rendered.contains(" Enter (code: "), "{rendered:?}");
+
+        let rendered = render_press_key(32, KeyModifiers::default());
+        assert!(rendered.contains(" Space (code: "), "{rendered:?}");
     }
 }

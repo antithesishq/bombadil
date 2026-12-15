@@ -1,6 +1,6 @@
 use std::rc::Rc;
 
-use bombadil_browser_keys::key_name;
+use bombadil_browser_keys::key_label;
 use bombadil_schema::browser::{BrowserAction, BrowserTraceEntry, Fingerprint};
 use bombadil_schema::{Point, Time};
 use yew::component;
@@ -81,11 +81,14 @@ fn ActionEntry(props: &HistoryEntryProps) -> Html {
                     ),
                     Some(vec![("Text", format!("{text:?}"))]),
                 ),
-                BrowserAction::PressKey { code, .. } => (
+                BrowserAction::PressKey { code, modifiers } => (
                     html!(
                         <>
                             <span class="action-name">{"Press"}</span>
-                            <span>{key_name(*code).unwrap_or("Unknown")}</span>
+                            <span>{format!(
+                                "{modifiers}{}",
+                                key_label(*code).unwrap_or("Unknown")
+                            )}</span>
                         </>
                     ),
                     Some(vec![("Code", code.to_string())]),
