@@ -669,8 +669,16 @@ impl ActionTemplate<BrowserAction> for BrowserActionTemplate {
             }
             BrowserAction::PressKey { code, modifiers } => {
                 ("PressKey", code).hash(hasher);
-                if !modifiers.is_empty() {
-                    modifiers.hash(hasher);
+                // Named fields, so reordering them in `KeyModifiers` keeps
+                // the keys recorded in traces.
+                let KeyModifiers {
+                    alt,
+                    ctrl,
+                    meta,
+                    shift,
+                } = *modifiers;
+                if alt || ctrl || meta || shift {
+                    (alt, ctrl, meta, shift).hash(hasher);
                 }
             }
             BrowserAction::Scroll { delta, .. } => {
@@ -1377,6 +1385,27 @@ mod tests {
             PressKey {
                 code: 77,
                 modifiers: KeyModifiers {
+                    alt: true,
+                    ..KeyModifiers::default()
+                },
+            },
+            PressKey {
+                code: 77,
+                modifiers: KeyModifiers {
+                    ctrl: true,
+                    ..KeyModifiers::default()
+                },
+            },
+            PressKey {
+                code: 77,
+                modifiers: KeyModifiers {
+                    meta: true,
+                    ..KeyModifiers::default()
+                },
+            },
+            PressKey {
+                code: 77,
+                modifiers: KeyModifiers {
                     shift: true,
                     ..KeyModifiers::default()
                 },
@@ -1447,6 +1476,9 @@ mod tests {
         TypeText 9432d62189972886
         TypeText 70ea82526866c7ea
         PressKey c93bc450d62fd98b
+        PressKey 7e68b3c18692f66a
+        PressKey 15b9e4c9d7e0b450
+        PressKey 1e5ff9c9dcc5cfd2
         PressKey 1e635ec9dcc8b148
         Scroll cdee8087f109c7d2
         Scroll 9425dc150ef7ab26

@@ -330,12 +330,6 @@ pub struct KeyModifiers {
     pub shift: bool,
 }
 
-impl KeyModifiers {
-    pub fn is_empty(&self) -> bool {
-        *self == Self::default()
-    }
-}
-
 impl std::fmt::Display for KeyModifiers {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         for (held, name) in [
