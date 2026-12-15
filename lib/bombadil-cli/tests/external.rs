@@ -364,6 +364,7 @@ fi
 sleep 0.3
 echo '{"type":"state","state":{"done":false}}'
 read -r line
+[ "$line" != '{"type":"terminate"}' ] || exit 0
 echo '{"type":"state","state":{"done":true}}'
 read -r line"#;
     // (mode, driver, run limit, campaign limit, exit code, report excerpt)
