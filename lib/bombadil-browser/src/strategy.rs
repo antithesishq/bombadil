@@ -1,13 +1,13 @@
 use crate::browser::actions::BrowserActionTemplate;
-use crate::driver::BrowserSession;
 use crate::match_pattern::MatchPattern;
 use crate::url::parse_browser_url;
 use anyhow::{Result, bail};
-use bombadil::driver::RunState;
+use bombadil::driver::{InterfaceSession, RunState};
 use bombadil::model::Picked;
 use bombadil::render::Formatted;
 use bombadil::replay::Replay;
 use bombadil::runner::PropertiesState;
+use bombadil::runner::{ControlFlow, RunStrategy};
 use bombadil::styled;
 use bombadil::{
     specification::domain::Snapshot,
@@ -19,9 +19,8 @@ use std::time::SystemTime;
 use url::Url;
 
 use crate::{
-    browser::{actions::BrowserAction, state::BrowserState},
+    browser::{actions::BrowserAction, state::CapturedState},
     convert::ToSchema,
-    runner::{ControlFlow, RunStrategy},
 };
 use bombadil_schema::markup;
 
@@ -64,10 +63,10 @@ impl<Rng: TryRng + RngExt> TestStrategy<Rng> {
 
     fn exclude_disallowed_urls(
         &self,
-        state: &BrowserState,
+        current_url: &Url,
         tree: Tree<BrowserActionTemplate>,
     ) -> Tree<BrowserActionTemplate> {
-        if self.is_url_allowed(&state.url) {
+        if self.is_url_allowed(current_url) {
             // Preemptively drop clicks that'd take us to a disallowed URL.
             tree.filter(&|a| match a {
                 BrowserAction::Click {
@@ -83,7 +82,7 @@ impl<Rng: TryRng + RngExt> TestStrategy<Rng> {
                             href: Some(href), ..
                         },
                     ..
-                } => parse_browser_url(href, &state.url)
+                } => parse_browser_url(href, current_url)
                     .map(|url| self.is_url_allowed(&url))
                     .unwrap_or(true),
                 _ => true,
@@ -133,19 +132,25 @@ impl<Rng: TryRng + RngExt> TestStrategy<Rng> {
     }
 }
 
-impl<Rng: TryRng + RngExt> RunStrategy<BrowserSession> for TestStrategy<Rng> {
+impl<S, Rng> RunStrategy<S> for TestStrategy<Rng>
+where
+    S: InterfaceSession<
+            Action = BrowserAction,
+            ActionTemplate = BrowserActionTemplate,
+        >,
+    S::State: AsRef<CapturedState>,
+    Rng: TryRng + RngExt,
+{
     type StopValue = TestResult;
 
     fn on_new_state(
         &mut self,
-        state: &BrowserState,
+        state: &S::State,
         _last_action: Option<&BrowserAction>,
         _snapshots: &[Snapshot],
         properties: PropertiesState<'_>,
     ) -> anyhow::Result<ControlFlow<Self::StopValue, ()>> {
-        let test_start = *self.test_start.get_or_insert(
-            bombadil_schema::Time::from_system_time(state.timestamp),
-        );
+        let test_start = *self.test_start.get_or_insert(state.timestamp());
 
         self.violations_count += properties.violations.len() as u64;
         if !self.quiet {
@@ -180,7 +185,8 @@ impl<Rng: TryRng + RngExt> RunStrategy<BrowserSession> for TestStrategy<Rng> {
             }));
         }
 
-        if let Some(deadline) = self.deadline()
+        if let Some(deadline) =
+            self.deadline.map(bombadil_schema::Time::from_system_time)
             && state.timestamp() >= deadline
         {
             log::info!("time limit reached, stopping");
@@ -195,7 +201,7 @@ impl<Rng: TryRng + RngExt> RunStrategy<BrowserSession> for TestStrategy<Rng> {
 
     fn pick(
         &mut self,
-        state: &BrowserState,
+        state: &S::State,
         leaves: &Leaves<'_, BrowserActionTemplate>,
     ) -> anyhow::Result<ControlFlow<Self::StopValue, Picked<BrowserAction>>>
     {
@@ -239,10 +245,10 @@ impl<Rng: TryRng + RngExt> RunStrategy<BrowserSession> for TestStrategy<Rng> {
 
     fn constrain(
         &self,
-        state: &BrowserState,
+        state: &S::State,
         tree: Tree<BrowserActionTemplate>,
     ) -> Tree<BrowserActionTemplate> {
-        self.exclude_disallowed_urls(state, tree)
+        self.exclude_disallowed_urls(&state.as_ref().url, tree)
     }
 
     fn on_interrupted(&mut self) -> anyhow::Result<Self::StopValue> {

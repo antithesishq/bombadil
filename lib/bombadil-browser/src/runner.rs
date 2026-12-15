@@ -3,53 +3,33 @@ use std::sync::atomic::AtomicBool;
 
 use anyhow::Result;
 use bombadil::driver::{InterfaceDriver, RunId, TraceWriter};
-use bombadil::model::TemplateRegistry;
-use bombadil::runner;
-use bombadil::specification::bundler::bundle;
-use bombadil::specification::verifier::{Specification, Verifier};
-use url::Url;
+use bombadil::runner::{self, RunStrategy};
+use bombadil::specification::verifier::Verifier;
+use std::time::{Duration, SystemTime};
 
-pub use bombadil::runner::{ControlFlow, PropertyViolation, RunStrategy};
+use crate::strategy::{TestResult, TestStrategy};
 
-use crate::browser_options::BrowserOptions;
-use crate::driver::{BrowserDriver, BrowserSession, DebuggerOptions};
-use crate::instrumentation::BlockRegistry;
-
-#[allow(clippy::too_many_arguments)]
-pub fn launch<
-    S: RunStrategy<BrowserSession>,
-    Writer: TraceWriter<BrowserSession>,
->(
-    run_id: RunId,
-    origin: Url,
-    specification: Specification,
-    browser_options: BrowserOptions,
-    debugger_options: DebuggerOptions,
-    blocks: BlockRegistry,
-    mut trace_writer: Writer,
-    templates: Option<&TemplateRegistry>,
+pub fn launch<D, Rng, Writer>(
+    driver: D,
+    verifier: Verifier,
+    strategy: &mut TestStrategy<Rng>,
+    mut writer: Writer,
+    templates: Option<&bombadil::model::TemplateRegistry>,
     interrupted: Arc<AtomicBool>,
-    strategy: &mut S,
-) -> Result<S::StopValue> {
-    let specification_bundle: Arc<str> =
-        Arc::from(bundle(".", &specification.module_specifier)?);
-    let verifier = Verifier::new(&specification_bundle)?;
-
-    let driver = BrowserDriver {
-        origin,
-        browser_options,
-        debugger_options,
-        specification_bundle,
-        blocks,
-    };
-
-    let mut session = driver.new_session(run_id)?;
-
+    time_limit: Option<Duration>,
+) -> Result<TestResult>
+where
+    D: InterfaceDriver,
+    TestStrategy<Rng>: RunStrategy<D::Session, StopValue = TestResult>,
+    Writer: TraceWriter<D::Session>,
+{
+    let mut session = driver.new_session(RunId::default())?;
+    strategy.deadline = time_limit.map(|duration| SystemTime::now() + duration);
     runner::run(
         &mut session,
         strategy,
         verifier,
-        &mut trace_writer,
+        &mut writer,
         templates,
         None,
         interrupted,

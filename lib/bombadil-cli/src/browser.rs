@@ -7,7 +7,7 @@ use bombadil_browser::{
     chromium::{self, LaunchOptions},
     convert::ToInternal,
     cookie::{BrowserCookie, CookieName},
-    driver::{BrowserDriver, BrowserSession, DebuggerOptions},
+    driver::{BrowserDriver, DebuggerOptions},
     header::HeaderValue,
     match_pattern::MatchPattern,
     trace::writer::{FileOutputWriter, FileTraceWriter},
@@ -19,20 +19,23 @@ use std::{
     num::NonZeroUsize,
     path::{Path, PathBuf},
     str::FromStr,
-    sync::{Arc, atomic::AtomicBool},
+    sync::Arc,
     thread::{self, JoinHandle},
-    time::{Duration, SystemTime},
+    time::Duration,
 };
 use stdx::secret::{REDACTED, Secret};
 use tempfile::TempDir;
 
 use bombadil::{
     antithesis,
-    driver::{RunId, TraceWriter},
+    driver::InterfaceDriver,
     fuzzer,
     model::{TemplateRegistry, Weights},
     replay::{Recorded, Replay},
-    specification::{bundler::bundle, verifier::Specification},
+    specification::{
+        bundler::bundle,
+        verifier::{Specification, Verifier},
+    },
     styled,
 };
 use bombadil_browser::strategy::{
@@ -106,6 +109,7 @@ Examples:
 pub enum BrowserCommand {
     /// Run a test with a browser managed by Bombadil
     #[command(after_help = TEST_EXAMPLES)]
+    #[command(group(clap::ArgGroup::new("replay_or_upload").args(["reproduce", "quest_upload"])))]
     Test {
         #[clap(flatten)]
         shared: RunSharedOptions,
@@ -117,6 +121,7 @@ pub enum BrowserCommand {
     /// Run a test with an externally managed browser or Electron app (e.g. `chromium
     /// --remote-debugging-port=9992`)
     #[command(after_help = TEST_EXTERNAL_EXAMPLES)]
+    #[command(group(clap::ArgGroup::new("replay_or_upload").args(["reproduce", "quest_upload"])))]
     TestExternal {
         #[clap(flatten)]
         shared: RunSharedOptions,
@@ -145,7 +150,7 @@ pub enum BrowserCommand {
     #[command(after_help = SHRINK_EXAMPLES)]
     Shrink {
         #[clap(flatten)]
-        target: TargetOptions,
+        target: ChromeTargetOptions,
         #[clap(flatten)]
         shrink_options: ShrinkOptions,
         #[clap(flatten)]
@@ -166,11 +171,8 @@ pub enum BrowserCommand {
 }
 
 #[derive(Args)]
-pub struct RunSharedOptions {
-    #[clap(flatten)]
-    pub target: TargetOptions,
-
-    /// Trace FILE to write (any filename), with embedded screenshots.
+pub struct RunOptions {
+    /// Trace FILE to write (any filename).
     /// For fuzz, a file base: run.bin writes run-0.bin, run-1.bin, etc.
     /// Defaults to a unique file/base in system temp. Parents must exist.
     #[arg(long)]
@@ -187,6 +189,18 @@ pub struct RunSharedOptions {
     /// must not exist, and its parent must. Without it no table is written.
     #[arg(long = "coverage-symbols", value_name = "FILE")]
     pub coverage_symbols_path: Option<PathBuf>,
+
+    /// Whether to exit the test when first failing property is found (useful in development and CI)
+    #[arg(long)]
+    pub exit_on_violation: bool,
+}
+
+#[derive(Args)]
+pub struct RunSharedOptions {
+    #[clap(flatten)]
+    pub target: ChromeTargetOptions,
+    #[clap(flatten)]
+    pub output: RunOptions,
 
     #[clap(flatten)]
     pub action_templates: ActionTemplatesOptions,
@@ -211,10 +225,6 @@ pub struct RunSharedOptions {
 
     #[clap(flatten)]
     pub quest: QuestOptions,
-
-    /// Whether to exit the test when first failing property is found (useful in development and CI)
-    #[arg(long)]
-    pub exit_on_violation: bool,
 }
 
 #[derive(Args)]
@@ -226,13 +236,17 @@ pub struct TestOptions {
 
     /// Reproduce a previous test run from a trace file, instead of random exploration.
     /// Mutually exclusive with `--time-limit` and `--exit-on-violation`.
-    #[arg(long, value_name = "TRACE_FILE", conflicts_with_all = ["time_limit", "exit_on_violation", "quest_upload"])]
+    #[arg(long, value_name = "TRACE_FILE", conflicts_with_all = ["time_limit", "exit_on_violation"])]
     pub reproduce: Option<PathBuf>,
 }
 
 /// What to test and how to set up the browser.
 #[derive(Args)]
 pub struct TargetOptions {
+    /// Don't capture a screenshot of every state, which makes the test
+    /// faster. The trace then has no images to inspect.
+    #[arg(long)]
+    pub no_screenshots: bool,
     /// Starting URL of the test. Without `--allow-url`, exploration stays on
     /// the origin's scheme, host and port. For a `file://` origin it stays on
     /// that exact file. With one or more `--allow-url` entries, those define the
@@ -252,31 +266,10 @@ pub struct TargetOptions {
     #[arg(long, default_value_t = DEFAULT_HEIGHT)]
     pub height: u16,
 
-    /// Scaling factor of the browser viewport, mostly useful on high-DPI monitors when in headed
-    /// mode
-    #[arg(long, default_value_t = DEFAULT_DEVICE_SCALE_FACTOR)]
-    pub device_scale_factor: f64,
-
     /// What types of JavaScript to instrument for coverage tracking.
-    /// Comma-separated list of: "files", "inline". While any is instrumented,
-    /// the page's service workers are bypassed.
+    /// Comma-separated list of: "files", "inline".
     #[arg(long, default_value = "files,inline", value_parser = parse_instrumentation_config)]
     pub instrument_javascript: InstrumentationConfig,
-
-    /// Comma-separated list of Chrome permissions to grant.
-    #[arg(
-        long,
-        default_value = "local-network-access,local-network,loopback-network"
-    )]
-    pub chrome_grant_permissions: String,
-
-    /// Optional virtual time policy for Chrome, used to speed up execution
-    /// of timer-heavy applications. One of: Advance, Pause,
-    /// PauseIfNetworkFetchesPending. With virtual time, screenshots often
-    /// lag a step behind the state unless `--chrome-variant headless-shell`
-    /// is used.
-    #[arg(long)]
-    pub chrome_virtual_time_policy: Option<VirtualTimePolicy>,
 
     /// Extra HTTP header to send with all browser requests, in KEY=VALUE format.
     /// Can be specified multiple times. The value of a header whose name
@@ -302,20 +295,46 @@ pub struct TargetOptions {
     pub allow_urls: Vec<MatchPattern>,
 }
 
+#[derive(Args)]
+pub struct ChromeTargetOptions {
+    #[clap(flatten)]
+    pub common: TargetOptions,
+
+    /// Scaling factor of the browser viewport, mostly useful on high-DPI monitors when in headed
+    /// mode
+    #[arg(long, default_value_t = DEFAULT_DEVICE_SCALE_FACTOR)]
+    pub device_scale_factor: f64,
+
+    /// Comma-separated list of Chrome permissions to grant.
+    #[arg(
+        long,
+        default_value = "local-network-access,local-network,loopback-network"
+    )]
+    pub chrome_grant_permissions: String,
+
+    /// Optional virtual time policy for Chrome, used to speed up execution
+    /// of timer-heavy applications. One of: Advance, Pause,
+    /// PauseIfNetworkFetchesPending. With virtual time, screenshots often
+    /// lag a step behind the state unless `--chrome-variant headless-shell`
+    /// is used.
+    #[arg(long)]
+    pub chrome_virtual_time_policy: Option<VirtualTimePolicy>,
+}
+
 /// How to launch a browser managed by Bombadil.
 #[derive(Args)]
 pub struct ManagedBrowserOptions {
     /// Whether the browser should run in a visible window or not
     #[arg(long, default_value_t = false)]
-    headless: bool,
+    pub headless: bool,
     /// Disable Chromium sandboxing
     #[arg(long, default_value_t = false)]
-    no_sandbox: bool,
+    pub no_sandbox: bool,
     /// Which kind of Chrome/Chromium build to run. `headless-shell`
     /// (chrome-headless-shell) controls rendering frame by frame, which
     /// is faster but experimental, and implies `--headless`
-    #[arg(long, value_enum, default_value_t = ChromeVariant::Full)]
-    chrome_variant: ChromeVariant,
+    #[arg(long, value_enum)]
+    pub chrome_variant: Option<ChromeVariant>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
@@ -336,21 +355,27 @@ impl From<ChromeVariant> for chromium::locate::ChromeVariant {
 }
 
 impl ManagedBrowserOptions {
+    pub fn variant(&self) -> chromium::locate::ChromeVariant {
+        self.chrome_variant.unwrap_or(ChromeVariant::Full).into()
+    }
+
+    pub fn headless(&self) -> bool {
+        self.headless
+            || self.chrome_variant == Some(ChromeVariant::HeadlessShell)
+    }
+
     fn debugger_options(&self) -> Result<DebuggerOptions> {
         Ok(DebuggerOptions::Managed {
             launch_options: LaunchOptions {
-                executable: chromium::locate::executable(
-                    self.chrome_variant.into(),
-                )?,
+                executable: chromium::locate::executable(self.variant())?,
                 // chrome-headless-shell has no headed mode.
-                headless: self.headless
-                    || self.chrome_variant == ChromeVariant::HeadlessShell,
+                headless: self.headless(),
                 no_sandbox: self.no_sandbox,
             },
         })
     }
 
-    fn reproduce_args(&self) -> Vec<String> {
+    pub fn reproduce_args(&self) -> Vec<String> {
         let mut args = Vec::new();
         if self.headless {
             args.push("--headless".into());
@@ -358,7 +383,7 @@ impl ManagedBrowserOptions {
         if self.no_sandbox {
             args.push("--no-sandbox".into());
         }
-        if self.chrome_variant == ChromeVariant::HeadlessShell {
+        if self.chrome_variant == Some(ChromeVariant::HeadlessShell) {
             args.push("--chrome-variant=headless-shell".into());
         }
         args
@@ -434,13 +459,13 @@ pub fn run(command: BrowserCommand) -> Result<()> {
             );
 
             let output_path =
-                output_path::resolve_output_path(&shared.output_path)?;
+                output_path::resolve_output_path(&shared.output.output_path)?;
 
             let browser_options =
                 browser_options_from_target(&shared.target, downloads.path())?;
             let mut reproduce_command = reproduce_command(
                 "browser test",
-                &shared.target,
+                &shared.target.common,
                 &browser_options,
             );
             reproduce_command
@@ -466,7 +491,7 @@ pub fn run(command: BrowserCommand) -> Result<()> {
         } => {
             let downloads = downloads_directory()?;
             let output_path =
-                output_path::resolve_output_path(&shared.output_path)?;
+                output_path::resolve_output_path(&shared.output.output_path)?;
 
             let browser_options = BrowserOptions {
                 create_target,
@@ -474,7 +499,7 @@ pub fn run(command: BrowserCommand) -> Result<()> {
             };
             let mut reproduce_command = reproduce_command(
                 "browser test-external",
-                &shared.target,
+                &shared.target.common,
                 &browser_options,
             );
             reproduce_command
@@ -503,7 +528,7 @@ pub fn run(command: BrowserCommand) -> Result<()> {
         } => {
             let downloads = downloads_directory()?;
             let output_path = output_path::resolve_output_path(
-                &run_shared_options.output_path,
+                &run_shared_options.output.output_path,
             )?;
 
             let browser_options = browser_options_from_target(
@@ -659,7 +684,7 @@ fn parse_instrumentation_config(
     })
 }
 
-fn downloads_directory() -> Result<TempDir> {
+pub(crate) fn downloads_directory() -> Result<TempDir> {
     let downloads = TempDir::with_prefix("bombadil-downloads-")?;
     log::info!(
         "storing browser downloads in {}",
@@ -669,34 +694,49 @@ fn downloads_directory() -> Result<TempDir> {
 }
 
 fn browser_options_from_target(
-    target: &TargetOptions,
+    target: &ChromeTargetOptions,
     downloads_path: &Path,
 ) -> Result<BrowserOptions> {
+    let mut options = browser_options(
+        &target.common,
+        downloads_path,
+        &target.chrome_grant_permissions,
+    )?;
+    options.emulation.device_scale_factor = target.device_scale_factor;
+    options.virtual_time_policy = target.chrome_virtual_time_policy.clone();
+    Ok(options)
+}
+
+pub(crate) fn browser_options(
+    target: &TargetOptions,
+    downloads_path: &Path,
+    permissions: &str,
+) -> Result<BrowserOptions> {
     Ok(BrowserOptions {
+        screenshots: !target.no_screenshots,
         create_target: true,
         emulation: Emulation {
             width: target.width,
             height: target.height,
-            device_scale_factor: target.device_scale_factor,
+            device_scale_factor: DEFAULT_DEVICE_SCALE_FACTOR,
         },
         instrumentation: target.instrument_javascript.clone(),
         allow_urls: resolve_allow_urls(target)?,
         downloads_directory: downloads_path.to_path_buf(),
-        grant_permissions: target
-            .chrome_grant_permissions
+        grant_permissions: permissions
             .split(',')
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty())
             .collect(),
-        virtual_time_policy: target.chrome_virtual_time_policy.clone(),
+        virtual_time_policy: None,
         extra_headers: parse_headers(&target.headers)?,
         cookies: parse_cookies(&target.cookies)?,
     })
 }
 
 /// Load a user-provided specification, or use the defaults provided by Bombadil.
-fn load_specification(target: &TargetOptions) -> Specification {
-    if let Some(path) = &target.specification_file {
+pub(crate) fn load_specification(path: Option<&PathBuf>) -> Specification {
+    if let Some(path) = path {
         let path = if path.is_relative() && !path.starts_with(".") {
             PathBuf::from(".").join(path)
         } else {
@@ -737,13 +777,13 @@ fn resolve_allow_urls(target: &TargetOptions) -> Result<Vec<MatchPattern>> {
     }
 }
 
-struct ReproduceCommand {
-    args: Vec<String>,
+pub(crate) struct ReproduceCommand {
+    pub(crate) args: Vec<String>,
     /// Whether any value in `args` was redacted.
-    redacted: bool,
+    pub(crate) redacted: bool,
 }
 
-fn reproduce_command(
+pub(crate) fn reproduce_command(
     subcommand: &str,
     target: &TargetOptions,
     browser_options: &BrowserOptions,
@@ -753,7 +793,20 @@ fn reproduce_command(
         shell_quote(target.origin.url.as_str()),
     ];
     if let Some(path) = &target.specification_file {
-        args.push(path.display().to_string());
+        args.push(shell_quote(&path.to_string_lossy()));
+    }
+    if target.no_screenshots {
+        args.push("--no-screenshots".into());
+    }
+    let instrumentation = &browser_options.instrumentation;
+    match (
+        instrumentation.instrument_files,
+        instrumentation.instrument_inline,
+    ) {
+        (true, true) => {}
+        (true, false) => args.push("--instrument-javascript files".into()),
+        (false, true) => args.push("--instrument-javascript inline".into()),
+        (false, false) => args.push("--instrument-javascript ''".into()),
     }
     if target.width != DEFAULT_WIDTH {
         args.push(format!("--width {}", target.width));
@@ -761,13 +814,9 @@ fn reproduce_command(
     if target.height != DEFAULT_HEIGHT {
         args.push(format!("--height {}", target.height));
     }
-    if (target.device_scale_factor - DEFAULT_DEVICE_SCALE_FACTOR).abs()
-        > f64::EPSILON
-    {
-        args.push(format!(
-            "--device-scale-factor {}",
-            target.device_scale_factor
-        ));
+    let scale = browser_options.emulation.device_scale_factor;
+    if (scale - DEFAULT_DEVICE_SCALE_FACTOR).abs() > f64::EPSILON {
+        args.push(format!("--device-scale-factor {scale}"));
     }
     let BrowserOptions {
         extra_headers,
@@ -786,12 +835,12 @@ fn reproduce_command(
     }
 }
 
-fn shell_quote(value: &str) -> String {
+pub(crate) fn shell_quote(value: &str) -> String {
     format!("'{}'", value.replace('\'', "'\"'\"'"))
 }
 
-fn resolve_test_mode(test_options: &TestOptions) -> Result<TestMode> {
-    match &test_options.reproduce {
+pub(crate) fn resolve_test_mode(reproduce: Option<&Path>) -> Result<TestMode> {
+    match reproduce {
         None => Ok(TestMode::RandomWalk),
         Some(path) => {
             let actions: Vec<Recorded<BrowserAction>> =
@@ -807,13 +856,13 @@ fn resolve_test_mode(test_options: &TestOptions) -> Result<TestMode> {
 /// The `--coverage-symbols` file, created before the run so that a path that
 /// cannot be written fails the command at its start. A thread appends each
 /// block as it is registered, so a killed run leaves its table.
-struct CoverageSymbols {
+pub(crate) struct CoverageSymbols {
     writer: JoinHandle<io::Result<()>>,
     path: PathBuf,
 }
 
 impl CoverageSymbols {
-    fn create(
+    pub(crate) fn create(
         path: Option<&Path>,
         output_path: &Path,
         components: Option<CoverageComponents>,
@@ -850,7 +899,7 @@ impl CoverageSymbols {
     }
 
     /// Waits for the table to be written.
-    fn finish(self, blocks: &BlockRegistry) -> Result<()> {
+    pub(crate) fn finish(self, blocks: &BlockRegistry) -> Result<()> {
         blocks.close();
         self.writer
             .join()
@@ -870,22 +919,24 @@ fn browser_test(
     debugger_options: DebuggerOptions,
     downloads: TempDir,
 ) -> Result<()> {
-    let mode = resolve_test_mode(&test_options)?;
+    let mode = resolve_test_mode(test_options.reproduce.as_deref())?;
     let quest = quest::Session::start(
         &shared_options.quest,
         &[],
         &mut shared_options.coverage_components,
-        &mut shared_options.coverage_symbols_path,
+        &mut shared_options.output.coverage_symbols_path,
         &mut shared_options.action_templates.action_templates_path,
     )?;
     let (blocks, coverage_symbols) = CoverageSymbols::create(
-        shared_options.coverage_symbols_path.as_deref(),
+        shared_options.output.coverage_symbols_path.as_deref(),
         &output_path,
         coverage_components(&shared_options),
     )?;
     let action_templates =
         ActionTemplates::create(&shared_options.action_templates)?;
-    let specification = load_specification(&shared_options.target);
+    let specification = load_specification(
+        shared_options.target.common.specification_file.as_ref(),
+    );
 
     let is_reproduce = test_options.reproduce.is_some();
 
@@ -897,39 +948,60 @@ fn browser_test(
     }
 
     let allow_urls = browser_options.allow_urls.clone();
-    let origin = shared_options.target.origin.url;
+    let origin = shared_options.target.common.origin.url;
 
-    let run_options = RunOptions {
-        run_id: RunId::default(),
-        specification,
+    let driver = BrowserDriver {
+        origin,
         browser_options,
         debugger_options,
-        mode,
-        deadline: test_options.time_limit.map(|d| SystemTime::now() + d),
-        allow_urls,
-        origin,
-        exit_on_violation: shared_options.exit_on_violation,
         blocks: blocks.clone(),
+        specification_bundle: Arc::from(bundle(
+            ".",
+            &specification.module_specifier,
+        )?),
     };
 
     let trace_writer = FileTraceWriter::initialize(
         output_path.clone(),
-        shared_options.output_path_overwrite,
+        shared_options.output.output_path_overwrite,
     )?;
-    let interrupt = Interrupt::install()?;
-    let result = run_with_writer(
-        run_options,
+    let result = run_test(
+        Verifier::new(&driver.specification_bundle)?,
+        driver,
         trace_writer,
+        test_strategy(
+            mode,
+            allow_urls,
+            shared_options.output.exit_on_violation,
+        ),
+        test_options.time_limit,
         action_templates.as_ref().map(ActionTemplates::registry),
-        interrupt.flag(),
     );
     blocks.log_ids_shared();
     let written =
         coverage_symbols.map_or(Ok(()), |symbols| symbols.finish(&blocks));
     let result = output_path::or_logged(result, written);
     let written = action_templates.map_or(Ok(()), ActionTemplates::finish);
-    let test_result = output_path::or_logged(result, written)?;
+    let (test_result, interrupt) = output_path::or_logged(result, written)?;
 
+    finish_test(
+        test_result,
+        &output_path,
+        is_reproduce,
+        reproduce_command,
+        downloads,
+        quest.map(|session| (session, interrupt)),
+    )
+}
+
+pub(crate) fn finish_test(
+    test_result: TestResult,
+    output_path: &Path,
+    is_reproduce: bool,
+    reproduce_command: ReproduceCommand,
+    downloads: TempDir,
+    quest: Option<(quest::Session, Interrupt)>,
+) -> Result<()> {
     let heading = {
         let TestResult {
             exit_reason,
@@ -966,7 +1038,7 @@ fn browser_test(
         styled::red(heading).when(violations_count > 0)
     };
 
-    let output_display = output_path.display();
+    let output_display = shell_quote(&output_path.to_string_lossy());
     let inspect_command =
         styled::italic(format!("bombadil browser inspect {output_display}"));
     println!(
@@ -987,9 +1059,9 @@ fn browser_test(
         }
     }
     downloads.close()?;
-    if let Some(quest) = quest {
+    if let Some((quest, interrupt)) = quest {
         interrupt.quit_on_next();
-        quest.finish([output_path]);
+        quest.finish([output_path.to_owned()]);
     }
 
     if test_result.violations_count > 0 {
@@ -1020,17 +1092,19 @@ fn browser_fuzz(
         &shared_options.quest,
         &fuzz_options.goals,
         &mut shared_options.coverage_components,
-        &mut shared_options.coverage_symbols_path,
+        &mut shared_options.output.coverage_symbols_path,
         &mut shared_options.action_templates.action_templates_path,
     )?;
     let (blocks, coverage_symbols) = CoverageSymbols::create(
-        shared_options.coverage_symbols_path.as_deref(),
+        shared_options.output.coverage_symbols_path.as_deref(),
         &output_path,
         coverage_components(&shared_options),
     )?;
     let action_templates =
         ActionTemplates::create(&shared_options.action_templates)?;
-    let specification = load_specification(&shared_options.target);
+    let specification = load_specification(
+        shared_options.target.common.specification_file.as_ref(),
+    );
 
     let weights = match quest.as_ref().and_then(quest::Session::weights) {
         Some(weights) => Some(Arc::new(
@@ -1051,12 +1125,12 @@ fn browser_fuzz(
 
     let output_writer = FileOutputWriter {
         root_path: output_path.clone(),
-        overwrite: shared_options.output_path_overwrite,
+        overwrite: shared_options.output.output_path_overwrite,
     };
 
     let allow_urls = browser_options.allow_urls.clone();
     let driver = Arc::new(BrowserDriver {
-        origin: shared_options.target.origin.url,
+        origin: shared_options.target.common.origin.url,
         browser_options,
         debugger_options,
         specification_bundle: specification_bundle.clone(),
@@ -1083,7 +1157,7 @@ fn browser_fuzz(
         time_limit_run: fuzz_options.time_limit_run,
         swarm: fuzz_options.swarm,
         parallelism: fuzz_options.parallelism,
-        exit_on_violation: shared_options.exit_on_violation,
+        exit_on_violation: shared_options.output.exit_on_violation,
         output_writer,
         templates: action_templates
             .as_ref()
@@ -1114,63 +1188,55 @@ fn browser_fuzz(
     fuzz_report::exit(&result)
 }
 
-struct RunOptions {
-    run_id: RunId,
-    origin: Url,
-    specification: Specification,
-    browser_options: BrowserOptions,
-    debugger_options: DebuggerOptions,
+pub(crate) fn test_strategy(
     mode: TestMode,
-    exit_on_violation: bool,
-    deadline: Option<SystemTime>,
     allow_urls: Vec<MatchPattern>,
-    blocks: BlockRegistry,
-}
-
-fn run_with_writer<Writer: TraceWriter<BrowserSession>>(
-    RunOptions {
-        run_id,
-        origin,
-        specification,
-        browser_options,
-        debugger_options,
-        mode,
-        exit_on_violation,
-        deadline,
-        allow_urls,
-        blocks,
-    }: RunOptions,
-    trace_writer: Writer,
-    templates: Option<&TemplateRegistry>,
-    interrupted: Arc<AtomicBool>,
-) -> Result<TestResult> {
-    let mut strategy = TestStrategy {
+    exit_on_violation: bool,
+) -> TestStrategy<AntithesisRng> {
+    TestStrategy {
         rng: AntithesisRng,
         mode,
         exit_on_violation,
         test_start: None,
-        deadline,
+        deadline: None,
         violations_count: 0,
         allow_urls,
         quiet: false,
-    };
+    }
+}
+
+pub(crate) fn run_test<D: InterfaceDriver>(
+    verifier: Verifier,
+    driver: D,
+    trace_writer: FileTraceWriter,
+    mut strategy: TestStrategy<AntithesisRng>,
+    time_limit: Option<Duration>,
+    templates: Option<&TemplateRegistry>,
+) -> Result<(TestResult, Interrupt)>
+where
+    D::Session: bombadil::driver::InterfaceSession<
+            Action = BrowserAction,
+            ActionTemplate = BrowserActionTemplate,
+        >,
+    <D::Session as bombadil::driver::InterfaceSession>::State:
+        AsRef<bombadil_browser::browser::state::CapturedState>,
+{
+    let interrupt = Interrupt::install()?;
 
     bombadil_browser::runner::launch(
-        run_id,
-        origin,
-        specification,
-        browser_options,
-        debugger_options,
-        blocks,
+        driver,
+        verifier,
+        &mut strategy,
         trace_writer,
         templates,
-        interrupted,
-        &mut strategy,
+        interrupt.flag(),
+        time_limit,
     )
+    .map(|result| (result, interrupt))
 }
 
 fn browser_shrink(
-    target: TargetOptions,
+    target: ChromeTargetOptions,
     shrink_options: ShrinkOptions,
     launch_options: ManagedBrowserOptions,
     downloads: TempDir,
@@ -1178,7 +1244,8 @@ fn browser_shrink(
     // Check the trace before looking for a browser to run it in.
     let options = shrink_options.resolve(browser_trace::load_trace_actions)?;
     let debugger_options = launch_options.debugger_options()?;
-    let specification = load_specification(&target);
+    let specification =
+        load_specification(target.common.specification_file.as_ref());
     let browser_options =
         browser_options_from_target(&target, downloads.path())?;
     let allow_urls = browser_options.allow_urls.clone();
@@ -1186,7 +1253,7 @@ fn browser_shrink(
     let specification_bundle: Arc<str> =
         Arc::from(bundle(".", &specification.module_specifier)?);
     let driver = Arc::new(BrowserDriver {
-        origin: target.origin.url.clone(),
+        origin: target.common.origin.url.clone(),
         browser_options,
         debugger_options,
         specification_bundle: specification_bundle.clone(),
@@ -1223,7 +1290,7 @@ fn browser_shrink(
         "Inspect the shrunk trace using:\n\n  {}\n",
         styled::italic(format_args!(
             "bombadil browser inspect {}",
-            options.output_path.display()
+            shell_quote(&options.output_path.to_string_lossy())
         ))
     );
     Ok(())
@@ -1413,6 +1480,35 @@ mod tests {
         }
     }
 
+    #[test]
+    fn reproduce_preserves_javascript_instrumentation() {
+        let parse = |args: Vec<String>| {
+            let cli = crate::Cli::parse_from(args);
+            let crate::Command::Browser {
+                command: BrowserCommand::Test { shared, .. },
+            } = cli.command
+            else {
+                unreachable!()
+            };
+            shared.target.common
+        };
+        for mode in ["", "files", "inline", "files,inline"] {
+            let target = parse(shell_words(&format!(
+                "bombadil browser test https://example.com --instrument-javascript '{mode}'"
+            )));
+            let options = browser_options(&target, Path::new("."), "").unwrap();
+            let command = reproduce_command("browser test", &target, &options);
+            let replay = parse(shell_words(&format!(
+                "bombadil {}",
+                command.args.join(" ")
+            )));
+            assert_eq!(
+                replay.instrument_javascript,
+                target.instrument_javascript
+            );
+        }
+    }
+
     fn coverage_components(
         argument: String,
     ) -> Result<Option<Vec<String>>, clap::Error> {
@@ -1429,7 +1525,10 @@ mod tests {
         else {
             unreachable!()
         };
-        assert_eq!(shared.target.origin.url.as_str(), "https://example.com/");
+        assert_eq!(
+            shared.target.common.origin.url.as_str(),
+            "https://example.com/"
+        );
         Ok(shared.coverage_components)
     }
 

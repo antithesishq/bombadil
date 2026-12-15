@@ -2,7 +2,7 @@ use std::{borrow::Cow, path::PathBuf};
 
 use anyhow::Result;
 use bombadil::{
-    driver::{OutputWriter, RunId, TraceWriter},
+    driver::{InterfaceSession, OutputWriter, RunId, RunState, TraceWriter},
     model::{Picked, StepError, StepModel, TraceError},
     specification::domain::Snapshot,
     tree::Leaves,
@@ -13,10 +13,9 @@ use bombadil_trace::{TraceDriver, TraceFileWriter};
 use crate::{
     browser::{
         actions::{BrowserAction, BrowserActionTemplate},
-        state::BrowserState,
+        state::{CapturedState, PendingScreenshot},
     },
     convert::ToSchema,
-    driver::BrowserSession,
     trace::{PropertyViolation, TraceEntry},
 };
 
@@ -25,7 +24,14 @@ pub struct FileOutputWriter {
     pub overwrite: bool,
 }
 
-impl OutputWriter<BrowserSession> for FileOutputWriter {
+impl<S> OutputWriter<S> for FileOutputWriter
+where
+    S: InterfaceSession<
+            Action = BrowserAction,
+            ActionTemplate = BrowserActionTemplate,
+        >,
+    S::State: AsRef<CapturedState>,
+{
     type TraceWriter = FileTraceWriter;
 
     fn trace_writer(&mut self, run_id: RunId) -> Result<Self::TraceWriter> {
@@ -55,36 +61,51 @@ impl FileTraceWriter {
     }
 }
 
-impl TraceWriter<BrowserSession> for FileTraceWriter {
+impl<S> TraceWriter<S> for FileTraceWriter
+where
+    S: InterfaceSession<
+            Action = BrowserAction,
+            ActionTemplate = BrowserActionTemplate,
+        >,
+    S::State: AsRef<CapturedState>,
+{
     fn write(
         &mut self,
-        state: &BrowserState,
+        state: &S::State,
         snapshots: &[Snapshot],
         violations: &[PropertyViolation],
         actions_available: &Leaves<'_, BrowserActionTemplate>,
         action_previous: Option<&Picked<BrowserAction>>,
     ) -> Result<()> {
-        let screenshot = state.screenshot.get()?;
+        let captured = state.as_ref();
+        let screenshot = captured
+            .screenshot
+            .as_deref()
+            .map(PendingScreenshot::get)
+            .transpose()?;
         let last_action = action_previous.map(|picked| &picked.action);
         let model = StepModel::new(
             actions_available,
             action_previous.map(|picked| picked.template),
         );
         let entry = TraceEntry {
-            timestamp: state.timestamp,
-            url: Cow::Borrowed(&state.url),
+            timestamp: state.timestamp(),
+            url: Cow::Borrowed(&captured.url),
             action: last_action.map(Cow::Borrowed),
-            screenshot: screenshot.format.extension(),
+            screenshot: screenshot
+                .map_or("", |screenshot| screenshot.format.extension()),
             snapshots: Cow::Borrowed(snapshots),
             violations: Cow::Borrowed(violations),
-            resources: Cow::Borrowed(&state.resources),
+            resources: Cow::Borrowed(&captured.resources),
             actions_available: Cow::Borrowed(&model.actions_available),
             action_taken: model.action_taken,
-            branches: Cow::Borrowed(&state.coverage.branches),
+            branches: Cow::Borrowed(&captured.coverage.branches),
         };
         // The screenshot is shared with the state, not copied.
-        self.trace
-            .write_state(entry.to_schema(), Some(screenshot.data.clone()))
+        self.trace.write_state(
+            entry.to_schema(),
+            screenshot.map(|screenshot| screenshot.data.clone()),
+        )
     }
 
     fn write_error(

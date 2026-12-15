@@ -13,16 +13,15 @@
   <body>
     <h1>Download Test</h1>
     <a href="/test-file" id="download-link">Download File</a>
-    <div id="message"></div>
-
     <script>
       const link = document.getElementById("download-link");
-      const messageDiv = document.getElementById("message");
-
-      link.addEventListener("click", (event) => {
-        <!-- event.preventDefault(); -->
-        messageDiv.textContent = "you have downloaded the file";
-      });
+      async function checkDownload() {
+        const response = await fetch("/downloaded", { cache: "no-store" })
+          .catch(() => null);
+        if (response?.ok) document.title = await response.text();
+        else setTimeout(checkDownload, 50);
+      }
+      link.addEventListener("click", checkDownload, { once: true });
     </script>
   </body>
 </html>

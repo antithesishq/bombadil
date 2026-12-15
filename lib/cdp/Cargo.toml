@@ -14,10 +14,9 @@ cdp_types = { path = "types" }
 env_logger.workspace = true
 hotpath.workspace = true
 log.workspace = true
-mio.workspace = true
+browser-transport = { path = "../browser-transport" }
 serde_json.workspace = true
 serde.workspace = true
-stdx = { path = "../stdx" }
 tungstenite.workspace = true
 
 [dev-dependencies]

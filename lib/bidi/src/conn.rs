@@ -1,34 +1,21 @@
-// The WebSocket worker is adapted from `lib/cdp`.
-
+use browser_transport::{
+    CallsInFlight, Reply, ResponsePayload, Transport, range_in_frame,
+    text_frame,
+};
 use std::borrow::Cow;
-use std::collections::HashMap;
 use std::fmt;
-use std::io::ErrorKind;
 use std::marker::PhantomData;
-use std::net::TcpStream;
-use std::ops::Range;
-use std::os::fd::{AsRawFd, RawFd};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::thread;
 use std::time::{Duration, Instant};
+use tungstenite::{Message as WsMessage, client::IntoClientRequest};
 
+use crate::events::{EventMessage, Events, Subscribers};
 use anyhow::{Context, Result, anyhow, bail};
 use crossbeam_channel as mpmc;
-use mio::unix::SourceFd;
-use mio::{Events as MioEvents, Interest, Poll, Token, Waker};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
-use tungstenite::client::{IntoClientRequest, connect_with_config};
-use tungstenite::protocol::WebSocketConfig;
-use tungstenite::stream::MaybeTlsStream;
-use tungstenite::{Message as WsMessage, Utf8Bytes, WebSocket};
-
-use crate::events::{EventMessage, Events, Subscribers};
-
-const WEBSOCKET: Token = Token(0);
-const COMMANDS: Token = Token(1);
 
 /// How long a command's response may take unless the caller says otherwise.
 pub const RESPONSE_TIMEOUT: Duration = Duration::from_secs(5);
@@ -40,11 +27,11 @@ pub trait Command: Serialize {
 }
 
 /// The result of commands that return nothing.
-#[derive(Debug, Clone, Copy, Default, Deserialize)]
+#[derive(Debug, Deserialize)]
 pub struct Empty {}
 
 /// An error response from the browser.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, PartialEq)]
 pub struct CommandError {
     /// The error code, e.g. `no such frame`.
     pub error: String,
@@ -68,10 +55,14 @@ pub struct Connection {
 impl Connection {
     #[hotpath::measure]
     pub fn connect(url: impl IntoClientRequest) -> Result<Self> {
-        let (inner, events) = ConnectionInner::connect(url)?;
+        let (transport, subscribers) =
+            Transport::connect(url, handle_message, Subscribers::close)?;
         Ok(Connection {
-            inner: Arc::new(inner),
-            events,
+            inner: Arc::new(ConnectionInner {
+                id_next: AtomicU64::new(0),
+                transport,
+            }),
+            events: Events { subscribers },
         })
     }
 
@@ -112,13 +103,13 @@ impl Connection {
     /// The browser is about to close the connection, e.g. as the session
     /// ends, so that is not an error.
     pub fn expect_close(&self) {
-        self.inner.closing.store(true, Ordering::SeqCst);
+        self.inner.transport.expect_close();
     }
 
     #[hotpath::measure]
     pub fn close(&self) -> Result<()> {
         self.events.close();
-        self.inner.close()
+        self.inner.transport.close()
     }
 }
 
@@ -136,7 +127,7 @@ impl<C: Command> PendingResponse<C> {
     #[hotpath::measure]
     pub fn wait(self) -> Result<C::Response> {
         let payload = match self.reply_rx.recv_deadline(self.deadline) {
-            Ok(reply) => {
+            Ok((_, reply)) => {
                 reply.with_context(|| format!("{} failed", C::METHOD))?
             }
             Err(mpmc::RecvTimeoutError::Timeout) => {
@@ -152,128 +143,34 @@ impl<C: Command> PendingResponse<C> {
     }
 }
 
-type Reply = Result<ResponsePayload>;
-
-/// Keeps the received frame alive until the caller decodes its result.
-#[derive(Debug)]
-struct ResponsePayload {
-    text: Utf8Bytes,
-    range: Range<usize>,
-}
-
-impl ResponsePayload {
-    fn new(text: Utf8Bytes, result: Option<Range<usize>>) -> Self {
-        match result {
-            Some(range) => Self { text, range },
-            None => Self {
-                text: Utf8Bytes::from_static("{}"),
-                range: 0..2,
-            },
-        }
-    }
-
-    fn get(&self) -> &str {
-        &self.text.as_str()[self.range.clone()]
-    }
-}
-
-// A borrowed RawValue is a subslice of the frame it was parsed from.
-fn range_in_frame(text: &str, value: &RawValue) -> Range<usize> {
-    let start = value.get().as_ptr() as usize - text.as_ptr() as usize;
-    start..start + value.get().len()
-}
-
 #[derive(Serialize)]
-struct Call {
+struct Call<'a, C: Serialize> {
     id: u64,
     method: &'static str,
-    params: serde_json::Value,
+    params: &'a C,
 }
 
 #[derive(Debug)]
 struct ConnectionInner {
     id_next: AtomicU64,
-    worker_tx: mpmc::Sender<WorkerRequest>,
-    commands_waker: Arc<Waker>,
-    close_state: Mutex<CloseState>,
-    closing: Arc<AtomicBool>,
-}
-
-#[derive(Debug)]
-struct CloseState {
-    handle: Option<thread::JoinHandle<()>>,
-    closed: bool,
+    transport: Transport<u64>,
 }
 
 impl ConnectionInner {
-    fn connect(url: impl IntoClientRequest) -> Result<(Self, Events)> {
-        let config = WebSocketConfig::default()
-            .max_message_size(None)
-            .max_frame_size(None);
-        let (mut ws, _response) = connect_with_config(url, Some(config), 3)?;
-        let fd_raw = match ws.get_mut() {
-            MaybeTlsStream::Plain(stream) => {
-                stream.set_nodelay(true)?;
-                stream.set_nonblocking(true)?;
-                stream.as_raw_fd()
-            }
-            _ => bail!("unsupported stream type"),
-        };
-
-        let poll = Poll::new()?;
-        poll.registry().register(
-            &mut SourceFd(&fd_raw),
-            WEBSOCKET,
-            Interest::READABLE,
-        )?;
-        let commands_waker = Arc::new(Waker::new(poll.registry(), COMMANDS)?);
-
-        let (worker_tx, worker_rx) = mpmc::bounded(16);
-        let subscribers = Arc::new(Mutex::new(Subscribers::default()));
-
-        let closing = Arc::new(AtomicBool::new(false));
-        let handle = {
-            let subscribers = subscribers.clone();
-            let closing = closing.clone();
-            thread::spawn(move || {
-                supervise_worker(&subscribers, &closing, || {
-                    websocket_worker(ws, poll, worker_rx, subscribers.clone())
-                });
-            })
-        };
-
-        Ok((
-            Self {
-                id_next: AtomicU64::new(0),
-                worker_tx,
-                commands_waker,
-                close_state: Mutex::new(CloseState {
-                    handle: Some(handle),
-                    closed: false,
-                }),
-                closing,
-            },
-            Events { subscribers },
-        ))
-    }
-
-    fn call<C: Command>(&self, command: &C) -> Result<Call> {
-        Ok(Call {
-            id: self.id_next.fetch_add(1, Ordering::Relaxed),
+    fn encode_call<C: Command>(&self, command: &C) -> Result<(u64, String)> {
+        let id = self.id_next.fetch_add(1, Ordering::Relaxed);
+        let payload = serde_json::to_string(&Call {
+            id,
             method: C::METHOD,
-            params: serde_json::to_value(command)?,
-        })
+            params: command,
+        })?;
+        Ok((id, payload))
     }
 
     fn post<C: Command>(&self, command: C) -> Result<()> {
-        let call = self.call(&command)?;
-        log::debug!("posting {} ({})", C::METHOD, call.id);
-        self.worker_tx.send(WorkerRequest::Send {
-            call,
-            reply_tx: None,
-        })?;
-        self.commands_waker.wake()?;
-        Ok(())
+        let (id, payload) = self.encode_call(&command)?;
+        log::debug!("posting {} ({id})", C::METHOD);
+        self.transport.post(id, payload)
     }
 
     fn request<C: Command>(
@@ -285,195 +182,18 @@ impl ConnectionInner {
         let deadline = now
             .checked_add(timeout)
             .unwrap_or(now + Duration::from_secs(60 * 60 * 24));
-        let call = self.call(&command)?;
-        log::debug!("sending {} ({})", C::METHOD, call.id);
-        let (reply_tx, reply_rx) = mpmc::bounded(1);
-        self.worker_tx
-            .send_deadline(
-                WorkerRequest::Send {
-                    call,
-                    reply_tx: Some(reply_tx),
-                },
-                deadline,
-            )
+        let (id, payload) = self.encode_call(&command)?;
+        log::debug!("sending {} ({id})", C::METHOD);
+        let reply_rx = self
+            .transport
+            .request(id, payload, deadline)
             .with_context(|| format!("send failed for {}", C::METHOD))?;
-        self.commands_waker.wake()?;
         Ok(PendingResponse {
             deadline,
             reply_rx,
             command: PhantomData,
         })
     }
-
-    fn close(&self) -> Result<()> {
-        let mut state = self
-            .close_state
-            .lock()
-            .expect("couldn't acquire lock for close state");
-        if state.closed {
-            return Ok(());
-        }
-        log::debug!("closing BiDi websocket");
-        self.closing.store(true, Ordering::SeqCst);
-        let _ = self.worker_tx.send(WorkerRequest::Close);
-        let _ = self.commands_waker.wake();
-        if let Some(handle) = state.handle.take() {
-            handle.join().expect("websocket worker panicked");
-        }
-        state.closed = true;
-        Ok(())
-    }
-}
-
-impl Drop for ConnectionInner {
-    fn drop(&mut self) {
-        let _ = self.close();
-    }
-}
-
-fn supervise_worker(
-    subscribers: &Arc<Mutex<Subscribers>>,
-    closing: &AtomicBool,
-    worker: impl FnOnce() -> Result<()>,
-) {
-    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(worker));
-    let error = match result {
-        Ok(Ok(())) => None,
-        Ok(Err(error)) if closing.load(Ordering::SeqCst) => {
-            log::debug!("websocket closed: {error:#}");
-            None
-        }
-        Ok(Err(error)) => Some(format!("{error:#}")),
-        Err(_) => Some("websocket worker panicked".to_string()),
-    };
-    subscribers
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .close(error.clone());
-    subscribers.clear_poison();
-    if let Some(error) = error {
-        log::error!("websocket worker died: {error}");
-    }
-}
-
-enum WorkerRequest {
-    Send {
-        call: Call,
-        reply_tx: Option<mpmc::Sender<Reply>>,
-    },
-    Close,
-}
-
-type CallsInFlight = HashMap<u64, Option<mpmc::Sender<Reply>>>;
-
-enum DrainResult {
-    Continue,
-    Shutdown,
-}
-
-fn calls_drain(
-    ws: &mut WebSocket<MaybeTlsStream<TcpStream>>,
-    requests_rx: &mpmc::Receiver<WorkerRequest>,
-    calls_in_flight: &mut CallsInFlight,
-) -> Result<DrainResult> {
-    loop {
-        match requests_rx.try_recv() {
-            Ok(WorkerRequest::Send { call, reply_tx }) => {
-                let reply_error = |reply_tx: &Option<mpmc::Sender<Reply>>,
-                                   error| {
-                    if let Some(tx) = reply_tx {
-                        let _ = tx.send(Err(error));
-                    } else {
-                        log::error!("posted command failed: {error:#}");
-                    }
-                };
-                let payload = match serde_json::to_string(&call) {
-                    Ok(payload) => payload,
-                    Err(error) => {
-                        reply_error(&reply_tx, error.into());
-                        continue;
-                    }
-                };
-                if let Err(error) =
-                    write_nonblocking(ws, WsMessage::text(payload))
-                {
-                    let message = format!("{error:#}");
-                    reply_error(&reply_tx, anyhow!(message.clone()));
-                    bail!("failed writing call {}: {message}", call.id);
-                }
-                calls_in_flight.insert(call.id, reply_tx);
-            }
-            Ok(WorkerRequest::Close) => {
-                match ws.close(None) {
-                    Ok(()) => {}
-                    Err(error) if is_retryable(&error) => {}
-                    Err(error) => return Err(error.into()),
-                }
-                return Ok(DrainResult::Shutdown);
-            }
-            Err(mpmc::TryRecvError::Empty) => {
-                return Ok(DrainResult::Continue);
-            }
-            Err(mpmc::TryRecvError::Disconnected) => {
-                bail!("command channel closed unexpectedly");
-            }
-        }
-    }
-}
-
-fn is_retryable(error: &tungstenite::Error) -> bool {
-    matches!(
-        error,
-        tungstenite::Error::Io(error)
-            if error.kind() == ErrorKind::WouldBlock
-                || error.kind() == ErrorKind::TimedOut
-    )
-}
-
-#[hotpath::measure]
-fn write_nonblocking(
-    ws: &mut WebSocket<MaybeTlsStream<TcpStream>>,
-    message: WsMessage,
-) -> Result<()> {
-    match ws.write(message) {
-        Ok(()) => Ok(()),
-        // Tungstenite retains the frame after an I/O failure. Writable
-        // readiness will drive `flush` again.
-        Err(error) if is_retryable(&error) => Ok(()),
-        Err(error) => Err(error.into()),
-    }
-}
-
-/// Returns whether a write is still pending.
-#[hotpath::measure]
-fn flush_nonblocking(
-    ws: &mut WebSocket<MaybeTlsStream<TcpStream>>,
-) -> Result<bool> {
-    match ws.flush() {
-        Ok(()) => Ok(false),
-        Err(error) if is_retryable(&error) => Ok(true),
-        Err(error) => Err(error.into()),
-    }
-}
-
-fn set_write_interest(
-    poll: &Poll,
-    fd_raw: RawFd,
-    registered: &mut bool,
-    write_pending: bool,
-) -> Result<()> {
-    if *registered == write_pending {
-        return Ok(());
-    }
-    let interest = if write_pending {
-        Interest::READABLE.add(Interest::WRITABLE)
-    } else {
-        Interest::READABLE
-    };
-    poll.registry()
-        .reregister(&mut SourceFd(&fd_raw), WEBSOCKET, interest)?;
-    *registered = write_pending;
-    Ok(())
 }
 
 #[derive(Deserialize)]
@@ -496,19 +216,11 @@ struct Envelope<'a> {
 #[hotpath::measure]
 fn handle_message(
     message: WsMessage,
-    calls_in_flight: &mut CallsInFlight,
-    subscribers: &Arc<Mutex<Subscribers>>,
+    calls_in_flight: &mut CallsInFlight<u64>,
+    subscribers: &Mutex<Subscribers>,
 ) -> Result<()> {
-    let text = match message {
-        WsMessage::Text(text) => text,
-        // Tungstenite queues Pong replies automatically while reading.
-        WsMessage::Ping(_) | WsMessage::Pong(_) => return Ok(()),
-        WsMessage::Close(_) => {
-            bail!("the websocket connection was closed by the peer")
-        }
-        other @ (WsMessage::Binary(_) | WsMessage::Frame(_)) => {
-            bail!("received unexpected ws message: {other:?}")
-        }
+    let Some(text) = text_frame(message)? else {
+        return Ok(());
     };
     let text_str = text.as_str();
     let envelope: Envelope<'_> = serde_json::from_str(text_str)
@@ -526,10 +238,12 @@ fn handle_message(
                 log::warn!("ignoring event without params: {text_str}");
                 return Ok(());
             };
-            subscribers.dispatch(EventMessage {
-                method: envelope.method.as_ref().into(),
-                params: params.to_owned(),
-            });
+            let params_range = range_in_frame(text_str, params);
+            let method = envelope.method.as_ref().into();
+            subscribers.dispatch(
+                &envelope.method,
+                EventMessage::new(method, text.clone(), params_range),
+            );
         }
         kind @ ("success" | "error") => {
             let reply = if kind == "success" {
@@ -554,11 +268,13 @@ fn handle_message(
             };
             match (reply_tx, reply) {
                 (Some(reply_tx), Ok(range)) => {
-                    let _ =
-                        reply_tx.send(Ok(ResponsePayload::new(text, range)));
+                    let _ = reply_tx.send((
+                        Instant::now(),
+                        Ok(ResponsePayload::new(text, range, "{}")),
+                    ));
                 }
                 (Some(reply_tx), Err(error)) => {
-                    let _ = reply_tx.send(Err(error.into()));
+                    let _ = reply_tx.send((Instant::now(), Err(error.into())));
                 }
                 (None, Ok(_)) => {}
                 (None, Err(error)) => {
@@ -571,133 +287,11 @@ fn handle_message(
     Ok(())
 }
 
-fn websocket_worker(
-    ws: WebSocket<MaybeTlsStream<TcpStream>>,
-    poll: Poll,
-    requests_rx: mpmc::Receiver<WorkerRequest>,
-    subscribers: Arc<Mutex<Subscribers>>,
-) -> Result<()> {
-    let mut calls_in_flight: CallsInFlight = HashMap::new();
-    let result =
-        worker_loop(ws, poll, requests_rx, subscribers, &mut calls_in_flight);
-    // Tell the waiting callers why they get no response.
-    if let Err(error) = &result {
-        for reply_tx in calls_in_flight.into_values().flatten() {
-            let _ = reply_tx.send(Err(anyhow!("{error:#}")));
-        }
-    }
-    result
-}
-
-/// Acknowledges what was received without the kernel's usual delay. Firefox
-/// leaves Nagle's algorithm on, so a response sent right after an event
-/// would otherwise wait some 40 milliseconds for the event's acknowledgement.
-#[cfg(target_os = "linux")]
-fn acknowledge_now(fd: RawFd) {
-    let enabled: libc::c_int = 1;
-    // SAFETY: the option value is a c_int that outlives the call.
-    let result = unsafe {
-        libc::setsockopt(
-            fd,
-            libc::IPPROTO_TCP,
-            libc::TCP_QUICKACK,
-            (&raw const enabled).cast(),
-            size_of::<libc::c_int>() as libc::socklen_t,
-        )
-    };
-    if result != 0 {
-        log::debug!(
-            "could not set TCP_QUICKACK: {}",
-            std::io::Error::last_os_error()
-        );
-    }
-}
-
-#[cfg(not(target_os = "linux"))]
-fn acknowledge_now(_fd: RawFd) {}
-
-fn worker_loop(
-    mut ws: WebSocket<MaybeTlsStream<TcpStream>>,
-    mut poll: Poll,
-    requests_rx: mpmc::Receiver<WorkerRequest>,
-    subscribers: Arc<Mutex<Subscribers>>,
-    calls_in_flight: &mut CallsInFlight,
-) -> Result<()> {
-    let mut mio_events = MioEvents::with_capacity(16);
-    let fd_raw = match ws.get_ref() {
-        MaybeTlsStream::Plain(stream) => stream.as_raw_fd(),
-        _ => bail!("unsupported stream type"),
-    };
-    let mut write_interest_registered = false;
-
-    loop {
-        if matches!(
-            calls_drain(&mut ws, &requests_rx, calls_in_flight)?,
-            DrainResult::Shutdown
-        ) {
-            return Ok(());
-        }
-        let mut write_pending = flush_nonblocking(&mut ws)?;
-        set_write_interest(
-            &poll,
-            fd_raw,
-            &mut write_interest_registered,
-            write_pending,
-        )?;
-
-        match poll.poll(&mut mio_events, None) {
-            Ok(()) => {}
-            Err(error) if error.kind() == ErrorKind::Interrupted => continue,
-            Err(error) => return Err(error.into()),
-        }
-
-        for event in mio_events.iter() {
-            match event.token() {
-                COMMANDS => {
-                    if matches!(
-                        calls_drain(&mut ws, &requests_rx, calls_in_flight,)?,
-                        DrainResult::Shutdown
-                    ) {
-                        return Ok(());
-                    }
-                    write_pending = flush_nonblocking(&mut ws)?;
-                }
-                WEBSOCKET => {
-                    if event.is_writable() {
-                        write_pending = flush_nonblocking(&mut ws)?;
-                    }
-                    if event.is_readable() {
-                        loop {
-                            match ws.read() {
-                                Ok(message) => handle_message(
-                                    message,
-                                    calls_in_flight,
-                                    &subscribers,
-                                )?,
-                                Err(error) if is_retryable(&error) => break,
-                                Err(error) => return Err(error.into()),
-                            }
-                        }
-                        acknowledge_now(fd_raw);
-                        write_pending = flush_nonblocking(&mut ws)?;
-                    }
-                }
-                _ => {}
-            }
-
-            set_write_interest(
-                &poll,
-                fd_raw,
-                &mut write_interest_registered,
-                write_pending,
-            )?;
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use std::net::TcpListener;
+    use std::sync::atomic::AtomicBool;
+    use std::thread;
 
     use hegel::TestCase;
     use hegel::generators::{booleans, integers, text};
@@ -756,8 +350,48 @@ mod tests {
         }
     }
 
-    fn server() -> (String, Server) {
+    #[test]
+    fn connects_to_ipv6_literal() {
+        let (url, server) = server("[::1]:0");
+        let connection = Connection::connect(format!("{url}/session")).unwrap();
+        connection
+            .post(Echo {
+                payload: "ipv6".into(),
+            })
+            .unwrap();
+        assert_eq!(server.read()["params"]["payload"], "ipv6");
+    }
+
+    #[test]
+    fn follows_websocket_redirects() {
+        use std::io::{BufRead, BufReader, Write};
+
+        let (url, server) = server("127.0.0.1:0");
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let start = format!("ws://{}/start", listener.local_addr().unwrap());
+        let redirect = thread::spawn(move || {
+            for location in ["/next".to_owned(), format!("{url}/session")] {
+                let (mut stream, _) = listener.accept().unwrap();
+                for line in BufReader::new(&stream).lines() {
+                    if line.unwrap().is_empty() {
+                        break;
+                    }
+                }
+                write!(stream, "HTTP/1.1 307 Temporary Redirect\r\nLocation: {location}\r\nContent-Length: 0\r\n\r\n").unwrap();
+            }
+        });
+        let connection = Connection::connect(start).unwrap();
+        redirect.join().unwrap();
+        connection
+            .post(Echo {
+                payload: "redirected".into(),
+            })
+            .unwrap();
+        assert_eq!(server.read()["params"]["payload"], "redirected");
+    }
+
+    fn server(bind: &str) -> (String, Server) {
+        let listener = TcpListener::bind(bind).unwrap();
         let address = listener.local_addr().unwrap();
         let (steps_tx, steps_rx) = mpmc::unbounded();
         let (frames_tx, frames_rx) = mpmc::unbounded();
@@ -789,7 +423,7 @@ mod tests {
 
     #[hegel::test]
     fn routes_responses_and_events(tc: TestCase) {
-        let (url, server) = server();
+        let (url, server) = server("127.0.0.1:0");
         let connection = Connection::connect(url).unwrap();
         let ticks = connection.events.methods([Ticked::METHOD]);
 
@@ -892,7 +526,7 @@ mod tests {
 
     #[test]
     fn peer_closing_fails_pending_requests() {
-        let (url, server) = server();
+        let (url, server) = server("127.0.0.1:0");
         let connection = Connection::connect(url).unwrap();
         let events = connection.events.methods([Ticked::METHOD]);
         let response = connection
@@ -910,5 +544,72 @@ mod tests {
         assert!(error.contains("test.echo failed"), "{error}");
         assert!(events.recv_timeout(Duration::from_secs(5)).is_err());
         assert!(connection.events.close_error().is_some());
+    }
+
+    #[test]
+    fn lone_surrogates_in_frames_are_replaced() {
+        let mut in_flight = CallsInFlight::default();
+        let subscribers = Arc::new(Mutex::new(Subscribers::default()));
+        let events = Events {
+            subscribers: Arc::clone(&subscribers),
+        }
+        .methods(["log.entryAdded"]);
+
+        let lone_error = r#"{"type":"error","id":0,"error":"javascript error","message":"\ud83d"}"#;
+        handle_message(
+            WsMessage::text(lone_error),
+            &mut in_flight,
+            &subscribers,
+        )
+        .unwrap();
+
+        let lone_event = r#"{"type":"event","method":"log.entryAdded","params":{"type":"console","level":"error","source":{},"text":"\ud83d","timestamp":1,"args":[{"type":"string","value":"\ud83d"}]}}"#;
+        handle_message(
+            WsMessage::text(lone_event),
+            &mut in_flight,
+            &subscribers,
+        )
+        .unwrap();
+        let msg = events.recv_timeout(Duration::from_secs(1)).unwrap();
+        let crate::protocol::log::EntryAdded(entry) = msg
+            .parse::<crate::protocol::log::EntryAdded>()
+            .unwrap()
+            .unwrap();
+        assert_eq!(entry.text.as_deref(), Some("\u{fffd}"));
+    }
+
+    #[test]
+    fn close_completes_under_continuous_event_flood() {
+        let stop = Arc::new(AtomicBool::new(false));
+        let stop_srv = Arc::clone(&stop);
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("ws://{}", listener.local_addr().unwrap());
+        let srv = thread::spawn(move || {
+            let (stream, _) = listener.accept().unwrap();
+            let mut ws = tungstenite::accept(stream).unwrap();
+            while !stop_srv.load(Ordering::Relaxed) {
+                if ws
+                    .send(WsMessage::text(
+                        r#"{"type":"event","method":"test.flood","params":{}}"#,
+                    ))
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        });
+        let conn = Connection::connect(url).unwrap();
+        thread::sleep(Duration::from_millis(20));
+        let (done_tx, done_rx) = mpmc::bounded(1);
+        let closer = thread::spawn(move || {
+            let _ = done_tx.send(conn.close());
+        });
+        let closed = done_rx.recv_timeout(Duration::from_secs(2));
+        stop.store(true, Ordering::Relaxed);
+        let _ = srv.join();
+        let _ = closer.join();
+        closed
+            .expect("Connection::close() hung under event flood")
+            .unwrap();
     }
 }

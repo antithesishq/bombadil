@@ -47,6 +47,13 @@ pub struct BrowserState {
     call_frame_id: CallFrameId,
 
     pub generation: Generation,
+    pub captured: CapturedState,
+    pub media_queries: Vec<MediaQuery>,
+    pub hashes: BTreeMap<String, u64>,
+}
+
+#[derive(Debug)]
+pub struct CapturedState {
     pub timestamp: SystemTime,
     pub url: Url,
     pub title: String,
@@ -55,19 +62,23 @@ pub struct BrowserState {
     pub navigation_history: NavigationHistory,
     pub exceptions: Vec<Exception>,
     pub coverage: Coverage,
-    pub screenshot: Arc<PendingScreenshot>,
+    pub screenshot: Option<Arc<PendingScreenshot>>,
     pub resources: Resources,
-    pub media_queries: Vec<MediaQuery>,
-    pub hashes: BTreeMap<String, u64>,
 }
 
 impl RunState for BrowserState {
     fn timestamp(&self) -> bombadil_schema::Time {
-        Time::from_system_time(self.timestamp)
+        Time::from_system_time(self.captured.timestamp)
     }
 
     fn hashes(&self) -> &BTreeMap<String, u64> {
         &self.hashes
+    }
+}
+
+impl AsRef<CapturedState> for BrowserState {
+    fn as_ref(&self) -> &CapturedState {
+        &self.captured
     }
 }
 
@@ -337,7 +348,7 @@ impl PendingScreenshot {
     }
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Resources {
     pub js_heap_used: u64,
     pub js_heap_total: u64,
@@ -352,26 +363,45 @@ pub struct Resources {
 }
 
 impl Resources {
-    pub fn from_metrics(metrics: &[performance::Metric]) -> Self {
-        let get = |name: &str| -> f64 {
-            metrics
-                .iter()
-                .rev()
-                .find(|m| m.name == name)
-                .map_or(0.0, |m| m.value)
+    pub fn from_metric_pairs<'a>(
+        metrics: impl IntoIterator<Item = (&'a str, f64)>,
+    ) -> Self {
+        let mut resources = Self {
+            js_heap_used: 0,
+            js_heap_total: 0,
+            dom_nodes: 0,
+            documents: 0,
+            js_event_listeners: 0,
+            layout_objects: 0,
+            timestamp: 0.0,
+            thread_time: 0.0,
+            task_duration: 0.0,
+            script_duration: 0.0,
         };
-        Self {
-            js_heap_used: get("JSHeapUsedSize") as u64,
-            js_heap_total: get("JSHeapTotalSize") as u64,
-            dom_nodes: get("Nodes") as u64,
-            documents: get("Documents") as u64,
-            js_event_listeners: get("JSEventListeners") as u64,
-            layout_objects: get("LayoutObjects") as u64,
-            timestamp: get("Timestamp"),
-            thread_time: get("ThreadTime"),
-            task_duration: get("TaskDuration"),
-            script_duration: get("ScriptDuration"),
+        for (name, value) in metrics {
+            match name {
+                "JSHeapUsedSize" => resources.js_heap_used = value as u64,
+                "JSHeapTotalSize" => resources.js_heap_total = value as u64,
+                "Nodes" => resources.dom_nodes = value as u64,
+                "Documents" => resources.documents = value as u64,
+                "JSEventListeners" => {
+                    resources.js_event_listeners = value as u64
+                }
+                "LayoutObjects" => resources.layout_objects = value as u64,
+                "Timestamp" => resources.timestamp = value,
+                "ThreadTime" => resources.thread_time = value,
+                "TaskDuration" => resources.task_duration = value,
+                "ScriptDuration" => resources.script_duration = value,
+                _ => {}
+            }
         }
+        resources
+    }
+
+    pub fn from_metrics(metrics: &[performance::Metric]) -> Self {
+        Self::from_metric_pairs(
+            metrics.iter().map(|m| (m.name.as_str(), m.value)),
+        )
     }
 
     /// Main-thread CPU utilization between two snapshots, as 0.0–1.0.
@@ -453,7 +483,7 @@ impl BrowserState {
         call_frame_id: &CallFrameId,
         console_entries: ConsoleEntries,
         exceptions: Vec<Exception>,
-        screenshot: Arc<PendingScreenshot>,
+        screenshot: Option<Arc<PendingScreenshot>>,
         generation: Generation,
     ) -> Result<Self> {
         log::trace!("BrowserState::current: requesting CDP state");
@@ -543,25 +573,27 @@ impl BrowserState {
         log::trace!("BrowserState::current: done");
         Ok(BrowserState {
             generation,
-            timestamp: SystemTime::now(),
             connection: connection.clone(),
             session_id: session_id.clone(),
             call_frame_id: call_frame_id.clone(),
-            url,
-            title: runtime_state.title,
-            content_type: runtime_state.content_type,
-            console_entries,
-            navigation_history,
-            exceptions,
-            coverage: Coverage {
-                branches: {
-                    let mut branches = runtime_state.branches;
-                    branches.sort_unstable();
-                    branches
+            captured: CapturedState {
+                timestamp: SystemTime::now(),
+                url,
+                title: runtime_state.title,
+                content_type: runtime_state.content_type,
+                console_entries,
+                navigation_history,
+                exceptions,
+                coverage: Coverage {
+                    branches: {
+                        let mut branches = runtime_state.branches;
+                        branches.sort_unstable();
+                        branches
+                    },
                 },
+                screenshot,
+                resources,
             },
-            screenshot,
-            resources,
             media_queries: MediaQuery::from_medias(media_queries_result.medias),
             hashes: BTreeMap::new(),
         })

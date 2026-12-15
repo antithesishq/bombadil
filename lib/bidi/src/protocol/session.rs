@@ -1,26 +1,19 @@
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use serde_json as json;
 
 use crate::Empty;
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Serialize)]
 pub struct New {
     pub capabilities: json::Value,
 }
-command!(New, "session.new", NewResult);
+command!(New, "session.new", Empty);
 
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct NewResult {
-    pub session_id: String,
-    pub capabilities: json::Value,
-}
-
-#[derive(Debug, Clone, Default, Serialize)]
+#[derive(Debug, Default, Serialize)]
 pub struct End {}
 command!(End, "session.end", Empty);
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Serialize)]
 pub struct Subscribe {
     pub events: Vec<&'static str>,
 }

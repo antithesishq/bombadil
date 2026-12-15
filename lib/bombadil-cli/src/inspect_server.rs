@@ -543,17 +543,17 @@ fn scan_states(
                 }
             })
         });
-        // Named by the scan and the state's index; a screenshot that
-        // can't be served gets a name without a format, which is not
-        // found.
         let url = match &location {
             Some(location) => format!(
                 "/api/screenshots/{generation}/{index}.{}",
                 location.format
             ),
             None => {
-                missing += 1;
-                format!("/api/screenshots/{generation}/{index}")
+                if !format.is_empty() || trace_state.payload_location.is_some()
+                {
+                    missing += 1;
+                }
+                String::new()
             }
         };
         let entry = match served_entry(metadata, &url) {
@@ -893,8 +893,6 @@ mod tests {
         });
     }
 
-    /// A state without a payload, or whose format bombadil doesn't write,
-    /// has a screenshot name that is not found.
     #[test]
     fn screenshots_that_cant_be_served_are_not_found() {
         let directory = tempfile::tempdir().unwrap();
@@ -905,20 +903,14 @@ mod tests {
                 (metadata("u", "jpeg"), None),
                 (metadata("u", "html"), Some(b"<script>")),
                 (metadata("u", ""), Some(b"image")),
+                (metadata("u", ""), None),
             ]),
         )
         .unwrap();
         let state = binary_state(&path);
         block_on(async {
             let urls = screenshot_urls(&state).await;
-            assert_eq!(
-                urls,
-                [
-                    "/api/screenshots/1/0",
-                    "/api/screenshots/1/1",
-                    "/api/screenshots/1/2"
-                ]
-            );
+            assert_eq!(urls, ["", "", "", ""]);
             for name in ["0", "0.jpeg", "1", "1.html", "2", "2."] {
                 assert_eq!(
                     binary_screenshot(&state, &path, "1", name).await.unwrap(),

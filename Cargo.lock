@@ -27,6 +27,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "alloc-no-stdlib"
+version = "2.0.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cc7bb162ec39d46ab1ca8c77bf72e890535becd1751bb45f64c597edb4c8c6b3"
+
+[[package]]
+name = "alloc-stdlib"
+version = "0.2.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0e76a019e91224d279006ff972f1e984179a6e9feb050adba6ce8274aef23195"
+dependencies = [
+ "alloc-no-stdlib",
+]
+
+[[package]]
 name = "allocator-api2"
 version = "0.2.21"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -263,12 +278,11 @@ name = "bidi"
 version = "0.8.1"
 dependencies = [
  "anyhow",
+ "browser-transport",
  "crossbeam-channel",
  "hegeltest",
  "hotpath",
- "libc",
  "log",
- "mio",
  "reqwest",
  "serde",
  "serde_json",
@@ -512,7 +526,6 @@ dependencies = [
 name = "bombadil-bidi"
 version = "0.8.1"
 dependencies = [
- "antithesis-fuzzer",
  "anyhow",
  "base64 0.22.1",
  "bidi",
@@ -520,10 +533,9 @@ dependencies = [
  "bombadil-browser",
  "bombadil-browser-keys",
  "bombadil-schema",
- "bombadil-trace",
- "cdp_protocol",
- "const_format",
+ "brotli-decompressor",
  "crossbeam-channel",
+ "flate2",
  "hegeltest",
  "hotpath",
  "libc",
@@ -534,60 +546,6 @@ dependencies = [
  "serde",
  "serde_json",
  "stdx",
- "tempfile",
- "url",
-]
-
-[[package]]
-name = "bombadil-bidi-bench"
-version = "0.8.1"
-dependencies = [
- "anyhow",
- "clap",
- "serde",
- "serde_json",
- "tempfile",
- "url",
-]
-
-[[package]]
-name = "bombadil-bidi-integration-tests"
-version = "0.8.1"
-dependencies = [
- "anyhow",
- "axum",
- "bombadil",
- "bombadil-bidi",
- "bombadil-browser",
- "bombadil-browser-integration-tests",
- "bombadil-schema",
- "crossbeam-channel",
- "env_logger",
- "futures-util",
- "log",
- "rand 0.10.2",
- "tempfile",
- "tokio",
- "tokio-stream",
- "tower-http",
- "url",
-]
-
-[[package]]
-name = "bombadil-bidi-oracle"
-version = "0.8.1"
-dependencies = [
- "anyhow",
- "bombadil",
- "bombadil-bidi",
- "bombadil-browser",
- "bombadil-schema",
- "clap",
- "env_logger",
- "hegeltest",
- "log",
- "rand 0.10.2",
- "serde_json",
  "tempfile",
  "url",
 ]
@@ -641,6 +599,7 @@ dependencies = [
  "anyhow",
  "axum",
  "bombadil",
+ "bombadil-bidi",
  "bombadil-browser",
  "bombadil-ltl",
  "bombadil-schema",
@@ -807,6 +766,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "brotli-decompressor"
+version = "5.0.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3a32acac15fe1967bc3986b2a6347dffc965602354ea6f450ad07e8bfd253583"
+dependencies = [
+ "alloc-no-stdlib",
+ "alloc-stdlib",
+]
+
+[[package]]
+name = "browser-transport"
+version = "0.8.1"
+dependencies = [
+ "anyhow",
+ "crossbeam-channel",
+ "hotpath",
+ "libc",
+ "log",
+ "mio",
+ "serde_json",
+ "stdx",
+ "tungstenite 0.30.0",
+ "url",
+]
+
+[[package]]
 name = "bumpalo"
 version = "3.20.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -880,6 +865,7 @@ name = "cdp"
 version = "0.8.1"
 dependencies = [
  "anyhow",
+ "browser-transport",
  "cdp_protocol",
  "cdp_types",
  "crossbeam-channel",
@@ -887,10 +873,8 @@ dependencies = [
  "hegeltest",
  "hotpath",
  "log",
- "mio",
  "serde",
  "serde_json",
- "stdx",
  "tungstenite 0.30.0",
 ]
 

@@ -12,7 +12,7 @@ macro_rules! command {
 
 macro_rules! event {
     ($type:ident, $method:literal, $params:ty) => {
-        #[derive(Debug, Clone, serde::Deserialize)]
+        #[derive(Debug, serde::Deserialize)]
         #[serde(transparent)]
         pub struct $type(pub $params);
 

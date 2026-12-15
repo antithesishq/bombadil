@@ -13,28 +13,27 @@ use serde_json as json;
 use tempfile::TempDir;
 use url::Url;
 
-#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt;
 use std::os::unix::process::CommandExt;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug)]
 pub enum BrowserKind {
-    Chromium,
+    Chromium {
+        chromedriver: PathBuf,
+        no_sandbox: bool,
+    },
     Firefox,
 }
-
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub struct LaunchOptions {
     pub kind: BrowserKind,
     pub executable: PathBuf,
-    /// Chromium is only reachable over BiDi through chromedriver.
-    pub chromedriver: PathBuf,
     pub headless: bool,
-    pub no_sandbox: bool,
     pub width: u16,
     pub height: u16,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub enum ConnectOptions {
     Managed(LaunchOptions),
     /// A BiDi WebSocket (`ws://`) or a WebDriver server (`http://`).
@@ -46,16 +45,27 @@ const STARTUP_TIMEOUT: Duration = Duration::from_secs(30);
 /// Find an executable by the environment variable naming it, or else by its
 /// name on the `PATH`.
 pub fn locate(variable: &str, name: &str) -> Result<PathBuf> {
+    let executable = |path: &PathBuf| {
+        path.metadata()
+            .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+    };
     if let Some(path) = std::env::var_os(variable)
         && !path.is_empty()
     {
-        return Ok(PathBuf::from(path));
+        let path = PathBuf::from(path);
+        if !executable(&path) {
+            bail!("{variable} does not point to an executable file");
+        }
+        return Ok(path);
     }
     std::env::var_os("PATH")
         .iter()
         .flat_map(std::env::split_paths)
         .map(|directory| directory.join(name))
-        .find(|path| path.is_file())
+        .chain((cfg!(target_os = "macos") && name == "firefox").then(|| {
+            PathBuf::from("/Applications/Firefox.app/Contents/MacOS/firefox")
+        }))
+        .find(executable)
         .ok_or_else(|| {
             anyhow!(
                 "could not find {name} on the PATH, set {variable} to \
@@ -67,16 +77,19 @@ pub fn locate(variable: &str, name: &str) -> Result<PathBuf> {
 /// A BiDi session, with the browser processes when we launched them.
 pub struct Launched {
     pub connection: Connection,
-    web_driver_session: Option<(Url, String)>,
+    web_driver_session: Option<WebDriverSession>,
     // Dropped last, after the session is ended.
-    _processes: Vec<Process>,
+    _process: Option<Process>,
 }
 
 impl Launched {
     pub fn new(options: &ConnectOptions) -> Result<Self> {
         match options {
-            ConnectOptions::Managed(options) => match options.kind {
-                BrowserKind::Chromium => launch_chromium(options),
+            ConnectOptions::Managed(options) => match &options.kind {
+                BrowserKind::Chromium {
+                    chromedriver,
+                    no_sandbox,
+                } => launch_chromium(options, chromedriver, *no_sandbox),
                 BrowserKind::Firefox => launch_firefox(options),
             },
             ConnectOptions::External(url) => {
@@ -84,10 +97,10 @@ impl Launched {
                     Ok(Launched {
                         connection: connect_and_start(url.as_str())?,
                         web_driver_session: None,
-                        _processes: vec![],
+                        _process: None,
                     })
                 } else {
-                    connect_web_driver(url, capabilities(), vec![])
+                    connect_web_driver(url, capabilities(), None)
                 }
             }
         }
@@ -96,11 +109,20 @@ impl Launched {
 
 impl Drop for Launched {
     fn drop(&mut self) {
+        self.connection.expect_close();
+        if self.web_driver_session.is_none() {
+            let _ = self.connection.send(session::End::default());
+        }
         let _ = self.connection.close();
-        if let Some((web_driver, session_id)) = &self.web_driver_session
-            && let Err(error) =
-                webdriver::session_delete(web_driver, session_id)
-        {
+    }
+}
+struct WebDriverSession {
+    url: Url,
+    id: String,
+}
+impl Drop for WebDriverSession {
+    fn drop(&mut self) {
+        if let Err(error) = webdriver::session_delete(&self.url, &self.id) {
             log::debug!("failed to delete WebDriver session: {error:#}");
         }
     }
@@ -130,25 +152,36 @@ fn connect_and_start(web_socket: &str) -> Result<Connection> {
 fn connect_web_driver(
     web_driver: &Url,
     capabilities: json::Map<String, json::Value>,
-    processes: Vec<Process>,
+    process: Option<Process>,
 ) -> Result<Launched> {
     let session = webdriver::session_new(web_driver, capabilities)?;
+    let guard = WebDriverSession {
+        url: web_driver.clone(),
+        id: session.session_id,
+    };
     let connection = Connection::connect(session.web_socket_url.as_str())
         .with_context(|| {
             format!("failed to connect to {}", session.web_socket_url)
         })?;
     Ok(Launched {
         connection,
-        web_driver_session: Some((web_driver.clone(), session.session_id)),
-        _processes: processes,
+        web_driver_session: Some(guard),
+        _process: process,
     })
 }
 
-fn launch_chromium(options: &LaunchOptions) -> Result<Launched> {
+fn launch_chromium(
+    options: &LaunchOptions,
+    chromedriver: &std::path::Path,
+    no_sandbox: bool,
+) -> Result<Launched> {
     let port = available_port()?;
-    let mut command = Command::new(&options.chromedriver);
+    let mut command = Command::new(chromedriver);
     command.arg(format!("--port={port}"));
-    let (process, lines) = Process::spawn(command, "chromedriver", None)?;
+    let profile = TempDir::with_prefix("chromium_profile_")?;
+    let directory = format!("--user-data-dir={}", profile.path().display());
+    let crash_dumps = format!("--crash-dumps-dir={}", profile.path().display());
+    let (process, lines) = Process::spawn(command, "chromedriver", profile)?;
     await_line(&lines, "chromedriver", |line| {
         line.contains("started successfully").then_some(())
     })?;
@@ -157,9 +190,10 @@ fn launch_chromium(options: &LaunchOptions) -> Result<Launched> {
         format!("--window-size={},{}", options.width, options.height),
         // Scroll instantly, so a scroll is finished when we capture state.
         "--disable-smooth-scrolling".to_string(),
-        // Each capture waits for a frame and a screenshot, which would
-        // otherwise wait for the display's refresh. Also turns off vsync.
-        "--disable-frame-rate-limit".to_string(),
+        directory,
+        crash_dumps,
+        "--no-crashpad".to_string(),
+        "--disable-crash-reporter".to_string(),
         "--disable-background-networking".to_string(),
         "--disable-component-update".to_string(),
         "--disable-domain-reliability".to_string(),
@@ -173,9 +207,10 @@ fn launch_chromium(options: &LaunchOptions) -> Result<Launched> {
         "--disable-features=LocalNetworkAccessChecks".to_string(),
     ];
     if options.headless {
+        arguments.push("--disable-frame-rate-limit".into());
         arguments.push("--headless=new".to_string());
     }
-    if options.no_sandbox {
+    if no_sandbox {
         arguments.push("--no-sandbox".to_string());
         arguments.push("--disable-setuid-sandbox".to_string());
         arguments.push("--disable-dev-shm-usage".to_string());
@@ -186,17 +221,11 @@ fn launch_chromium(options: &LaunchOptions) -> Result<Launched> {
         json::json!({"binary": options.executable, "args": arguments}),
     );
     let web_driver = Url::parse(&format!("http://127.0.0.1:{port}"))?;
-    connect_web_driver(&web_driver, capabilities, vec![process])
+    connect_web_driver(&web_driver, capabilities, Some(process))
 }
 
-/// `layout.frame_rate` runs Firefox's refresh driver at 1000 Hz rather than
-/// at the display's 60, so the frame each capture waits for comes sooner. 0
-/// would render as fast as possible, keeping a core busy while a page
-/// animates, and a negative value goes back to vsync.
 const FIREFOX_PREFERENCES: &str = r#"
 user_pref("general.smoothScroll", false);
-user_pref("layout.frame_rate", 1000);
-user_pref("browser.shell.checkDefaultBrowser", false);
 user_pref("browser.startup.homepage_override.mstone", "ignore");
 user_pref("datareporting.policy.dataSubmissionEnabled", false);
 user_pref("toolkit.telemetry.reportingpolicy.firstRun", false);
@@ -206,21 +235,24 @@ user_pref("browser.sessionstore.resume_from_crash", false);
 
 fn launch_firefox(options: &LaunchOptions) -> Result<Launched> {
     let profile = TempDir::with_prefix("firefox_profile_")?;
-    std::fs::write(profile.path().join("user.js"), FIREFOX_PREFERENCES)?;
+    let mut preferences = FIREFOX_PREFERENCES.to_owned();
+    if options.headless {
+        preferences.push_str(r#"user_pref("layout.frame_rate", 1000);"#);
+    }
+    std::fs::write(profile.path().join("user.js"), preferences)?;
 
-    let port = available_port()?;
     let mut command = Command::new(&options.executable);
     command
         .arg("--no-remote")
         .arg("--profile")
         .arg(profile.path())
-        .arg(format!("--remote-debugging-port={port}"))
+        .arg("--remote-debugging-port=0")
         .arg(format!("--width={}", options.width))
         .arg(format!("--height={}", options.height));
     if options.headless {
         command.arg("--headless");
     }
-    let (process, lines) = Process::spawn(command, "firefox", Some(profile))?;
+    let (process, lines) = Process::spawn(command, "firefox", profile)?;
     let web_socket = await_line(&lines, "firefox", |line| {
         line.strip_prefix("WebDriver BiDi listening on ")
             .map(|address| format!("{}/session", address.trim()))
@@ -229,7 +261,7 @@ fn launch_firefox(options: &LaunchOptions) -> Result<Launched> {
     Ok(Launched {
         connection: connect_and_start(&web_socket)?,
         web_driver_session: None,
-        _processes: vec![process],
+        _process: Some(process),
     })
 }
 
@@ -243,19 +275,41 @@ fn await_line<T>(
     name: &str,
     select: impl Fn(&str) -> Option<T>,
 ) -> Result<T> {
+    const RECENT_MAX: usize = 20;
     let deadline = Instant::now() + STARTUP_TIMEOUT;
+    let mut recent = std::collections::VecDeque::with_capacity(RECENT_MAX);
+    let format_output = |recent: &std::collections::VecDeque<String>| {
+        if recent.is_empty() {
+            String::new()
+        } else {
+            format!(
+                "\n{}",
+                recent.iter().cloned().collect::<Vec<_>>().join("\n")
+            )
+        }
+    };
     loop {
         match lines.recv_deadline(deadline) {
             Ok(line) => {
                 if let Some(selected) = select(&line) {
                     return Ok(selected);
                 }
+                if recent.len() == RECENT_MAX {
+                    recent.pop_front();
+                }
+                recent.push_back(line);
             }
             Err(mpmc::RecvTimeoutError::Timeout) => {
-                bail!("timed out waiting for {name} to start")
+                bail!(
+                    "timed out waiting for {name} to start{}",
+                    format_output(&recent)
+                )
             }
             Err(mpmc::RecvTimeoutError::Disconnected) => {
-                bail!("{name} exited before it was ready")
+                bail!(
+                    "{name} exited before it was ready{}",
+                    format_output(&recent)
+                )
             }
         }
     }
@@ -265,7 +319,7 @@ fn await_line<T>(
 struct Process {
     child: Child,
     name: &'static str,
-    _directory: Option<TempDir>,
+    _directory: TempDir,
 }
 
 impl Process {
@@ -273,9 +327,8 @@ impl Process {
     fn spawn(
         mut command: Command,
         name: &'static str,
-        directory: Option<TempDir>,
+        directory: TempDir,
     ) -> Result<(Self, mpmc::Receiver<String>)> {
-        #[cfg(unix)]
         command.process_group(0);
         command
             .stdin(Stdio::null())
@@ -316,7 +369,6 @@ impl Process {
 
 impl Drop for Process {
     fn drop(&mut self) {
-        #[cfg(unix)]
         let result = {
             // SAFETY: the child leads its own process group.
             let pid = self.child.id() as libc::pid_t;
@@ -326,8 +378,6 @@ impl Drop for Process {
                 Err(std::io::Error::last_os_error())
             }
         };
-        #[cfg(not(unix))]
-        let result = self.child.kill();
         if let Err(error) = result {
             log::error!("failed to kill {}: {error}", self.name);
         }

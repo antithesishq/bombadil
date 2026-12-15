@@ -4,25 +4,25 @@
 use serde::{Deserialize, Serialize};
 use serde_json as json;
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Serialize)]
 pub struct GetSession {
     pub context: String,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Deserialize)]
 pub struct GetSessionResult {
     pub session: Option<String>,
 }
 command!(GetSession, "goog:cdp.getSession", GetSessionResult);
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Serialize)]
 pub struct SendCommand {
     pub method: &'static str,
     pub params: json::Value,
     pub session: String,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Deserialize)]
 pub struct SendCommandResult {
     pub result: json::Value,
 }

@@ -3,7 +3,7 @@ use serde_json as json;
 
 use crate::protocol::script::StackTrace;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Level {
     Debug,
@@ -12,12 +12,12 @@ pub enum Level {
     Error,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Deserialize)]
 pub struct Source {
     pub context: Option<String>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Entry {
     /// `console` for console API calls, `javascript` for uncaught errors.

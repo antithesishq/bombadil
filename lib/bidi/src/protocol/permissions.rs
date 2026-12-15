@@ -2,20 +2,18 @@ use serde::Serialize;
 
 use crate::Empty;
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Serialize)]
 pub struct PermissionDescriptor {
     pub name: String,
 }
 
-#[derive(Debug, Clone, Copy, Serialize)]
+#[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum PermissionState {
     Granted,
-    Denied,
-    Prompt,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Serialize)]
 pub struct SetPermission {
     pub descriptor: PermissionDescriptor,
     pub state: PermissionState,

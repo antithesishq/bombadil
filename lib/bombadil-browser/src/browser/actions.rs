@@ -190,6 +190,42 @@ impl FromGeneratedAction for BrowserActionTemplate {
     }
 }
 
+pub fn key_events(
+    code: u8,
+    modifiers: KeyModifiers,
+) -> Result<Vec<input::DispatchKeyEventParams>> {
+    let (Some(physical), Some(name)) =
+        (key_code(code), key_name(code, modifiers.shift))
+    else {
+        bail!("unknown key with code: {code:?}");
+    };
+    let bits = i64::from(modifiers.alt)
+        | i64::from(modifiers.ctrl) << 1
+        | i64::from(modifiers.meta) << 2
+        | i64::from(modifiers.shift) << 3;
+    let build = |event_type, text: Option<&str>| {
+        let mut builder = input::DispatchKeyEventParams::builder()
+            .r#type(event_type)
+            .modifiers(bits)
+            .windows_virtual_key_code(i64::from(code))
+            .code(physical)
+            .key(name);
+        if let Some(text) = text {
+            builder = builder.unmodified_text(text).text(text);
+        }
+        builder.build().map_err(|err| anyhow!(err))
+    };
+    let mut events = Vec::with_capacity(3);
+    events.push(build(input::DispatchKeyEventType::RawKeyDown, None)?);
+    if !(modifiers.alt || modifiers.ctrl || modifiers.meta)
+        && let Some(text) = key_text(code, modifiers.shift)
+    {
+        events.push(build(input::DispatchKeyEventType::Char, Some(text))?);
+    }
+    events.push(build(input::DispatchKeyEventType::KeyUp, None)?);
+    Ok(events)
+}
+
 impl BrowserAction {
     #[hotpath::measure]
     pub fn apply(
@@ -271,60 +307,13 @@ impl BrowserAction {
                 )?;
             }
             BrowserAction::PressKey { code, modifiers } => {
-                let (Some(physical), Some(name)) =
-                    (key_code(*code), key_name(*code, modifiers.shift))
-                else {
-                    bail!("unknown key with code: {:?}", code);
-                };
-                let text = if modifiers.alt || modifiers.ctrl || modifiers.meta
-                {
-                    None
-                } else {
-                    key_text(*code, modifiers.shift)
-                };
-                let modifier_bits = i64::from(modifiers.alt)
-                    | i64::from(modifiers.ctrl) << 1
-                    | i64::from(modifiers.meta) << 2
-                    | i64::from(modifiers.shift) << 3;
-                let build_params = |event_type, text: Option<&str>| {
-                    let mut builder = input::DispatchKeyEventParams::builder()
-                        .r#type(event_type)
-                        .modifiers(modifier_bits)
-                        .windows_virtual_key_code(*code as i64)
-                        .code(physical)
-                        .key(name);
-                    if let Some(text) = text {
-                        builder = builder.unmodified_text(text).text(text);
-                    }
-                    builder.build().map_err(|err| anyhow!(err))
-                };
-                let key_down = connection.request(
-                    build_params(
-                        input::DispatchKeyEventType::RawKeyDown,
-                        None,
-                    )?,
-                    Some(session_id),
-                )?;
-                let key_char = if let Some(text) = text {
-                    Some(connection.request(
-                        build_params(
-                            input::DispatchKeyEventType::Char,
-                            Some(text),
-                        )?,
-                        Some(session_id),
-                    )?)
-                } else {
-                    None
-                };
-                let key_up = connection.request(
-                    build_params(input::DispatchKeyEventType::KeyUp, None)?,
-                    Some(session_id),
-                )?;
-                key_down.wait()?;
-                if let Some(key_char) = key_char {
-                    key_char.wait()?;
+                let pending = key_events(*code, *modifiers)?
+                    .into_iter()
+                    .map(|event| connection.request(event, Some(session_id)))
+                    .collect::<Result<Vec<_>, _>>()?;
+                for event in pending {
+                    event.wait()?;
                 }
-                key_up.wait()?;
             }
             BrowserAction::SetFileInputFiles { selector, files } => {
                 let document = connection.send(

@@ -3,14 +3,14 @@ use serde::Serialize;
 use crate::Empty;
 use crate::protocol::script::SharedReference;
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Serialize)]
 pub struct PerformActions {
     pub context: String,
     pub actions: Vec<SourceActions>,
 }
 command!(PerformActions, "input.performActions", Empty);
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Serialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum SourceActions {
     Pointer {
@@ -27,7 +27,7 @@ pub enum SourceActions {
     },
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Serialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum PointerAction {
     Pause { duration: u64 },
@@ -36,14 +36,14 @@ pub enum PointerAction {
     PointerMove { x: f64, y: f64 },
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Serialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum KeyAction {
     KeyDown { value: String },
     KeyUp { value: String },
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Serialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum WheelAction {
     #[serde(rename_all = "camelCase")]
@@ -55,13 +55,7 @@ pub enum WheelAction {
     },
 }
 
-#[derive(Debug, Clone, Serialize)]
-pub struct ReleaseActions {
-    pub context: String,
-}
-command!(ReleaseActions, "input.releaseActions", Empty);
-
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Serialize)]
 pub struct SetFiles {
     pub context: String,
     pub element: SharedReference,

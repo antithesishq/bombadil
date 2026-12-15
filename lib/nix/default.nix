@@ -12,6 +12,9 @@
   chromium,
   chromedriver,
   firefox,
+  ladybird,
+  dejavu_fonts,
+  curl,
   google-chrome,
   freefont_ttf,
   makeFontsConf,
@@ -84,6 +87,7 @@ let
         || (lib.hasSuffix ".html" path)
         || (lib.hasSuffix ".xml" path)
         || (lib.hasSuffix ".js" path)
+        || (lib.hasSuffix ".js.gz" path)
         || (lib.hasSuffix ".c" path)
         || (lib.hasSuffix ".css" path)
         || (lib.hasSuffix ".txt" path)
@@ -208,11 +212,14 @@ in
   tests-exit-codes =
     runCommand "bombadil-tests-exit-codes"
       {
-        nativeBuildInputs = [ (if stdenv.isDarwin then google-chrome else chromium) ];
+        nativeBuildInputs = [
+          (if stdenv.isDarwin then google-chrome else chromium)
+        ]
+        ++ lib.optional stdenv.isLinux firefox;
       }
       ''
         ${testPreCheck}
-        bash ${./tests-exit-codes.sh} ${bin}/bin/bombadil
+        bash ${./tests-exit-codes.sh} ${bin}/bin/bombadil terminal browser ${lib.optionalString stdenv.isLinux "bidi"}
         touch $out
       '';
 
@@ -244,7 +251,7 @@ in
     // {
       inherit cargoArtifacts;
       pname = "bombadil-tests-unit";
-      cargoExtraArgs = "--workspace --exclude bombadil-inspect --exclude bombadil-browser-integration-tests --exclude bombadil-bidi-integration-tests";
+      cargoExtraArgs = "--workspace --exclude bombadil-inspect --exclude bombadil-browser-integration-tests";
       preCheck = testPreCheck;
     }
   );
@@ -286,9 +293,11 @@ in
         chromium
         chromedriver
       ];
-      pname = "bombadil-tests-bidi-chromium";
-      cargoExtraArgs = "-p bombadil-bidi-integration-tests";
-      preCheck = testPreCheck;
+      pname = "bidi-chromium";
+      cargoExtraArgs = "-p bombadil-browser-integration-tests --test integration_tests";
+      preCheck = testPreCheck + ''
+        export BOMBADIL_TEST_BIDI_BROWSER=chromium
+      '';
     }
   );
 
@@ -298,9 +307,48 @@ in
       inherit cargoArtifacts;
       nativeCheckInputs = [ firefox ];
       pname = "bombadil-tests-bidi-firefox";
-      cargoExtraArgs = "-p bombadil-bidi-integration-tests";
+      cargoExtraArgs = "-p bombadil-browser-integration-tests --test integration_tests";
       preCheck = testPreCheck + ''
         export BOMBADIL_TEST_BIDI_BROWSER=firefox
+      '';
+    }
+  );
+
+  tests-bidi-ladybird = craneLib.cargoTest (
+    commonArgs
+    // {
+      inherit cargoArtifacts;
+      nativeCheckInputs = [
+        ladybird
+        curl
+      ];
+      pname = "bombadil-tests-bidi-ladybird";
+      cargoExtraArgs = "-p bombadil-browser-integration-tests --test integration_tests";
+      cargoTestExtraArgs = lib.concatStringsSep " " [
+        "-- --test-threads=1 --exact"
+        "test_back_forward"
+        "test_back_forward_cache"
+        "test_capture_after_title_change"
+        "test_console_error_stack_trace"
+        "test_frame_history"
+        "test_frame_input"
+        "test_key_without_modifiers"
+        "test_links"
+        "test_mixed_exceptions"
+        "test_rejection_without_string_conversion"
+        "test_screenshot_shows_state"
+        "test_set_viewport"
+        "test_uncaught_exception"
+        "test_unhandled_promise_rejection"
+      ];
+      preCheck = testPreCheck + ''
+        export FONTCONFIG_FILE=${makeFontsConf { fontDirectories = [ dejavu_fonts ]; }}
+        export BOMBADIL_TEST_BIDI_BROWSER=ladybird
+        export LADYBIRD_WEBDRIVER_URL=http://127.0.0.1:9515
+        WebDriver --headless --port 9515 &
+        driver=$!
+        trap 'kill "$driver"' EXIT
+        curl -fsS --retry 5 --retry-connrefused "$LADYBIRD_WEBDRIVER_URL/status"
       '';
     }
   );

@@ -1,23 +1,16 @@
+use browser_transport::{
+    CallsInFlight, Reply, ResponsePayload, Transport, range_in_frame,
+    text_frame,
+};
 use std::borrow::Cow;
-use std::collections::HashMap;
-use std::io::ErrorKind;
 use std::marker::PhantomData;
-use std::net::TcpStream;
-use std::ops::Range;
-use std::os::fd::{AsRawFd, RawFd};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::thread;
 use std::time::{Duration, Instant};
+use tungstenite::{Message as WsMessage, client::IntoClientRequest};
 
 use cdp_protocol::cdp::browser_protocol::target::SessionId;
 use crossbeam_channel as mpmc;
-use mio::unix::SourceFd;
-use mio::{Events as MioEvents, Interest, Poll, Token, Waker};
-use tungstenite::client::{IntoClientRequest, connect_with_config};
-use tungstenite::protocol::WebSocketConfig;
-use tungstenite::stream::MaybeTlsStream;
-use tungstenite::{Message as WsMessage, Utf8Bytes, WebSocket};
 
 use cdp_types::{CallId, CdpJsonEventMessage, Command, MethodCall, MethodId};
 use serde::Deserialize;
@@ -30,9 +23,6 @@ use anyhow::{Context, anyhow, bail};
 use crate::error::Result;
 use crate::events::{Events, Subscribers};
 
-const WEBSOCKET: Token = Token(0);
-const COMMANDS: Token = Token(1);
-
 #[derive(Debug, Clone)]
 pub struct Connection {
     inner: Arc<ConnectionInner>,
@@ -41,10 +31,14 @@ pub struct Connection {
 
 impl Connection {
     pub fn connect(url: impl IntoClientRequest) -> Result<Self> {
-        let (inner, events) = ConnectionInner::connect(url)?;
+        let (transport, subscribers) =
+            Transport::connect(url, handle_message, Subscribers::close)?;
         Ok(Connection {
-            inner: Arc::new(inner),
-            events,
+            inner: Arc::new(ConnectionInner {
+                next_id: AtomicUsize::new(0),
+                transport,
+            }),
+            events: Events { subscribers },
         })
     }
 
@@ -82,7 +76,7 @@ impl Connection {
 
     pub fn close(&self) -> Result<()> {
         self.events.close();
-        self.inner.close()
+        self.inner.transport.close()
     }
 }
 
@@ -151,110 +145,13 @@ impl<T: Command> PendingResponse<T> {
     }
 }
 
-type Reply = (Instant, Result<ResponsePayload>);
-
-/// Keep the received buffer alive until the caller decodes its result.
-#[derive(Debug)]
-struct ResponsePayload {
-    text: Utf8Bytes,
-    range: Range<usize>,
-}
-
-impl ResponsePayload {
-    // Locate the borrowed payload before moving its backing frame into the reply.
-    fn range_in_frame(
-        text: &str,
-        result: Option<&RawValue>,
-    ) -> Option<Range<usize>> {
-        result.map(|result| {
-            // Borrowed RawValue is a subslice of this frame, so these are
-            // UTF-8 byte offsets, including any original JSON escapes.
-            let start = result.get().as_ptr() as usize - text.as_ptr() as usize;
-            start..start + result.get().len()
-        })
-    }
-
-    fn from_frame(text: Utf8Bytes, range: Option<Range<usize>>) -> Self {
-        match range {
-            Some(range) => Self { text, range },
-            None => Self {
-                text: Utf8Bytes::from_static("null"),
-                range: 0..4,
-            },
-        }
-    }
-
-    fn get(&self) -> &str {
-        &self.text.as_str()[self.range.clone()]
-    }
-}
-
 #[derive(Debug)]
 struct ConnectionInner {
     next_id: AtomicUsize,
-    worker_tx: mpmc::Sender<WorkerRequest>,
-    commands_waker: Arc<Waker>,
-    close_state: Mutex<CloseState>,
-}
-
-#[derive(Debug)]
-struct CloseState {
-    handle: Option<thread::JoinHandle<()>>,
-    closed: bool,
+    transport: Transport<CallId>,
 }
 
 impl ConnectionInner {
-    fn connect(url: impl IntoClientRequest) -> Result<(Self, Events)> {
-        let config = WebSocketConfig::default()
-            .max_message_size(None)
-            .max_frame_size(None);
-        let (mut ws, _resp) = connect_with_config(url, Some(config), 3)?;
-        let fd_raw = {
-            let stream = ws.get_mut();
-            match stream {
-                MaybeTlsStream::Plain(stream) => {
-                    stream.set_nodelay(true)?;
-                    stream.set_nonblocking(true)?;
-                    stream.as_raw_fd()
-                }
-                _ => bail!("unsupported stream type"),
-            }
-        };
-
-        let poll = Poll::new()?;
-        poll.registry().register(
-            &mut SourceFd(&fd_raw),
-            WEBSOCKET,
-            Interest::READABLE,
-        )?;
-        let commands_waker = Arc::new(Waker::new(poll.registry(), COMMANDS)?);
-
-        let (worker_tx, worker_rx) = mpmc::bounded(16);
-        let subscribers = Arc::new(Mutex::new(Subscribers::default()));
-
-        let handle = {
-            let subscribers = subscribers.clone();
-            thread::spawn(move || {
-                supervise_worker(&subscribers, || {
-                    websocket_worker(ws, poll, worker_rx, subscribers.clone())
-                });
-            })
-        };
-
-        Ok((
-            Self {
-                next_id: AtomicUsize::new(0),
-                worker_tx,
-                commands_waker,
-                close_state: Mutex::new(CloseState {
-                    handle: Some(handle),
-                    closed: false,
-                }),
-            },
-            Events { subscribers },
-        ))
-    }
-
     fn next_call_id(&self) -> CallId {
         CallId::new(self.next_id.fetch_add(1, Ordering::Relaxed))
     }
@@ -280,12 +177,7 @@ impl ConnectionInner {
             params: serde_json::to_value(&cmd)?,
         };
 
-        self.worker_tx.send(WorkerRequest::Send {
-            call,
-            reply_tx: None,
-        })?;
-        self.commands_waker.wake()?;
-        Ok(())
+        self.transport.post(call_id, serde_json::to_string(&call)?)
     }
 
     #[hotpath::measure]
@@ -309,17 +201,10 @@ impl ConnectionInner {
             session_id: session_id.map(|id| id.inner().into()),
             params: serde_json::to_value(&cmd)?,
         };
-        let (reply_tx, reply_rx) = mpmc::bounded(1);
-        self.worker_tx
-            .send_deadline(
-                WorkerRequest::Send {
-                    call,
-                    reply_tx: Some(reply_tx),
-                },
-                deadline,
-            )
+        let reply_rx = self
+            .transport
+            .request(call_id, serde_json::to_string(&call)?, deadline)
             .with_context(|| format!("send failed for {method}"))?;
-        self.commands_waker.wake()?;
         Ok(PendingResponse {
             call_id,
             method,
@@ -328,417 +213,133 @@ impl ConnectionInner {
             command: PhantomData,
         })
     }
-
-    pub(crate) fn close(&self) -> Result<()> {
-        let mut state = self
-            .close_state
-            .lock()
-            .expect("couldn't acquire lock for close state");
-        if state.closed {
-            return Ok(());
-        }
-        log::debug!("closing CDP websocket");
-        let _ = self.worker_tx.send(WorkerRequest::Close);
-        let _ = self.commands_waker.wake();
-        if let Some(handle) = state.handle.take() {
-            handle.join().expect("websocket worker panicked");
-        }
-        state.closed = true;
-        Ok(())
-    }
-}
-
-impl Drop for ConnectionInner {
-    fn drop(&mut self) {
-        let _ = self.close();
-    }
-}
-
-fn supervise_worker(
-    subscribers: &Arc<Mutex<Subscribers>>,
-    worker: impl FnOnce() -> Result<()>,
-) {
-    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(worker));
-    let error = match result {
-        Ok(Ok(())) => None,
-        Ok(Err(error)) => Some(format!("{error:#}")),
-        Err(_) => Some("websocket worker panicked".to_string()),
-    };
-    subscribers
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .close(error.clone());
-    subscribers.clear_poison();
-    if let Some(error) = error {
-        log::error!("websocket worker died: {error}");
-    }
-}
-
-enum WorkerRequest {
-    Send {
-        call: MethodCall,
-        reply_tx: Option<mpmc::Sender<Reply>>,
-    },
-    Close,
-}
-
-type CallsInFlight = HashMap<CallId, Option<mpmc::Sender<Reply>>>;
-
-enum DrainResult {
-    Continue,
-    Shutdown,
-}
-
-fn calls_drain(
-    ws: &mut WebSocket<MaybeTlsStream<TcpStream>>,
-    requests_rx: &mpmc::Receiver<WorkerRequest>,
-    calls_in_flight: &mut CallsInFlight,
-) -> Result<DrainResult> {
-    loop {
-        match requests_rx.try_recv() {
-            Ok(WorkerRequest::Send { call, reply_tx }) => {
-                let reply_error = |reply_tx: &Option<mpmc::Sender<Reply>>,
-                                   error| {
-                    if let Some(tx) = reply_tx {
-                        let _ = tx.send((Instant::now(), Err(error)));
-                    } else {
-                        log::error!("posted command failed: {error:#}");
-                    }
-                };
-
-                if calls_in_flight.contains_key(&call.id) {
-                    reply_error(
-                        &reply_tx,
-                        anyhow!("call {} already in flight", call.id),
-                    );
-                    continue;
-                }
-
-                let payload = match serde_json::to_string(&call) {
-                    Ok(payload) => payload,
-                    Err(error) => {
-                        reply_error(&reply_tx, error.into());
-                        continue;
-                    }
-                };
-                if let Err(error) =
-                    write_nonblocking(ws, WsMessage::text(payload))
-                {
-                    let message = format!("{error:#}");
-                    reply_error(&reply_tx, anyhow!(message.clone()));
-                    bail!("failed writing call {}: {message}", call.id);
-                }
-                calls_in_flight.insert(call.id, reply_tx);
-            }
-            Ok(WorkerRequest::Close) => {
-                match ws.close(None) {
-                    Ok(()) => {}
-                    Err(error) if is_retryable(&error) => {}
-                    Err(error) => return Err(error.into()),
-                }
-                return Ok(DrainResult::Shutdown);
-            }
-            Err(mpmc::TryRecvError::Empty) => {
-                return Ok(DrainResult::Continue);
-            }
-            Err(mpmc::TryRecvError::Disconnected) => {
-                bail!("command mpmc closed unexpectedly");
-            }
-        }
-    }
-}
-
-fn is_retryable(error: &tungstenite::Error) -> bool {
-    matches!(
-        error,
-        tungstenite::Error::Io(error)
-            if error.kind() == ErrorKind::WouldBlock
-                || error.kind() == ErrorKind::TimedOut
-    )
-}
-
-fn write_nonblocking(
-    ws: &mut WebSocket<MaybeTlsStream<TcpStream>>,
-    message: WsMessage,
-) -> Result<()> {
-    match ws.write(message) {
-        Ok(()) => Ok(()),
-        // Tungstenite retains the frame after an I/O failure. Writable
-        // readiness will drive `flush` again.
-        Err(error) if is_retryable(&error) => Ok(()),
-        Err(error) => Err(error.into()),
-    }
-}
-
-fn flush_nonblocking(
-    ws: &mut WebSocket<MaybeTlsStream<TcpStream>>,
-) -> Result<bool> {
-    match ws.flush() {
-        Ok(()) => Ok(false),
-        Err(error) if is_retryable(&error) => Ok(true),
-        Err(error) => Err(error.into()),
-    }
-}
-
-fn set_write_interest(
-    poll: &Poll,
-    fd_raw: RawFd,
-    registered: &mut bool,
-    write_pending: bool,
-) -> Result<()> {
-    if *registered == write_pending {
-        return Ok(());
-    }
-
-    let interest = if write_pending {
-        Interest::READABLE.add(Interest::WRITABLE)
-    } else {
-        Interest::READABLE
-    };
-    poll.registry()
-        .reregister(&mut SourceFd(&fd_raw), WEBSOCKET, interest)?;
-    *registered = write_pending;
-    Ok(())
-}
-
-/// The message with lone surrogates, which JavaScript strings may hold and
-/// serde_json cannot decode into a `String`, replaced by U+FFFD.
-fn replace_lone_surrogates(msg: WsMessage) -> WsMessage {
-    if let WsMessage::Text(text) = &msg
-        && let Some(replaced) =
-            stdx::json::replace_lone_surrogates(text.as_str())
-    {
-        return WsMessage::Text(replaced.into());
-    }
-    msg
 }
 
 #[hotpath::measure]
 fn handle_message(
     msg: WsMessage,
-    calls_in_flight: &mut CallsInFlight,
-    subscribers: &Arc<Mutex<Subscribers>>,
+    calls_in_flight: &mut CallsInFlight<CallId>,
+    subscribers: &Mutex<Subscribers>,
 ) -> Result<()> {
-    match msg {
-        WsMessage::Text(text) => {
-            let text_str = text.as_str();
-            // Borrow payloads until routing decides whether a consumer needs them.
-            // RawValue validates JSON without allocating a Value tree.
-            #[derive(Deserialize)]
-            struct Envelope<'a> {
-                id: Option<CallId>,
-                #[serde(default, borrow)]
-                method: Cow<'a, str>,
-                #[serde(borrow)]
-                result: Option<&'a RawValue>,
-                error: Option<cdp_types::Error>,
-            }
-            let response: Envelope<'_> = serde_json::from_str(text_str)
-                .map_err(|err| {
-                    anyhow!(
-                        "failed to parse ws text frame '{}': {err}",
-                        text_str
-                    )
-                })?;
-            if let Some(id) = response.id {
-                if let Some(error) = &response.error {
-                    log::debug!(
-                        "received command error from websocket: call={}, error={}",
-                        id,
-                        error,
-                    );
-                }
-                if let Some(reply_tx) = calls_in_flight.remove(&id) {
-                    // Requests expect a response; posts discard it.
-                    if let Some(reply_tx) = reply_tx {
-                        if let Some(err) = response.error {
-                            let _ = reply_tx
-                                .send((Instant::now(), Err(err.into())));
-                        } else {
-                            let range = ResponsePayload::range_in_frame(
-                                text_str,
-                                response.result,
-                            );
-                            let result =
-                                ResponsePayload::from_frame(text, range);
-                            let _ = reply_tx.send((Instant::now(), Ok(result)));
-                        }
-                    } else if response.error.is_none()
-                        && log::log_enabled!(log::Level::Debug)
-                    {
-                        #[derive(Deserialize)]
-                        struct PostResult<'a> {
-                            #[serde(rename = "exceptionDetails", borrow)]
-                            exception_details: Option<&'a RawValue>,
-                        }
-                        let exception_details =
-                            response.result.and_then(|result| {
-                                serde_json::from_str::<PostResult<'_>>(
-                                    result.get(),
-                                )
-                                .ok()
-                                .and_then(|result| result.exception_details)
-                            });
-                        log::debug!(
-                            "received response for post {}: exception_details={:?}",
-                            id,
-                            exception_details.map(RawValue::get),
-                        );
-                    }
-                } else {
-                    bail!(
-                        "got unexpected response ({}) with no corresponding request in flight",
-                        id
-                    );
-                }
-            } else {
-                let method = response.method.as_ref();
-                if method.is_empty() {
-                    bail!("event is missing its method");
-                }
-                let mut subscribers = subscribers.lock().map_err(|_| {
-                    anyhow!("failed to acquire lock for subscribers")
-                })?;
-                if !subscribers.is_interested_in(method) {
-                    return Ok(());
-                }
-                let event: CdpJsonEventMessage = serde_json::from_str(text_str)
-                    .map_err(|err| {
-                        anyhow!("failed to parse event '{}': {err}", text_str)
-                    })?;
-                if matches!(
-                    event.method.as_ref(),
-                    "Debugger.paused" | "Debugger.resumed"
-                ) {
-                    log::debug!(
-                        "received {} from websocket: session={:?}",
-                        event.method,
-                        event.session_id,
-                    );
-                }
-                // Observe lifecycle changes before dispatch: the browser state
-                // machine may be blocked waiting for an evaluation response.
-                if matches!(
-                    event.method.as_ref(),
-                    "Page.frameStartedNavigating"
-                        | "Page.frameRequestedNavigation"
-                        | "Page.frameStartedLoading"
-                        | "Page.frameStoppedLoading"
-                        | "Page.frameNavigated"
-                        | "Page.navigatedWithinDocument"
-                        | "Page.frameDetached"
-                        | "Runtime.executionContextCreated"
-                        | "Runtime.executionContextDestroyed"
-                        | "Runtime.executionContextsCleared"
-                        | "Target.targetCreated"
-                        | "Target.attachedToTarget"
-                        | "Target.targetInfoChanged"
-                        | "Target.targetDestroyed"
-                        | "Target.detachedFromTarget"
-                ) {
-                    log::debug!(
-                        "received {} from websocket: session={:?}, params={}",
-                        event.method,
-                        event.session_id,
-                        event.params.get(),
-                    );
-                }
-                subscribers.dispatch(event);
-            }
-        }
-        // Tungstenite queues Pong replies automatically while reading.
-        WsMessage::Ping(_) => {}
-        WsMessage::Pong(_) => {}
-        WsMessage::Close(_) => {
-            bail!("The websocket connection was closed by the peer.");
-        }
-        other @ (WsMessage::Binary(_) | WsMessage::Frame(_)) => {
-            bail!("Received unexpected ws message: {other:?}");
-        }
-    }
-    Ok(())
-}
-
-fn websocket_worker(
-    mut ws: WebSocket<MaybeTlsStream<TcpStream>>,
-    mut poll: Poll,
-    requests_rx: mpmc::Receiver<WorkerRequest>,
-    subscribers: Arc<Mutex<Subscribers>>,
-) -> Result<()> {
-    log::debug!("starting websocket worker");
-    // TODO: clean up map periodically or using timers, as it
-    // can grow unboundedly on requests timing out or for some
-    // other reason not receiving responses
-    let mut calls_in_flight: CallsInFlight = HashMap::new();
-    let mut mio_events = MioEvents::with_capacity(16);
-    let fd_raw = match ws.get_ref() {
-        MaybeTlsStream::Plain(stream) => stream.as_raw_fd(),
-        _ => bail!("unsupported stream type"),
+    let Some(text) = text_frame(msg)? else {
+        return Ok(());
     };
-    let mut write_interest_registered = false;
-
-    loop {
-        if matches!(
-            calls_drain(&mut ws, &requests_rx, &mut calls_in_flight)?,
-            DrainResult::Shutdown
-        ) {
+    let text_str = text.as_str();
+    // Borrow payloads until routing decides whether a consumer needs them.
+    // RawValue validates JSON without allocating a Value tree.
+    #[derive(Deserialize)]
+    struct Envelope<'a> {
+        id: Option<CallId>,
+        #[serde(default, borrow)]
+        method: Cow<'a, str>,
+        #[serde(borrow)]
+        result: Option<&'a RawValue>,
+        error: Option<cdp_types::Error>,
+    }
+    let response: Envelope<'_> =
+        serde_json::from_str(text_str).map_err(|err| {
+            anyhow!("failed to parse ws text frame '{}': {err}", text_str)
+        })?;
+    if let Some(id) = response.id {
+        if let Some(error) = &response.error {
+            log::debug!(
+                "received command error from websocket: call={}, error={}",
+                id,
+                error,
+            );
+        }
+        if let Some(reply_tx) = calls_in_flight.remove(&id) {
+            // Requests expect a response; posts discard it.
+            if let Some(reply_tx) = reply_tx {
+                if let Some(err) = response.error {
+                    let _ = reply_tx.send((Instant::now(), Err(err.into())));
+                } else {
+                    let range = response
+                        .result
+                        .map(|value| range_in_frame(text_str, value));
+                    let result = ResponsePayload::new(text, range, "null");
+                    let _ = reply_tx.send((Instant::now(), Ok(result)));
+                }
+            } else if response.error.is_none()
+                && log::log_enabled!(log::Level::Debug)
+            {
+                #[derive(Deserialize)]
+                struct PostResult<'a> {
+                    #[serde(rename = "exceptionDetails", borrow)]
+                    exception_details: Option<&'a RawValue>,
+                }
+                let exception_details = response.result.and_then(|result| {
+                    serde_json::from_str::<PostResult<'_>>(result.get())
+                        .ok()
+                        .and_then(|result| result.exception_details)
+                });
+                log::debug!(
+                    "received response for post {}: exception_details={:?}",
+                    id,
+                    exception_details.map(RawValue::get),
+                );
+            }
+        } else {
+            bail!(
+                "got unexpected response ({}) with no corresponding request in flight",
+                id
+            );
+        }
+    } else {
+        let method = response.method.as_ref();
+        if method.is_empty() {
+            bail!("event is missing its method");
+        }
+        let mut subscribers = subscribers
+            .lock()
+            .map_err(|_| anyhow!("failed to acquire lock for subscribers"))?;
+        if !subscribers.is_interested_in(method) {
             return Ok(());
         }
-        let mut write_pending = flush_nonblocking(&mut ws)?;
-        set_write_interest(
-            &poll,
-            fd_raw,
-            &mut write_interest_registered,
-            write_pending,
-        )?;
-
-        poll.poll(&mut mio_events, None)?;
-
-        for event in mio_events.iter() {
-            match event.token() {
-                COMMANDS => {
-                    if matches!(
-                        calls_drain(
-                            &mut ws,
-                            &requests_rx,
-                            &mut calls_in_flight,
-                        )?,
-                        DrainResult::Shutdown
-                    ) {
-                        return Ok(());
-                    }
-                    write_pending = flush_nonblocking(&mut ws)?;
-                }
-                WEBSOCKET => {
-                    if event.is_writable() {
-                        write_pending = flush_nonblocking(&mut ws)?;
-                    }
-                    if event.is_readable() {
-                        loop {
-                            match ws.read() {
-                                Ok(msg) => handle_message(
-                                    replace_lone_surrogates(msg),
-                                    &mut calls_in_flight,
-                                    &subscribers,
-                                )?,
-                                Err(error) if is_retryable(&error) => break,
-                                Err(error) => return Err(error.into()),
-                            }
-                        }
-                        write_pending = flush_nonblocking(&mut ws)?;
-                    }
-                }
-                _ => {}
-            }
-
-            set_write_interest(
-                &poll,
-                fd_raw,
-                &mut write_interest_registered,
-                write_pending,
-            )?;
+        let event: CdpJsonEventMessage = serde_json::from_str(text_str)
+            .map_err(|err| {
+                anyhow!("failed to parse event '{}': {err}", text_str)
+            })?;
+        if matches!(
+            event.method.as_ref(),
+            "Debugger.paused" | "Debugger.resumed"
+        ) {
+            log::debug!(
+                "received {} from websocket: session={:?}",
+                event.method,
+                event.session_id,
+            );
         }
+        // Observe lifecycle changes before dispatch: the browser state
+        // machine may be blocked waiting for an evaluation response.
+        if matches!(
+            event.method.as_ref(),
+            "Page.frameStartedNavigating"
+                | "Page.frameRequestedNavigation"
+                | "Page.frameStartedLoading"
+                | "Page.frameStoppedLoading"
+                | "Page.frameNavigated"
+                | "Page.navigatedWithinDocument"
+                | "Page.frameDetached"
+                | "Runtime.executionContextCreated"
+                | "Runtime.executionContextDestroyed"
+                | "Runtime.executionContextsCleared"
+                | "Target.targetCreated"
+                | "Target.attachedToTarget"
+                | "Target.targetInfoChanged"
+                | "Target.targetDestroyed"
+                | "Target.detachedFromTarget"
+        ) {
+            log::debug!(
+                "received {} from websocket: session={:?}, params={}",
+                event.method,
+                event.session_id,
+                event.params.get(),
+            );
+        }
+        subscribers.dispatch(method, event);
     }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -746,6 +347,8 @@ mod tests {
     use std::borrow::Cow;
     use std::net::TcpListener;
     use std::time::{Duration, Instant};
+    use std::{collections::HashMap, net::TcpStream, thread};
+    use tungstenite::{WebSocket, protocol::WebSocketConfig};
 
     use serde::{Deserialize, Serialize};
 
@@ -1189,12 +792,20 @@ mod tests {
 
     #[test]
     fn worker_panic_wakes_subscribers() {
-        let subscribers = Arc::new(Mutex::new(Subscribers::default()));
-        let events = Events {
-            subscribers: subscribers.clone(),
-        };
+        let (url, server) = scripted_server(|ws| {
+            ws.read().unwrap();
+            ws.send(WsMessage::text("{}")).unwrap();
+        });
+        let (transport, subscribers) = Transport::<CallId>::connect(
+            url,
+            |_, _, _| panic!("injected worker panic"),
+            Subscribers::close,
+        )
+        .unwrap();
+        let events = Events { subscribers };
         let receiver = events.subscribe::<TestEvent>();
-        supervise_worker(&subscribers, || panic!("injected worker panic"));
+        transport.post(CallId::new(0), "{}".into()).unwrap();
+        server.join().unwrap();
         assert_eq!(
             receiver.next().unwrap_err().to_string(),
             "websocket worker panicked"

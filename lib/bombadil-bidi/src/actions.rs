@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use anyhow::{Result, anyhow, bail};
+use anyhow::{Result, anyhow};
 use bidi::Connection;
 use bidi::protocol::{browsing_context, input, script};
 use bombadil_browser::browser::actions::BrowserAction;
@@ -14,33 +14,6 @@ use crate::state::success;
 const CUSTOM_ACTION_TIMEOUT: Duration = Duration::from_secs(5);
 
 const MOUSE: &str = "mouse";
-
-/// Typing scrolls the text field's content into view when it is outside the
-/// viewport, which inserting text from a script does not.
-const INSERT_TEXT_FUNCTION: &str = r#"(text) => {
-    document.execCommand("insertText", false, text);
-    const field = document.activeElement;
-    if (!(field instanceof HTMLInputElement
-        || field instanceof HTMLTextAreaElement)) return;
-    const box = field.getBoundingClientRect();
-    const style = getComputedStyle(field);
-    const top = box.top
-        + parseFloat(style.borderTopWidth) + parseFloat(style.paddingTop);
-    const bottom = box.bottom
-        - parseFloat(style.borderBottomWidth) - parseFloat(style.paddingBottom);
-    // The caret is as tall as the font and centered in the field.
-    const canvas = document.createElement("canvas").getContext("2d");
-    canvas.font = style.font;
-    const metrics = canvas.measureText("");
-    const caret =
-        metrics.fontBoundingBoxAscent + metrics.fontBoundingBoxDescent;
-    const inset = Math.max(0, (bottom - top - caret) / 2);
-    if (top + inset < 0) {
-        window.scrollBy(0, Math.floor(top + inset));
-    } else if (bottom - inset > window.innerHeight) {
-        window.scrollBy(0, Math.floor(bottom - inset - window.innerHeight));
-    }
-}"#;
 
 fn pointer(
     connection: &Connection,
@@ -77,27 +50,58 @@ fn wheel(
     origin: Point,
     delta: Point,
 ) -> Result<()> {
+    let coordinate = |value: f64| {
+        value
+            .round()
+            .clamp(-9_007_199_254_740_991.0, 9_007_199_254_740_991.0)
+            as i64
+    };
+
+    connection.post(script::Evaluate {
+        expression: "globalThis.__bombadilBidi?.expectScroll()".into(),
+        target: script::Target {
+            context: context.to_string(),
+        },
+        await_promise: false,
+        user_activation: false,
+    })?;
     connection.send(input::PerformActions {
         context: context.to_string(),
         actions: vec![input::SourceActions::Wheel {
             id: "wheel",
             actions: vec![input::WheelAction::Scroll {
-                x: origin.x as i64,
-                y: origin.y as i64,
-                delta_x: delta.x as i64,
-                delta_y: delta.y as i64,
+                x: coordinate(origin.x),
+                y: coordinate(origin.y),
+                delta_x: coordinate(delta.x),
+                delta_y: coordinate(delta.y),
             }],
         }],
     })?;
     Ok(())
 }
 
-/// WebDriver's code point for a key that produces no text.
-fn key_value(name: &str) -> Option<&'static str> {
+#[derive(Debug)]
+pub(crate) struct UnsupportedKey(u8);
+
+impl std::fmt::Display for UnsupportedKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let code = self.0;
+        match key_name(code, false) {
+            Some(name) => {
+                write!(f, "cannot press {name} (code {code}) without CDP")
+            }
+            None => write!(f, "unknown key code {code}"),
+        }
+    }
+}
+
+impl std::error::Error for UnsupportedKey {}
+
+fn key_value(name: &str) -> Option<&str> {
     Some(match name {
         "Backspace" => "\u{E003}",
         "Tab" => "\u{E004}",
-        "Enter" => "\u{E007}",
+        "Enter" => "\u{E006}",
         "Shift" => "\u{E008}",
         "Control" => "\u{E009}",
         "Alt" => "\u{E00A}",
@@ -126,6 +130,7 @@ fn key_value(name: &str) -> Option<&'static str> {
         "F11" => "\u{E03B}",
         "F12" => "\u{E03C}",
         "Meta" => "\u{E03D}",
+        _ if name.chars().count() == 1 => name,
         _ => return None,
     })
 }
@@ -135,6 +140,7 @@ pub fn apply(
     action: &BrowserAction,
     connection: &Connection,
     context: &str,
+    cdp_session: Option<&str>,
 ) -> Result<()> {
     let call = |function_declaration: &str,
                 arguments: Vec<script::LocalValue>,
@@ -147,7 +153,6 @@ pub fn apply(
                 },
                 arguments,
                 await_promise,
-                serialization_options: None,
                 user_activation: true,
             },
             CUSTOM_ACTION_TIMEOUT,
@@ -155,16 +160,22 @@ pub fn apply(
     };
     match action {
         BrowserAction::Back => {
-            connection.send(browsing_context::TraverseHistory {
-                context: context.to_string(),
-                delta: -1,
-            })?;
+            connection.send_timeout(
+                browsing_context::TraverseHistory {
+                    context: context.to_string(),
+                    delta: -1,
+                },
+                crate::browser::NAVIGATION_TIMEOUT,
+            )?;
         }
         BrowserAction::Forward => {
-            connection.send(browsing_context::TraverseHistory {
-                context: context.to_string(),
-                delta: 1,
-            })?;
+            connection.send_timeout(
+                browsing_context::TraverseHistory {
+                    context: context.to_string(),
+                    delta: 1,
+                },
+                crate::browser::NAVIGATION_TIMEOUT,
+            )?;
         }
         BrowserAction::Reload => {
             connection.post(browsing_context::Reload {
@@ -176,6 +187,16 @@ pub fn apply(
         BrowserAction::Scroll { origin, delta } => {
             wheel(connection, context, *origin, *delta)?;
         }
+        BrowserAction::Hover { point, .. } => {
+            pointer(
+                connection,
+                context,
+                vec![input::PointerAction::PointerMove {
+                    x: point.x,
+                    y: point.y,
+                }],
+            )?;
+        }
         BrowserAction::Click { point, .. } => {
             click(connection, context, *point, 1)?;
         }
@@ -185,32 +206,58 @@ pub fn apply(
         // Inserts into the focused element without key events, like a paste.
         BrowserAction::TypeText { text } => {
             success(call(
-                INSERT_TEXT_FUNCTION,
+                "text => globalThis.__bombadilBidi.insertText(text)",
                 vec![script::LocalValue::String(text.clone())],
                 false,
             )?)?;
         }
-        BrowserAction::PressKey { code } => {
-            let Some(name) = key_name(*code) else {
-                bail!("unknown key with code: {code:?}");
-            };
-            let value = match key_value(name) {
-                Some(value) => value,
-                None if name.chars().count() == 1 => name,
-                None => bail!("key {name:?} is not supported over BiDi"),
-            };
+        BrowserAction::PressKey { code, modifiers } => {
+            let name = key_name(*code, modifiers.shift)
+                .ok_or(UnsupportedKey(*code))?;
+            let value = key_value(name);
+            if let Some(session) = cdp_session
+                && (value.is_none()
+                    || modifiers.meta
+                    || modifiers.ctrl
+                    || modifiers.alt)
+            {
+                for event in bombadil_browser::browser::actions::key_events(
+                    *code, *modifiers,
+                )? {
+                    connection.send(bidi::protocol::cdp::SendCommand {
+                        method: "Input.dispatchKeyEvent",
+                        params: serde_json::to_value(event)?,
+                        session: session.to_owned(),
+                    })?;
+                }
+                return Ok(());
+            }
+            let value = value.ok_or(UnsupportedKey(*code))?;
+
+            let keys = [
+                (modifiers.ctrl, "Control"),
+                (modifiers.alt, "Alt"),
+                (modifiers.shift, "Shift"),
+                (modifiers.meta, "Meta"),
+            ]
+            .into_iter()
+            .filter(|(held, key)| *held && *key != name)
+            .filter_map(|(_, key)| key_value(key))
+            .chain([value]);
+            let actions = keys
+                .clone()
+                .map(|value| input::KeyAction::KeyDown {
+                    value: value.into(),
+                })
+                .chain(keys.rev().map(|value| input::KeyAction::KeyUp {
+                    value: value.into(),
+                }))
+                .collect();
             connection.send(input::PerformActions {
                 context: context.to_string(),
                 actions: vec![input::SourceActions::Key {
                     id: "keyboard",
-                    actions: vec![
-                        input::KeyAction::KeyDown {
-                            value: value.to_string(),
-                        },
-                        input::KeyAction::KeyUp {
-                            value: value.to_string(),
-                        },
-                    ],
+                    actions,
                 }],
             })?;
         }
@@ -220,7 +267,7 @@ pub fn apply(
                 locator: browsing_context::Locator::Css {
                     value: selector.clone(),
                 },
-                max_node_count: Some(1),
+                max_node_count: 1,
             })?;
             let element =
                 located.nodes.into_iter().next().ok_or_else(|| {
@@ -275,23 +322,16 @@ pub fn apply(
         BrowserAction::SetViewport { width, height } => {
             connection.send(browsing_context::SetViewport {
                 context: context.to_string(),
-                viewport: Some(browsing_context::Viewport {
-                    width: u32::from(*width),
-                    height: u32::from(*height),
-                }),
-                device_pixel_ratio: Some(DEVICE_PIXEL_RATIO),
+                viewport: browsing_context::Viewport {
+                    width: *width,
+                    height: *height,
+                },
+                device_pixel_ratio: DEVICE_PIXEL_RATIO,
             })?;
         }
         BrowserAction::Custom { name, arguments } => {
             success(call(
-                r#"async (name, args) => {
-                    args = JSON.parse(args);
-                    try {
-                        await __bombadilRequire('@antithesishq/bombadil').runtime.runCustomAction(name, args);
-                    } catch (err) {
-                        throw new Error(`Error executing custom action ${JSON.stringify(name)}(${args.join(", ")}): ${err}`);
-                    }
-                }"#,
+                "(name, args) => globalThis.__bombadilBidi.custom(name, args)",
                 vec![
                     script::LocalValue::String(name.clone()),
                     script::LocalValue::String(serde_json::to_string(

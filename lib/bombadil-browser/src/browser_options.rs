@@ -25,6 +25,7 @@ pub struct BrowserOptions {
     pub extra_headers: Vec<(String, HeaderValue)>,
     pub cookies: Vec<BrowserCookie>,
     pub virtual_time_policy: Option<VirtualTimePolicy>,
+    pub screenshots: bool,
 }
 
 #[derive(Debug, Clone)]

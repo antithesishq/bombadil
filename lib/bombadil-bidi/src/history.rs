@@ -18,31 +18,6 @@ pub struct PageEntry {
     pub url: String,
 }
 
-/// Defines `pageHistory()`, which reads a [`PageHistory`] from the current
-/// document.
-pub(crate) const PAGE_HISTORY_FUNCTION: &str = r#"function pageHistory() {
-    // Ladybird's renderer crashes on a `m_current_entry_index != -1`
-    // verification failure when reading `navigation.currentEntry`, so skip
-    // the Navigation API there and model history without entry keys.
-    const navigation = navigator.userAgent.includes("Ladybird/")
-        ? undefined
-        : globalThis.navigation;
-    const current = navigation && navigation.currentEntry;
-    const entries = current ? navigation.entries() : [];
-    const loaded = performance.getEntriesByType("navigation")[0];
-    return {
-        length: history.length,
-        entries: entries.map((entry) => ({
-            key: entry.key,
-            url: entry.url ?? "",
-        })),
-        index: current && current.index >= 0 ? current.index : null,
-        url: location.href,
-        title: document.title,
-        navigation_type: loaded ? loaded.type : "navigate",
-    };
-}"#;
-
 /// The session history as the current document sees it.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct PageHistory {
@@ -70,6 +45,7 @@ struct Entry {
 #[derive(Debug, Clone, Default)]
 pub struct HistoryModel {
     entries: Vec<Entry>,
+    observed_length: usize,
     index: usize,
     /// A traversal of ours that the next update should account for.
     traversal_pending: i32,
@@ -108,17 +84,20 @@ impl HistoryModel {
 
     #[hotpath::measure]
     pub fn update(&mut self, page: &PageHistory) -> NavigationHistory {
-        let key = page.index.map(|index| page.entries[index].key.as_str());
+        let index = page.index.filter(|&i| i < page.entries.len());
+        let length = page.length.clamp(1, LENGTH_MAX);
+        let key = index.map(|index| page.entries[index].key.as_str());
         let current = Entry {
             url: page.url.clone(),
             title: page.title.clone(),
             key: key.map(str::to_string),
         };
         let delta = std::mem::take(&mut self.traversal_pending);
-        let length_before = self.entries.len();
+        let length_before =
+            std::mem::replace(&mut self.observed_length, length);
         // Any entry the page sees whose key we know tells us exactly where
         // the current entry is.
-        let anchored = page.index.and_then(|index_in_page| {
+        let anchored = index.and_then(|index_in_page| {
             page.entries.iter().enumerate().find_map(|(offset, entry)| {
                 let position = self.entries.iter().position(|known| {
                     known.key.as_deref() == Some(entry.key.as_str())
@@ -134,7 +113,7 @@ impl HistoryModel {
                 })
                 .min_by_key(|position| position.abs_diff(self.index))
         };
-        let pushed = page.length.saturating_sub(self.index + 1);
+        let pushed = length.saturating_sub(self.index + 1);
         let moved = self
             .entries
             .get(self.index)
@@ -152,9 +131,8 @@ impl HistoryModel {
         } else if self.entries.is_empty() {
             // The tab can have entries from before we looked, like the blank
             // page it opened with.
-            let after =
-                page.index.map_or(0, |index| page.entries.len() - 1 - index);
-            self.index = page.length.saturating_sub(after + 1);
+            let after = index.map_or(0, |index| page.entries.len() - 1 - index);
+            self.index = length.saturating_sub(after + 1);
             self.entries.resize(
                 self.index,
                 Entry {
@@ -168,23 +146,39 @@ impl HistoryModel {
             let last = self.entries.len() as i64 - 1;
             self.index =
                 (self.index as i64 + delta as i64).clamp(0, last) as usize;
-        } else if page.navigation_type == "back_forward" {
+        } else if length == length_before
+            && page.navigation_type == "back_forward"
+            && self.urls_pending.is_empty()
+        {
             // The page went to an entry whose key we never saw.
             if let Some(unseen) = unseen() {
                 self.index = unseen;
             }
-        } else if page.navigation_type == "navigate"
-            && pushed > 0
-            && !self.urls_pending.is_empty()
-            // A replaced entry keeps its key, so an unknown key is a new
-            // entry.
-            && (page.length != length_before || moved || key.is_some())
+        } else if pushed > 0
+            && (length != length_before
+                || (page.navigation_type == "navigate"
+                    && (moved || key.is_some())
+                    && !self.urls_pending.is_empty()))
         {
             // Entries were pushed. The last one is the current entry, any
             // before it were skipped over since the last update.
             self.entries.truncate(self.index + 1);
-            let skipped = self.urls_pending.len().saturating_sub(pushed);
-            for url in self.urls_pending.iter().skip(skipped).take(pushed - 1) {
+            let needed = pushed - 1;
+            let intermediate = match self.urls_pending.last() {
+                Some(last) if last == &current.url => {
+                    &self.urls_pending[..self.urls_pending.len() - 1]
+                }
+                _ => &self.urls_pending[..],
+            };
+            let take = intermediate.len().min(needed);
+            for _ in 0..(needed - take) {
+                self.entries.push(Entry {
+                    url: BLANK.to_string(),
+                    title: String::new(),
+                    key: None,
+                });
+            }
+            for url in &intermediate[intermediate.len() - take..] {
                 self.entries.push(Entry {
                     url: url.clone(),
                     title: String::new(),
@@ -194,7 +188,7 @@ impl HistoryModel {
             self.entries.push(current.clone());
             self.index = self.entries.len() - 1;
         } else if page.navigation_type == "navigate"
-            && page.length == LENGTH_MAX
+            && length == LENGTH_MAX
             && self.index + 1 == LENGTH_MAX
             && moved
         {
@@ -206,8 +200,18 @@ impl HistoryModel {
         self.entries[self.index] = current;
         self.urls_pending.clear();
 
+        // When the browser drops oldest entries at `LENGTH_MAX`, shift our
+        // entries left before applying the page's same-origin window.
+        let after = index.map_or(0, |i| page.entries.len() - 1 - i);
+        let end = self.index + after + 1;
+        if end > length {
+            let evicted = (end - length).min(self.index);
+            self.entries.drain(..evicted);
+            self.index -= evicted;
+        }
+
         // The page knows its origin's neighbouring entries exactly.
-        if let Some(index_in_page) = page.index {
+        if let Some(index_in_page) = index {
             for (offset, entry) in page.entries.iter().enumerate() {
                 let Some(position) =
                     (self.index + offset).checked_sub(index_in_page)
@@ -219,17 +223,27 @@ impl HistoryModel {
                 }
                 if position == self.entries.len() {
                     self.entries.push(Entry {
-                        url: entry.url.clone(),
+                        url: if entry.url.is_empty() {
+                            BLANK.to_string()
+                        } else {
+                            entry.url.clone()
+                        },
                         title: String::new(),
                         key: Some(entry.key.clone()),
                     });
                 } else if let Some(known) = self.entries.get_mut(position) {
-                    known.url.clone_from(&entry.url);
+                    if !entry.url.is_empty() {
+                        known.url.clone_from(&entry.url);
+                    }
                     known.key = Some(entry.key.clone());
                 }
             }
         }
-        self.entries.truncate(page.length.max(self.index + 1));
+        self.entries.truncate(length.max(self.index + 1));
+        let evicted = (self.index + 1).saturating_sub(LENGTH_MAX);
+        self.entries.drain(..evicted);
+        self.index -= evicted;
+        self.entries.truncate(LENGTH_MAX);
 
         self.navigation_history()
     }
@@ -430,6 +444,80 @@ mod tests {
         }
     }
 
+    #[hegel::test]
+    fn follows_unannounced_pushes_and_evictions(tc: TestCase) {
+        let mut browser = Browser::default();
+        let mut model = HistoryModel::default();
+        let keys = tc.draw(booleans());
+        let cross_origin = tc.draw(booleans());
+        for step in 0..tc.draw(integers::<usize>().min_value(55).max_value(65))
+        {
+            let site = if cross_origin { step % 2 } else { 0 };
+            browser.push(format!("https://site-{site}.test/{step}"));
+            if browser.entries.len() > 50 {
+                browser.entries.remove(0);
+                browser.index -= 1;
+            }
+            let mut page = browser.page();
+            if !keys {
+                page.index = Some(page.entries.len());
+            }
+            let history = model.update(&page);
+            assert_eq!(
+                history
+                    .back
+                    .iter()
+                    .map(|entry| entry.url.as_str())
+                    .collect::<Vec<_>>(),
+                browser.urls().0
+            );
+            assert_eq!(history.current.url.as_str(), page.url);
+            assert!(history.forward.is_empty());
+            page.navigation_type = "reload".into();
+            assert_eq!(model.update(&page), history);
+        }
+    }
+
+    #[test]
+    fn length_max_eviction_preserves_forward_entries() {
+        let mut browser = Browser::default();
+        let mut model = HistoryModel::default();
+        for step in 0..LENGTH_MAX {
+            let url = format!("https://site-0.test/{step}");
+            model.navigated(url.clone());
+            browser.push(url);
+            model.update(&browser.page());
+        }
+        // Push one more at LENGTH_MAX (evicting 0), then go back to 49 before
+        // the next capture.
+        browser.push(format!("https://site-0.test/{LENGTH_MAX}"));
+        browser.entries.remove(0);
+        browser.index -= 1;
+        browser.index -= 1;
+        browser.navigation_type = "back_forward";
+
+        let history = model.update(&browser.page());
+        let (back, current, forward) = browser.urls();
+        assert_eq!(model.entries.len(), LENGTH_MAX);
+        assert_eq!(
+            history
+                .back
+                .iter()
+                .map(|e| e.url.as_str())
+                .collect::<Vec<_>>(),
+            back
+        );
+        assert_eq!(history.current.url.as_str(), current);
+        assert_eq!(
+            history
+                .forward
+                .iter()
+                .map(|e| e.url.as_str())
+                .collect::<Vec<_>>(),
+            forward
+        );
+    }
+
     #[test]
     fn leaves_out_blank_entries() {
         let mut model = HistoryModel::default();
@@ -446,6 +534,10 @@ mod tests {
         let history = model.update(&page("https://site.test/", 2));
         assert!(history.back.is_empty());
         assert_eq!(history.current.url.as_str(), "https://site.test/");
+        let next = page("https://other.test/", 5);
+        let history = model.update(&next);
+        assert_eq!(history.back.len(), 1);
+        assert_eq!(model.update(&next), history);
     }
 
     #[test]

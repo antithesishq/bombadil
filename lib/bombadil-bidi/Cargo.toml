@@ -8,7 +8,6 @@ name = "bombadil_bidi"
 path = "src/lib.rs"
 
 [dependencies]
-antithesis-fuzzer = { path = "../antithesis-fuzzer" }
 anyhow = { workspace = true, features = ["backtrace"] }
 base64.workspace = true
 bidi = { path = "../bidi" }
@@ -16,10 +15,9 @@ bombadil = { path = "../bombadil" }
 bombadil-browser = { path = "../bombadil-browser" }
 bombadil-browser-keys = { path = "../bombadil-browser-keys" }
 bombadil-schema = { path = "../bombadil-schema" }
-bombadil-trace = { path = "../bombadil-trace" }
-cdp_protocol = { path = "../cdp/protocol" }
-const_format.workspace = true
+brotli-decompressor.workspace = true
 crossbeam-channel.workspace = true
+flate2.workspace = true
 hotpath.workspace = true
 log.workspace = true
 oxc.workspace = true

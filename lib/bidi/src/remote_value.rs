@@ -35,10 +35,7 @@ pub fn to_json(remote: &json::Value) -> json::Value {
                             .map(|entry| match &entry[0] {
                                 json::Value::String(key) => key.clone(),
                                 // A map's key can be any remote value.
-                                key => match &key["value"] {
-                                    json::Value::String(key) => key.clone(),
-                                    value => value.to_string(),
-                                },
+                                key => remote_key_to_string(key),
                             })
                             .collect();
                         tasks.push(Task::Object(keys));
@@ -68,6 +65,16 @@ pub fn to_json(remote: &json::Value) -> json::Value {
         }
     }
     values.pop().unwrap_or(json::Value::Null)
+}
+
+fn remote_key_to_string(key: &json::Value) -> String {
+    if key["type"].as_str() == Some("undefined") {
+        return "undefined".to_string();
+    }
+    match to_json(key) {
+        json::Value::String(s) => s,
+        other => other.to_string(),
+    }
 }
 
 #[cfg(test)]
@@ -158,6 +165,17 @@ mod tests {
         assert_eq!(
             to_json(&remote),
             json::json!([null, "<function>", "NaN", {"1": "<node>", "k": null}])
+        );
+
+        let map = json::json!({"type": "map", "value": [
+            [{"type": "undefined"}, {"type": "number", "value": 0}],
+            [{"type": "function"}, {"type": "number", "value": 1}],
+            [{"type": "symbol"}, {"type": "number", "value": 2}],
+            [{"type": "object", "value": [["a", {"type": "number", "value": 3}]]}, {"type": "number", "value": 4}],
+        ]});
+        assert_eq!(
+            to_json(&map),
+            json::json!({"undefined": 0, "<function>": 1, "<symbol>": 2, "{\"a\":3}": 4})
         );
     }
 }
