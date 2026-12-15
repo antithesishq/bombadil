@@ -7,7 +7,9 @@ import {
 import { ActionGenerator, Cell, extract } from "@antithesishq/bombadil";
 import { CharSet } from "@antithesishq/bombadil/actions";
 
+/** Ready-made charsets. */
 export namespace CharSets {
+  /** Enter and Tab. */
   export const CONTROL_COMMON = CharSet.fromLiterals(
     // "\x04", // Ctrl+D
     "\r", // Enter
@@ -15,7 +17,7 @@ export namespace CharSets {
     // NOTE: "\x1a" (Ctrl+Z) deliberately excluded until we have better process control.
   );
 
-  // Ctrl+letter editing shortcuts (Emacs-style)
+  /** Ctrl+letter editing shortcuts (Emacs-style), and F12. */
   export const CONTROL_EDITING = CharSet.fromLiterals(
     "\x01", // Ctrl+A - Goto BOL
     "\x02", // Ctrl+B - Prev char
@@ -95,6 +97,7 @@ export namespace CharSets {
     "\x1b[24~", // F12
   );
 
+  /** The printable ASCII characters. */
   export const ASCII_PRINTABLE = CharSet.fromRange(0x20, 0x7e);
 
   export const UNICODE_LATIN_EXTENDED = CharSet.fromRange(0x00a0, 0x024f);
@@ -108,6 +111,7 @@ export namespace CharSets {
     0x1f43f,
   );
 
+  /** Printable ASCII and a selection of Unicode blocks. */
   export const UNICODE_SAFE = CharSet.union(
     ASCII_PRINTABLE,
     UNICODE_LATIN_EXTENDED,
@@ -120,6 +124,7 @@ export namespace CharSets {
   );
 }
 
+/** Types text drawn from the given charset. */
 export function typeFromSet(
   set: CharSet.Entries,
 ): ActionGenerator<ActionTemplate> {
@@ -130,10 +135,12 @@ export function typeFromSet(
   ]);
 }
 
+/** Pastes the given text as a bracketed paste. */
 export function pasteText(text: string): ActionGenerator<ActionTemplate> {
   return typeFromSet(CharSet.fromLiterals("\x1b[200~" + text + "\x1b[201~"));
 }
 
+/** The most recent action, or `null` if there is none. */
 export const lastAction: Cell<Action | null> = extract<State, Action | null>(
   (state) => state.lastAction,
 ).named("lastAction").setStateKeyBehavior("excluded");
