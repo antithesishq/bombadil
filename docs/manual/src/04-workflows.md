@@ -157,3 +157,31 @@ As with other options, use the same `--chrome-variant` and executable when
 violation.
 
 :::
+
+## Testing apps through external drivers
+
+`bombadil external` (experimental) tests apps that Bombadil can't drive
+itself, such as SwiftUI, Jetpack Compose or Flutter apps. You write a small
+driver program that launches the app, reports its state as JSON, and
+performs the actions Bombadil sends. Bombadil runs it as a child process:
+
+```bash
+bombadil external test --specification app.spec.ts -- ./my-driver
+bombadil external fuzz --specification app.spec.ts --time-limit-fuzz 10m -- ./my-driver
+bombadil external shrink --specification app.spec.ts --trace run.bin -- ./my-driver
+```
+
+Specifications import `extract` and `actions` from
+`@antithesishq/bombadil/external`. Reproducing and shrinking work as for the
+other drivers.
+
+The driver protocol is described in
+[`lib/bombadil-rpc/PROTOCOL.md`](https://github.com/antithesishq/bombadil/blob/main/lib/bombadil-rpc/PROTOCOL.md).
+Version 0 has these limits:
+
+- Each JSON message must fit in 16 MiB, and states nested deeper than about
+  128 levels are rejected.
+- Bombadil can't confirm that a driver read `terminate`: a driver that
+  exits cleanly after its last state without reading it can still pass.
+- Messages carry no request IDs, so a late reply to an earlier action
+  can't be told apart from the reply to the current one.

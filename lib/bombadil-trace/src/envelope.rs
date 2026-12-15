@@ -35,13 +35,14 @@ impl Envelope {
 /// |        0 | reserved, never written                        |
 /// |        1 | terminal                                       |
 /// |        2 | browser                                        |
-/// | `0xFFFF` | reserved for drivers outside bombadil          |
+/// | `0xFFFF` | external                                       |
 ///
 /// Codes are never reused, even after a driver is removed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TraceDriver {
     Terminal,
     Browser,
+    External,
     /// A code this version of bombadil doesn't know.
     Unknown(u16),
 }
@@ -51,6 +52,7 @@ impl TraceDriver {
         match self {
             TraceDriver::Terminal => 1,
             TraceDriver::Browser => 2,
+            TraceDriver::External => 0xFFFF,
             TraceDriver::Unknown(code) => code,
         }
     }
@@ -59,6 +61,7 @@ impl TraceDriver {
         match code {
             1 => TraceDriver::Terminal,
             2 => TraceDriver::Browser,
+            0xFFFF => TraceDriver::External,
             code => TraceDriver::Unknown(code),
         }
     }
@@ -69,7 +72,7 @@ impl fmt::Display for TraceDriver {
         match self {
             TraceDriver::Terminal => write!(f, "terminal"),
             TraceDriver::Browser => write!(f, "browser"),
-            TraceDriver::Unknown(0xFFFF) => write!(f, "external"),
+            TraceDriver::External => write!(f, "external"),
             TraceDriver::Unknown(code) => write!(f, "unknown ({code})"),
         }
     }
@@ -180,7 +183,8 @@ mod tests {
         for driver in [
             TraceDriver::Terminal,
             TraceDriver::Browser,
-            TraceDriver::Unknown(0xFFFF),
+            TraceDriver::External,
+            TraceDriver::Unknown(0x1234),
         ] {
             let mut bytes = Vec::new();
             write_envelope(&mut bytes, driver).unwrap();
@@ -191,7 +195,12 @@ mod tests {
 
     #[test]
     fn envelope_refuses_reserved_and_aliased_driver_codes() {
-        for driver in [TraceDriver::Unknown(0), TraceDriver::Unknown(1)] {
+        for driver in [
+            TraceDriver::Unknown(0),
+            TraceDriver::Unknown(1),
+            TraceDriver::Unknown(2),
+            TraceDriver::Unknown(0xFFFF),
+        ] {
             assert!(write_envelope(&mut Vec::new(), driver).is_err());
         }
     }
