@@ -847,7 +847,8 @@ mod tests {
     use std::collections::VecDeque;
 
     use super::*;
-    use bombadil::model::{Picked, Recorded, accepting_key, action_key};
+    use bombadil::model::{Picked, action_key};
+    use bombadil::replay::{Recorded, accepting_key};
     use bombadil::specification::generators::CharSetEntry;
     use bombadil::tree::Tree;
     use bytes::Bytes;
@@ -990,6 +991,7 @@ mod tests {
             let recorded = Recorded {
                 action: picked.action,
                 template: Some(picked.template),
+                waited: None,
             };
             assert_eq!(
                 accepting_key(&leaves, &recorded),

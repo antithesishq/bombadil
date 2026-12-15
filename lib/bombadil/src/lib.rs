@@ -3,6 +3,7 @@ pub mod driver;
 pub mod fuzzer;
 pub mod model;
 pub mod render;
+pub mod replay;
 pub mod runner;
 pub mod shrink;
 pub mod specification;

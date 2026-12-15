@@ -23,7 +23,8 @@ use crossbeam_channel as mpmc;
 
 use crate::{
     driver::{InterfaceDriver, InterfaceSession, RunId, TraceWriter},
-    model::{Picked, Recorded, accepting_key},
+    model::Picked,
+    replay::{Recorded, accepting_key},
     runner::{self, ControlFlow, PropertiesState, RunStrategy},
     specification::domain::Snapshot,
     tree::{Leaves, Tree},

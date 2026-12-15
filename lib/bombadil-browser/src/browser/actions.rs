@@ -786,9 +786,9 @@ mod tests {
     use std::collections::HashSet;
 
     use bombadil::model::{
-        Picked, Recorded, TemplateRegistry, accepting_key, action_key,
-        write_template_rows,
+        Picked, TemplateRegistry, action_key, write_template_rows,
     };
+    use bombadil::replay::{Recorded, accepting_key};
     use bombadil::specification::generators::{CharSetEntry, Regexp};
     use bombadil::tree::Tree;
     use bombadil_schema::ActionKey;
@@ -1230,6 +1230,7 @@ mod tests {
             let recorded = Recorded {
                 action: picked.action,
                 template: Some(picked.template),
+                waited: None,
             };
             assert_eq!(
                 accepting_key(&leaves, &recorded),
