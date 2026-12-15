@@ -130,6 +130,8 @@ export interface State {
   scrollback: Grid;
   // How many lines the viewport can scroll up and down.
   scroll: { above: number; below: number };
+  /** @deprecated Use `scroll.above`. */
+  scrollOffset: number;
   cursor: Cursor;
   exitStatus: {
     code: number;

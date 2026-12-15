@@ -107,6 +107,11 @@ pub fn terminal_state_to_js(
         .property(js_string!("grid"), grid, Attribute::all())
         .property(js_string!("scrollback"), scrollback, Attribute::all())
         .property(js_string!("scroll"), scroll, Attribute::all())
+        .property(
+            js_string!("scrollOffset"),
+            JsValue::from(state.scroll.above),
+            Attribute::all(),
+        )
         .property(js_string!("cursor"), cursor, Attribute::all())
         .property(js_string!("exitStatus"), exit_status, Attribute::all())
         .property(js_string!("lastAction"), last_action, Attribute::all())

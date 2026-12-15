@@ -559,6 +559,32 @@ fn test_scrollback() {
     });
 }
 
+/// The deprecated `scrollOffset` is still `scroll.above`.
+#[test]
+fn test_scroll_offset_deprecated() {
+    TerminalIntegrationTest::new("sh", &["-c", "seq 1 50"])
+        .specification(
+            r#"
+import { always, eventually } from "@antithesishq/bombadil";
+import { actions, extract } from "@antithesishq/bombadil/terminal";
+
+const scroll = extract((state) => ({
+    offset: state.scrollOffset,
+    above: state.scroll.above,
+}));
+
+export const offsetIsAbove = always(
+    () => scroll.current.offset === scroll.current.above,
+);
+
+export const eventuallyScrolled = eventually(() => scroll.current.offset > 0);
+
+export const wait = actions(() => [{ Wait: {} }]);
+"#,
+        )
+        .run();
+}
+
 /// Runs `test` on its own thread, failing if it panics or stalls.
 fn within_timeout(test: impl FnOnce() + Send + 'static) {
     let (sender, receiver) = mpsc::channel();
