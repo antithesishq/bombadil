@@ -60,12 +60,20 @@ impl Display for Report<'_> {
             n => format!("{n} runs"),
         };
         let findings = match run_ids.len() {
+            0 if !result.run_errors.is_empty()
+                || !result.setup_errors.is_empty() =>
+            {
+                format!(" with errors and no violations reported in {runs}")
+            }
             0 => format!(" with no violations in {runs}"),
             n => format!(", finding violations in {n} of {runs}"),
         };
         let heading = styled::bold(match result.exit_reason {
             FuzzExitReason::ExitOnViolation => {
                 format!("Fuzzing finished{findings}!")
+            }
+            FuzzExitReason::TimeLimit if !result.setup_errors.is_empty() => {
+                format!("Fuzzing stopped{findings}")
             }
             FuzzExitReason::TimeLimit => {
                 format!("Fuzzing finished after time limit{findings}!")
@@ -81,10 +89,14 @@ impl Display for Report<'_> {
         let runs_errored_count = runs_errored_count(result);
         let heading = styled::red(heading).when(
             !run_ids.is_empty()
+                || !result.setup_errors.is_empty()
                 || !result.worker_panics.is_empty()
                 || runs_errored_count > 0,
         );
         writeln!(f, "\n{heading}")?;
+        for error in &result.setup_errors {
+            writeln!(f, "\nSession initialization failed on worker {error}")?;
+        }
         for panic in &result.worker_panics {
             writeln!(f, "\nA fuzz worker panicked: {panic}")?;
         }
@@ -159,6 +171,12 @@ pub fn exit(result: &FuzzResult) -> Result<()> {
     if !result.worker_panics.is_empty() {
         bail!("{} fuzz worker(s) panicked", result.worker_panics.len());
     }
+    if !result.setup_errors.is_empty() {
+        bail!(
+            "{} fuzz worker(s) failed to initialize",
+            result.setup_errors.len()
+        );
+    }
     let runs_errored_count = runs_errored_count(result);
     if runs_errored_count > 0 {
         bail!("{runs_errored_count} fuzz run(s) errored");
@@ -198,6 +216,7 @@ mod tests {
         }
         FuzzResult {
             run_errors,
+            setup_errors: Vec::new(),
             exit_reason: tc.draw_silent(sampled_from(vec![
                 FuzzExitReason::TimeLimit,
                 FuzzExitReason::Interrupted,

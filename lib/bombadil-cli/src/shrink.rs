@@ -1,10 +1,7 @@
 use std::{
     num::NonZeroUsize,
     path::{Path, PathBuf},
-    sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-    },
+    sync::{Arc, atomic::AtomicBool},
     time::Duration,
 };
 
@@ -78,14 +75,6 @@ impl ShrinkOptions {
             );
         }
 
-        let interrupted = Arc::new(AtomicBool::new(false));
-        {
-            let interrupted = interrupted.clone();
-            ctrlc::set_handler(move || {
-                interrupted.store(true, Ordering::SeqCst);
-            })?;
-        }
-
         Ok(ResolvedShrinkOptions {
             trace,
             property_name: self.property,
@@ -98,7 +87,7 @@ impl ShrinkOptions {
                 confirmation_runs_max: self.confirmation_runs_max,
                 ..ShrinkSettings::default()
             },
-            interrupted,
+            interrupted: crate::interrupt::Interrupt::install()?.flag(),
         })
     }
 }

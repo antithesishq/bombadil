@@ -306,7 +306,9 @@ mod tests {
         type ActionTemplate = Action;
         type State = State;
 
-        const STALL_TIMEOUT: Duration = Duration::from_secs(1);
+        fn stall_timeout(&self) -> Duration {
+            Duration::from_secs(1)
+        }
 
         fn terminate(&mut self) -> Result<()> {
             Ok(())

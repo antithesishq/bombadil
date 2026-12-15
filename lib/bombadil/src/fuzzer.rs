@@ -22,14 +22,14 @@ use stdx::ring_buffer::RingBuffer;
 use crate::{
     driver::{
         ActionTemplate, InterfaceDriver, InterfaceSession, OutputWriter, RunId,
-        RunState,
+        RunState, SessionDeadline,
     },
     model::{Picked, SeededWeightsRun, TemplateRegistry, Weights},
     render::Formatted,
     runner::{
         self, ControlFlow, PropertiesState, PropertyViolation, RunStrategy,
     },
-    specification::domain::Snapshot,
+    specification::{domain::Snapshot, verifier::Verifier},
     styled::{bold, red},
     tree::{Leaves, Tree},
 };
@@ -61,6 +61,7 @@ enum WorkerMessage<Session: InterfaceSession> {
         run_id: RunId,
         error: String,
     },
+    SetupFailed(String),
 }
 
 #[derive(Debug)]
@@ -101,9 +102,10 @@ pub struct FuzzOptions<
 > {
     pub rng: Rng,
     pub driver: Arc<D>,
+    /// Bundled specification each run builds its verifier from.
+    pub specification_bundle: Arc<str>,
     /// Creates the driver-specific strategy that each run uses. It
-    /// decides when a run stops and which actions are allowed, but
-    /// its choice of action is ignored. It should not print.
+    /// decides when a run stops and which actions are allowed.
     pub strategy: MakeStrategy,
     pub output_writer: Writer,
     /// Receives the action templates of every run.
@@ -134,6 +136,7 @@ pub struct FuzzResult {
     pub property_violation_run_ids: BTreeMap<String, BTreeSet<RunId>>,
     /// The runs that errored, by their error.
     pub run_errors: BTreeMap<String, BTreeSet<RunId>>,
+    pub setup_errors: Vec<String>,
     pub worker_panics: Vec<String>,
 }
 
@@ -157,6 +160,7 @@ pub fn fuzz<
     FuzzOptions {
         mut rng,
         driver,
+        specification_bundle,
         strategy,
         interrupted,
         time_limit_fuzz,
@@ -188,6 +192,7 @@ where
         let worker_id = WorkerId(i);
         let run_id_next = run_id_next.clone();
         let driver = driver.clone();
+        let specification_bundle = specification_bundle.clone();
         let strategy = strategy.clone();
         let output_writer = output_writer.clone();
         let templates = templates.clone();
@@ -195,38 +200,40 @@ where
         let seed = rng.next_u64();
         let interrupted = interrupted.clone();
         log::debug!("spawning {worker_id}");
-        let handle = thread::spawn(move || {
-            let fuzz_worker_thread = FuzzWorkerThread {
-                driver,
-                strategy,
-                output_writer,
-                templates,
-                weights,
-                worker_tx,
-                interrupted,
-                seed,
-                time_limit: time_limit_run,
-                fuzz_deadline,
-                worker_id,
-                run_id_next,
-                swarm,
-            };
-            let outcome =
-                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    fuzz_worker_thread.run()
-                }));
-            outcome.err().map(|payload| {
-                let message = payload
-                    .downcast_ref::<&'static str>()
-                    .map(|s| (*s).to_string())
-                    .or_else(|| payload.downcast_ref::<String>().cloned())
-                    .unwrap_or_else(|| {
-                        "<non-string panic payload>".to_string()
-                    });
-                log::error!("worker {worker_id} panicked: {message}");
-                message
-            })
-        });
+        let handle = thread::Builder::new().stack_size(8 * 1024 * 1024).spawn(
+            move || {
+                let fuzz_worker_thread = FuzzWorkerThread {
+                    driver,
+                    specification_bundle,
+                    strategy,
+                    output_writer,
+                    templates,
+                    weights,
+                    worker_tx,
+                    interrupted,
+                    seed,
+                    time_limit: time_limit_run,
+                    fuzz_deadline,
+                    worker_id,
+                    run_id_next,
+                    swarm,
+                };
+                let outcome = std::panic::catch_unwind(
+                    std::panic::AssertUnwindSafe(|| fuzz_worker_thread.run()),
+                );
+                outcome.err().map(|payload| {
+                    let message = payload
+                        .downcast_ref::<&'static str>()
+                        .map(|s| (*s).to_string())
+                        .or_else(|| payload.downcast_ref::<String>().cloned())
+                        .unwrap_or_else(|| {
+                            "<non-string panic payload>".to_string()
+                        });
+                    log::error!("worker {worker_id} panicked: {message}");
+                    message
+                })
+            },
+        )?;
         workers.push(Worker {
             worker_id,
             run_id: None,
@@ -252,7 +259,9 @@ where
     );
 
     let mut runs_count = 0;
+    let mut observed = false;
     let mut exit_reason = None;
+    let mut setup_errors = Vec::new();
     let mut run_errors: BTreeMap<String, BTreeSet<RunId>> = BTreeMap::new();
     // Runs until every worker has stopped, so that no message is lost when
     // the campaign is interrupted.
@@ -274,6 +283,7 @@ where
                 action_selected,
                 violations,
             } => {
+                observed = true;
                 let mut state =
                     fuzz_state.write().expect("failed to acquire state lock");
 
@@ -309,6 +319,7 @@ where
             WorkerMessage::Failed { run_id, error } => {
                 run_errors.entry(error).or_default().insert(run_id);
             }
+            WorkerMessage::SetupFailed(error) => setup_errors.push(error),
         };
     }
 
@@ -339,11 +350,19 @@ where
         FuzzExitReason::TimeLimit
     });
 
+    if !observed
+        && run_errors.is_empty()
+        && setup_errors.is_empty()
+        && worker_panics.is_empty()
+    {
+        anyhow::bail!("fuzz campaign ended before evaluating any state");
+    }
     Ok(FuzzResult {
         exit_reason,
         runs_count,
         property_violation_run_ids: state.property_violation_run_ids,
         run_errors,
+        setup_errors,
         worker_panics,
     })
 }
@@ -466,6 +485,7 @@ struct FuzzWorkerThread<
     MakeStrategy,
 > {
     driver: Arc<D>,
+    specification_bundle: Arc<str>,
     strategy: Arc<MakeStrategy>,
     output_writer: Arc<Mutex<Writer>>,
     templates: Option<TemplateRegistry>,
@@ -504,7 +524,8 @@ impl<
                 run_id,
             );
             let test_start = Time::from_system_time(SystemTime::now());
-            if test_start > self.fuzz_deadline {
+            let run_deadline = std::time::Instant::now() + self.time_limit;
+            if test_start >= self.fuzz_deadline {
                 break;
             }
             let run_seed = rng.next_u64();
@@ -516,39 +537,49 @@ impl<
             } else {
                 FuzzMode::RandomWalk
             };
-            let (mut session, verifier) = self
-                .driver
-                .new_session(run_id)
-                .expect("driver initiate failed");
-
-            let mut strategy = FuzzStrategy {
-                inner: (self.strategy)(),
-                worker_id: self.worker_id,
-                run_id,
-                rng: StdRng::seed_from_u64(run_seed),
-                test_start,
-                test_deadline: test_start + self.time_limit,
-                worker_tx: self.worker_tx.clone(),
-                mode,
-                excluded: RefCell::default(),
+            let setup = (|| -> Result<_> {
+                let verifier = Verifier::new(&self.specification_bundle)?;
+                let session =
+                    self.driver.new_session_until(run_id, run_deadline)?;
+                let writer = self
+                    .output_writer
+                    .lock()
+                    .expect("failed to acquire lock for output writer")
+                    .trace_writer(run_id)?;
+                Ok((verifier, session, writer))
+            })();
+            let (verifier, mut session, mut trace_writer) = match setup {
+                Ok(ready) => ready,
+                Err(error) if error.is::<SessionDeadline>() => break,
+                Err(error) => {
+                    if !self.interrupted.load(Ordering::SeqCst) {
+                        let _ =
+                            self.worker_tx.send(WorkerMessage::SetupFailed(
+                                format!("{}: {error:#}", self.worker_id),
+                            ));
+                    }
+                    break;
+                }
             };
-            // Panicking with the lock held would poison it for the other
-            // workers.
-            let trace_writer = self
-                .output_writer
-                .lock()
-                .expect("failed to acquire lock for output writer")
-                .trace_writer(run_id);
-            let mut trace_writer =
-                trace_writer.expect("initializing trace writer failed");
-
             if let Err(error) = self.worker_tx.send(WorkerMessage::Start {
                 worker_id: self.worker_id,
                 run_id,
             }) {
                 log::error!("failed to send worker message: {:#}", error);
             }
-
+            let mut strategy = FuzzStrategy {
+                inner: (self.strategy)(),
+                observed: false,
+                worker_id: self.worker_id,
+                run_id,
+                rng: StdRng::seed_from_u64(run_seed),
+                test_start,
+                test_deadline: (test_start + self.time_limit)
+                    .min(self.fuzz_deadline),
+                worker_tx: self.worker_tx.clone(),
+                mode,
+                excluded: RefCell::default(),
+            };
             let mut weights = self
                 .weights
                 .clone()
@@ -573,11 +604,26 @@ impl<
                     self.worker_id,
                 ),
             }
-            if let Err(error) = result
-                && let Err(error) = self.worker_tx.send(WorkerMessage::Failed {
-                    run_id,
-                    error: format!("{error:#}"),
-                })
+            // A run that the campaign's end or an interrupt cut short before
+            // its first state is not a failure of that run.
+            let cut_short = match result {
+                Ok(ExitReason::TimeLimit) => {
+                    strategy.test_deadline == self.fuzz_deadline
+                }
+                Ok(ExitReason::Interrupted) => true,
+                _ => false,
+            };
+            let failure = match result {
+                Ok(ExitReason::Stalled) => Some("driver stalled".to_string()),
+                Ok(_) if !strategy.observed && !cut_short => {
+                    Some("run ended before evaluating any state".to_string())
+                }
+                Err(error) => Some(format!("{error:#}")),
+                _ => None,
+            };
+            if let Some(error) = failure
+                && let Err(error) =
+                    self.worker_tx.send(WorkerMessage::Failed { run_id, error })
             {
                 log::error!("failed to send worker message: {:#}", error);
             }
@@ -597,11 +643,6 @@ impl<
                     }
                     log::debug!("{}", buffer);
                 }
-            }
-
-            log::debug!("terminating session");
-            if let Err(error) = session.terminate() {
-                log::error!("failed to terminate session: {:#}", error);
             }
         }
     }
@@ -625,6 +666,7 @@ enum FuzzMode {
 
 struct FuzzStrategy<Rng, Session: InterfaceSession, Inner> {
     inner: Inner,
+    observed: bool,
     worker_id: WorkerId,
     run_id: RunId,
     rng: Rng,
@@ -724,13 +766,14 @@ impl<
         &mut self,
         state: &Session::State,
         leaves: &Leaves<'_, Session::ActionTemplate>,
-        last_action: Option<&Session::Action>,
-        snapshots: &[Snapshot],
+        _last_action: Option<&Session::Action>,
+        _snapshots: &[Snapshot],
         properties: PropertiesState<'_>,
     ) -> anyhow::Result<ControlFlow<Self::StopValue, Picked<Session::Action>>>
     {
         // The last state of a run can still violate properties, whichever
         // way the run stops.
+        self.observed = true;
         let violations = properties.violations.to_vec();
 
         if properties.all_definite {
@@ -739,19 +782,13 @@ impl<
             return Ok(ControlFlow::Stop(ExitReason::AllDefinite));
         }
 
-        if state.timestamp() >= self.test_deadline {
+        if Time::from_system_time(SystemTime::now()) >= self.test_deadline {
             log::info!("time limit reached, stopping");
             self.send_step(state, None, violations);
             return Ok(ControlFlow::Stop(ExitReason::TimeLimit));
         }
 
-        if let ControlFlow::Stop(_) = self.inner.on_new_state(
-            state,
-            leaves,
-            last_action,
-            snapshots,
-            properties,
-        )? {
+        if self.inner.should_stop(state, &properties) {
             log::info!("wrapped strategy stopped, stopping");
             self.send_step(state, None, violations);
             return Ok(ControlFlow::Stop(ExitReason::Stopped));
