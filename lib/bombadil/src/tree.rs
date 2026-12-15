@@ -22,6 +22,8 @@ pub enum Tree<T> {
 #[derive(Deserialize)]
 #[serde(bound(deserialize = "T: Deserialize<'de>"))]
 struct Node<T> {
+    // A present `value: null` is a leaf, not a missing field.
+    #[serde(default, deserialize_with = "present")]
     value: Option<T>,
     branches: Option<Vec<(WeightChecked, Tree<T>)>>,
 }
@@ -46,6 +48,12 @@ impl<T> TryFrom<Node<T>> for Tree<T> {
             _ => Err("expected a tree with either `value` or `branches`"),
         }
     }
+}
+
+fn present<'de, T: Deserialize<'de>, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<T>, D::Error> {
+    T::deserialize(deserializer).map(Some)
 }
 
 struct WeightChecked(Weight);
@@ -396,6 +404,24 @@ mod tests {
 
         let value = json::to_value(&tree).unwrap();
         assert_eq!(json::from_value::<Tree<usize>>(value).unwrap(), tree);
+    }
+
+    #[test]
+    fn null_leaf_is_a_value_and_missing_leaf_is_rejected() {
+        let tree: Tree<json::Value> =
+            json::from_str(r#"{"branches":[[1,{"value":null}]]}"#).unwrap();
+        assert_eq!(
+            tree,
+            Branch {
+                branches: vec![(
+                    1,
+                    Leaf {
+                        value: json::Value::Null
+                    }
+                )]
+            }
+        );
+        assert!(json::from_str::<Tree<json::Value>>("{}").is_err());
     }
 
     /// A number that is not a weight: negative, too large, or fractional.
