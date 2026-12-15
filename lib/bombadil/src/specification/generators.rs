@@ -12,13 +12,13 @@ struct TextGenerator {
 impl TextGenerator {
     fn new() -> Self {
         let ranges_weights: &[(char, char, u32)] = &[
-            ('A', 'Z', 30),
-            ('a', 'z', 30),
-            ('0', '9', 15),
-            (' ', '/', 10),
-            (':', '@', 10),
-            ('[', '`', 10),
-            ('{', '~', 10),
+            ('A', 'Z', 300),
+            ('a', 'z', 300),
+            ('0', '9', 150),
+            (' ', '/', 50),
+            (':', '@', 50),
+            ('[', '`', 50),
+            ('{', '~', 50),
             ('\u{00A0}', '\u{00FF}', 8),
             ('\u{0100}', '\u{017F}', 5),
             ('\u{0300}', '\u{036F}', 8),
@@ -51,6 +51,16 @@ impl TextGenerator {
 
     fn sample_string(&self, rng: &mut impl Rng, len: usize) -> String {
         (0..len).map(|_| self.sample(rng)).collect()
+    }
+
+    /// Any length in the range, with half of them in its shortest eighth.
+    fn sample_length(rng: &mut impl Rng, range: &RangeInclusive<u16>) -> usize {
+        let (start, end) =
+            (usize::from(*range.start()), usize::from(*range.end()));
+        assert!(start <= end, "text length range is empty");
+        let count = (end - start + 1) as f64;
+        let offset = (count * rng.random::<f64>().powi(3)) as usize;
+        start + offset.min(end - start)
     }
 
     fn accepts(&self, value: &str) -> bool {
@@ -223,7 +233,7 @@ impl StringGenerator {
         match self {
             StringGenerator::Text { length } => {
                 let generator = TextGenerator::new();
-                let length = rng.random_range(length.clone()) as usize;
+                let length = TextGenerator::sample_length(rng, length);
                 generator.sample_string(rng, length)
             }
             StringGenerator::Email => {
