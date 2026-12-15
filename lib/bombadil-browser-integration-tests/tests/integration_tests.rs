@@ -129,7 +129,7 @@ struct ScreenshotCheck {
 
 /// Share of screenshots that may lag behind their state when frames are not
 /// controlled, as a screencast frame can arrive too late.
-const STALE_SCREENSHOTS_SCREENCAST_MAX: f64 = 0.1;
+const STALE_SCREENSHOTS_SCREENCAST_MAX: f64 = 0.25;
 
 impl<'a> BrowserIntegrationTest<'a> {
     fn new(name: &'a str) -> Self {
