@@ -574,6 +574,7 @@ dependencies = [
  "bombadil-browser",
  "bombadil-browser-keys",
  "bombadil-ltl",
+ "bombadil-rpc",
  "bombadil-schema",
  "bombadil-terminal",
  "bombadil-trace",
@@ -626,6 +627,26 @@ dependencies = [
  "anyhow",
  "hegeltest",
  "hotpath",
+]
+
+[[package]]
+name = "bombadil-rpc"
+version = "0.8.1"
+dependencies = [
+ "anyhow",
+ "boa_engine",
+ "bombadil",
+ "bombadil-schema",
+ "bombadil-trace",
+ "hegeltest",
+ "libc",
+ "log",
+ "rand 0.10.2",
+ "rustix",
+ "serde",
+ "serde_json",
+ "stdx",
+ "tempfile",
 ]
 
 [[package]]
