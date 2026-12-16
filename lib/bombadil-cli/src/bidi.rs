@@ -185,6 +185,9 @@ fn test(
         );
     }
 
+    let specification_bundle: Arc<str> =
+        Arc::from(bundle(".", &specification.module_specifier)?);
+    let verifier = Verifier::new(&specification_bundle)?;
     let output_path =
         output_path::resolve_output_path(&options.output.output_path)?;
     let (blocks, symbols_writer) = CoverageSymbols::create(
@@ -202,13 +205,10 @@ fn test(
         options: bidi_options,
         connect_options,
         blocks: blocks.clone(),
-        specification_bundle: Arc::from(bundle(
-            ".",
-            &specification.module_specifier,
-        )?),
+        specification_bundle,
     };
     let result = crate::browser::run_test(
-        Verifier::new(&driver.specification_bundle)?,
+        verifier,
         driver,
         trace_writer,
         browser::test_strategy(

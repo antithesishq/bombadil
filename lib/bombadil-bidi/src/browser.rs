@@ -1177,7 +1177,7 @@ fn apply_action(
                 generation,
                 succeeded: true,
             },
-            Ok(Err(error)) if error.is::<actions::UnsupportedKey>() => {
+            Ok(Err(error)) if error.is::<actions::UnsupportedAction>() => {
                 InnerEvent::Fatal(error.to_string())
             }
             Ok(Err(error)) => {

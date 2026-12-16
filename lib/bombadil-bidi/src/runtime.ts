@@ -211,6 +211,26 @@ function mediaQueries() {
 let previousHistory: string | undefined;
 let previousGeneration: number | undefined;
 
+function pageResources(): Record<string, number | undefined> {
+  const memory = (
+    performance as Performance & {
+      memory?: { usedJSHeapSize: number; totalJSHeapSize: number };
+    }
+  ).memory;
+  return {
+    js_heap_used: memory?.usedJSHeapSize,
+    js_heap_total: memory?.totalJSHeapSize,
+    dom_nodes: document.getElementsByTagName("*").length,
+    documents: undefined,
+    js_event_listeners: undefined,
+    layout_objects: undefined,
+    timestamp: (performance.timeOrigin + performance.now()) / 1000,
+    thread_time: undefined,
+    task_duration: undefined,
+    script_duration: undefined,
+  };
+}
+
 function capture(input: string, expected: string, generation: string) {
   const navigation = pageHistory();
   const result = {
@@ -233,30 +253,25 @@ function capture(input: string, expected: string, generation: string) {
   for (const query of state.mediaQueries)
     query.active = matchMedia(query.text).matches;
   state.navigationHistory.current.title = result.history.title;
-  const memory = (
-    performance as Performance & {
-      memory?: { usedJSHeapSize: number; totalJSHeapSize: number };
+  const resources = state.resources ? null : pageResources();
+  if (resources) {
+    state.resources = { ...resources };
+    for (const key of keys(state.resources)) {
+      if (state.resources[key] !== undefined) continue;
+      Object.defineProperty(state.resources, key, {
+        get() {
+          throw new Error(`Resource metric '${key}' is unavailable in this browser.`);
+        },
+      });
+      resources[key] = 0;
     }
-  ).memory;
-  const resources = state.resources ?? {
-    js_heap_used: memory?.usedJSHeapSize ?? 0,
-    js_heap_total: memory?.totalJSHeapSize ?? 0,
-    dom_nodes: document.getElementsByTagName("*").length,
-    documents: 1,
-    js_event_listeners: 0,
-    layout_objects: 0,
-    timestamp: (performance.timeOrigin + performance.now()) / 1000,
-    thread_time: 0,
-    task_duration: 0,
-    script_duration: 0,
-  };
+  }
   const coverage = window.__bombadil__;
   const capture = {
     content_type: document.contentType,
     branches: coverage ? from(coverage.hits) : [],
-    resources: state.resources ? null : resources,
+    resources,
   };
-  state.resources = resources;
   const response = copy({ ...result, capture }) as {
     capture: { extraction: unknown };
   };
@@ -338,13 +353,8 @@ function pageHistory() {
 function insertText(text: string) {
   let target = document;
   while (target.activeElement?.localName === "iframe") {
-    let child: Document | null = null;
-    try {
-      child = (target.activeElement as HTMLIFrameElement).contentDocument;
-    } catch {
-      break;
-    }
-    if (!child) break;
+    const child = (target.activeElement as HTMLIFrameElement).contentDocument;
+    if (!child) return false;
     target = child;
   }
   if (!target.execCommand("insertText", false, text))
@@ -357,7 +367,7 @@ function insertText(text: string) {
       field instanceof window.HTMLTextAreaElement
     )
   )
-    return;
+    return true;
   const box = field.getBoundingClientRect();
   const style = window.getComputedStyle(field);
   const top =
@@ -377,4 +387,5 @@ function insertText(text: string) {
   } else if (bottom - inset > window.innerHeight) {
     window.scrollBy(0, Math.floor(bottom - inset - window.innerHeight));
   }
+  return true;
 }

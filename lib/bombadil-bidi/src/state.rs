@@ -207,15 +207,10 @@ impl BidiState {
         } else {
             None
         };
-        let resources = metrics.and_then(|metrics| {
-            metrics
-                .wait()
-                .and_then(browser_resources)
-                .inspect_err(|error| {
-                    log::debug!("no performance metrics: {error:#}")
-                })
-                .ok()
-        });
+        let resources = metrics
+            .map(|metrics| browser_resources(metrics.wait()?))
+            .transpose()
+            .context("reading capture performance metrics")?;
         let page = Page {
             connection,
             context,

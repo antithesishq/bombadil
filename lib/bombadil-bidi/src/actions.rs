@@ -81,21 +81,31 @@ fn wheel(
 }
 
 #[derive(Debug)]
-pub(crate) struct UnsupportedKey(u8);
+pub(crate) enum UnsupportedAction {
+    Key(u8),
+    CrossOriginText,
+}
 
-impl std::fmt::Display for UnsupportedKey {
+impl std::fmt::Display for UnsupportedAction {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let code = self.0;
-        match key_name(code, false) {
-            Some(name) => {
-                write!(f, "cannot press {name} (code {code}) without CDP")
+        match *self {
+            Self::Key(code) => match key_name(code, false) {
+                Some(name) => {
+                    write!(f, "cannot press {name} (code {code}) without CDP")
+                }
+                None => write!(f, "unknown key code {code}"),
+            },
+            Self::CrossOriginText => {
+                write!(
+                    f,
+                    "cannot insert text into a cross-origin iframe without CDP"
+                )
             }
-            None => write!(f, "unknown key code {code}"),
         }
     }
 }
 
-impl std::error::Error for UnsupportedKey {}
+impl std::error::Error for UnsupportedAction {}
 
 fn key_value(name: &str) -> Option<&str> {
     Some(match name {
@@ -205,15 +215,26 @@ pub fn apply(
         }
         // Inserts into the focused element without key events, like a paste.
         BrowserAction::TypeText { text } => {
-            success(call(
-                "text => globalThis.__bombadilBidi.insertText(text)",
-                vec![script::LocalValue::String(text.clone())],
-                false,
-            )?)?;
+            if let Some(session) = cdp_session {
+                connection.send(bidi::protocol::cdp::SendCommand {
+                    method: "Input.insertText",
+                    params: serde_json::json!({"text": text}),
+                    session: session.to_owned(),
+                })?;
+            } else {
+                let inserted = success(call(
+                    "text => globalThis.__bombadilBidi.insertText(text)",
+                    vec![script::LocalValue::String(text.clone())],
+                    false,
+                )?)?;
+                if inserted["value"] == false {
+                    return Err(UnsupportedAction::CrossOriginText.into());
+                }
+            }
         }
         BrowserAction::PressKey { code, modifiers } => {
             let name = key_name(*code, modifiers.shift)
-                .ok_or(UnsupportedKey(*code))?;
+                .ok_or(UnsupportedAction::Key(*code))?;
             let value = key_value(name);
             if let Some(session) = cdp_session
                 && (value.is_none()
@@ -232,7 +253,7 @@ pub fn apply(
                 }
                 return Ok(());
             }
-            let value = value.ok_or(UnsupportedKey(*code))?;
+            let value = value.ok_or(UnsupportedAction::Key(*code))?;
 
             let keys = [
                 (modifiers.ctrl, "Control"),
