@@ -165,8 +165,8 @@ impl TryInto<BrowserActionTemplate> for JsAction {
             JsAction::Scroll { origin, delta } => BrowserAction::Scroll {
                 origin: origin.try_into()?,
                 delta: Point {
-                    x: delta_range(delta.x)?,
-                    y: delta_range(delta.y)?,
+                    x: signed_range(delta.x, "delta")?,
+                    y: signed_range(delta.y, "delta")?,
                 },
             },
             JsAction::ScrollUp { origin, distance } => {
@@ -469,25 +469,29 @@ impl TryFrom<JsPoint> for Point<RangeInclusive<f64>> {
 
     fn try_from(value: JsPoint) -> Result<Self, Self::Error> {
         Ok(Point {
-            x: value.x.try_into()?,
-            y: value.y.try_into()?,
+            x: signed_range(value.x, "coordinate")?,
+            y: signed_range(value.y, "coordinate")?,
         })
     }
 }
 
-/// Like the other ranges, except that a delta can be negative.
-fn delta_range(range: JsRange) -> anyhow::Result<RangeInclusive<f64>> {
+/// Like the other ranges, except that it can be negative: a delta, or the
+/// coordinate of a point outside the viewport.
+fn signed_range(
+    range: JsRange,
+    label: &str,
+) -> anyhow::Result<RangeInclusive<f64>> {
     let (start, end) = match range {
-        JsRange::Fixed(delta) => (delta, delta),
+        JsRange::Fixed(value) => (value, value),
         JsRange::Range(range) => range,
     };
     ensure!(
         start.is_finite() && end.is_finite(),
-        "delta has to be a finite number"
+        "{label} has to be a finite number"
     );
     ensure!(
         start <= end,
-        "low part must be less than or equal to high part of delta"
+        "low part must be less than or equal to high part of {label}"
     );
     Ok(start..=end)
 }
@@ -582,10 +586,7 @@ mod tests {
     }
 
     fn coordinates() -> FloatGenerator<f64> {
-        floats::<f64>()
-            .min_value(0.0)
-            .allow_nan(false)
-            .allow_infinity(false)
+        floats::<f64>().allow_nan(false).allow_infinity(false)
     }
 
     #[hegel::composite]
@@ -606,25 +607,17 @@ mod tests {
     #[hegel::composite]
     fn js_ranges_invalid(tc: &TestCase) -> JsRange {
         let valid = tc.draw(coordinates());
-        let invalid = if tc.draw(booleans()) {
-            tc.draw(sampled_from(vec![
-                f64::NAN,
-                f64::INFINITY,
-                f64::NEG_INFINITY,
-            ]))
-        } else {
-            tc.draw(
-                floats::<f64>()
-                    .max_value(-f64::MIN_POSITIVE)
-                    .allow_nan(false),
-            )
-        };
+        let invalid = tc.draw(sampled_from(vec![
+            f64::NAN,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+        ]));
         match tc.draw(integers::<u8>().max_value(3)) {
             0 => JsRange::Fixed(invalid),
             1 => JsRange::Range((invalid, valid)),
             2 => JsRange::Range((valid, invalid)),
             _ => {
-                let low = tc.draw(coordinates().max_value(1e9));
+                let low = tc.draw(coordinates().min_value(-1e9).max_value(1e9));
                 let gap =
                     tc.draw(floats::<f64>().min_value(1.0).max_value(1e9));
                 JsRange::Range((low + gap, low))
