@@ -14,7 +14,6 @@
   firefox,
   ladybird,
   dejavu_fonts,
-  curl,
   google-chrome,
   freefont_ttf,
   makeFontsConf,
@@ -318,10 +317,7 @@ in
     commonArgs
     // {
       inherit cargoArtifacts;
-      nativeCheckInputs = [
-        ladybird
-        curl
-      ];
+      nativeCheckInputs = [ ladybird ];
       pname = "bombadil-tests-bidi-ladybird";
       cargoExtraArgs = "-p bombadil-browser-integration-tests --test integration_tests";
       cargoTestExtraArgs = lib.concatStringsSep " " [
@@ -344,11 +340,6 @@ in
       preCheck = testPreCheck + ''
         export FONTCONFIG_FILE=${makeFontsConf { fontDirectories = [ dejavu_fonts ]; }}
         export BOMBADIL_TEST_BIDI_BROWSER=ladybird
-        export LADYBIRD_WEBDRIVER_URL=http://127.0.0.1:9515
-        WebDriver --headless --port 9515 &
-        driver=$!
-        trap 'kill "$driver"' EXIT
-        curl -fsS --retry 5 --retry-connrefused "$LADYBIRD_WEBDRIVER_URL/status"
       '';
     }
   );

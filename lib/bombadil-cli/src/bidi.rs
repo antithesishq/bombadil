@@ -40,7 +40,7 @@ pub enum Command {
     Test {
         #[clap(flatten)]
         options: BidiRunOptions,
-        /// Browser to run. Set FIREFOX or CHROMEDRIVER to override PATH lookup.
+        /// Browser to run. Set FIREFOX, CHROMEDRIVER or LADYBIRD_WEBDRIVER to override PATH lookup.
         #[arg(long, value_enum, default_value_t = Browser::Chromium)]
         browser: Browser,
         #[clap(flatten)]
@@ -67,6 +67,7 @@ pub enum Command {
 pub enum Browser {
     Chromium,
     Firefox,
+    Ladybird,
 }
 
 #[derive(Args)]
@@ -91,7 +92,7 @@ pub fn run(command: Command) -> Result<()> {
             launch_options,
         } => {
             let mut reproduce = launch_options.reproduce_args();
-            if matches!(browser, Browser::Firefox)
+            if browser != Browser::Chromium
                 && (launch_options.chrome_variant.is_some()
                     || launch_options.no_sandbox)
             {
@@ -115,6 +116,13 @@ pub fn run(command: Command) -> Result<()> {
                     (
                         BrowserKind::Firefox,
                         launch::locate("FIREFOX", "firefox")?,
+                    )
+                }
+                Browser::Ladybird => {
+                    reproduce.push("--browser ladybird".into());
+                    (
+                        BrowserKind::Ladybird,
+                        launch::locate("LADYBIRD_WEBDRIVER", "WebDriver")?,
                     )
                 }
             };

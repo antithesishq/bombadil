@@ -14,6 +14,7 @@ use tempfile::TempDir;
 use url::Url;
 
 use std::os::unix::fs::PermissionsExt;
+use std::os::unix::net::SocketAddr;
 use std::os::unix::process::CommandExt;
 
 #[derive(Debug)]
@@ -23,6 +24,7 @@ pub enum BrowserKind {
         no_sandbox: bool,
     },
     Firefox,
+    Ladybird,
 }
 #[derive(Debug)]
 pub struct LaunchOptions {
@@ -91,6 +93,7 @@ impl Launched {
                     no_sandbox,
                 } => launch_chromium(options, chromedriver, *no_sandbox),
                 BrowserKind::Firefox => launch_firefox(options),
+                BrowserKind::Ladybird => launch_ladybird(options),
             },
             ConnectOptions::External(url) => {
                 if matches!(url.scheme(), "ws" | "wss") {
@@ -263,6 +266,53 @@ fn launch_firefox(options: &LaunchOptions) -> Result<Launched> {
         web_driver_session: None,
         _process: Some(process),
     })
+}
+
+fn launch_ladybird(options: &LaunchOptions) -> Result<Launched> {
+    let directory = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from);
+    let mut builder = tempfile::Builder::new();
+    builder.permissions(std::fs::Permissions::from_mode(0o700));
+    // Leave room for WebDriver's PID and session UUID in the Unix socket path.
+    let runtime = directory.iter().chain([&std::env::temp_dir()])
+        .filter(|path| path.is_absolute())
+        .filter_map(|path| builder.tempdir_in(path).ok())
+        .find(|dir| {
+            SocketAddr::from_pathname(dir.path().join(
+                "webdriver/session_2147483647_00000000-0000-0000-0000-000000000000",
+            )).is_ok()
+        })
+        .map_or_else(|| builder.tempdir_in("/tmp"), Ok)?;
+    let mut command = Command::new(&options.executable);
+    command
+        .env("XDG_RUNTIME_DIR", runtime.path())
+        .args(["--listen-address", "127.0.0.1", "--port", "0"])
+        .arg("--profile-path")
+        .arg(runtime.path().join("profile"));
+    if options.headless {
+        command.arg("--headless");
+    } else if let Some(directory) = directory {
+        if let Some(display) = std::env::var_os("WAYLAND_DISPLAY") {
+            if !display.is_empty() {
+                command.env("WAYLAND_DISPLAY", directory.join(display));
+            }
+        } else if directory.join("wayland-0").exists() {
+            // Setting WAYLAND_DISPLAY here would make Qt prefer Wayland over X11.
+            std::os::unix::fs::symlink(
+                directory.join("wayland-0"),
+                runtime.path().join("wayland-0"),
+            )?;
+        }
+    }
+    let name = "Ladybird WebDriver";
+    let (process, lines) = Process::spawn(command, name, runtime)?;
+    let port = await_line(&lines, name, |line| {
+        line.strip_prefix("Listening on 127.0.0.1:")?
+            .trim()
+            .parse::<u16>()
+            .ok()
+    })?;
+    let web_driver = Url::parse(&format!("http://127.0.0.1:{port}"))?;
+    connect_web_driver(&web_driver, capabilities(), Some(process))
 }
 
 fn available_port() -> Result<u16> {

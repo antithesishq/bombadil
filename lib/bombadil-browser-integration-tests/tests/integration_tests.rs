@@ -718,9 +718,13 @@ impl<'a> BrowserIntegrationTest<'a> {
                                 BrowserKind::Firefox,
                                 launch::locate("FIREFOX", "firefox")?,
                             ),
-                            "ladybird" => ConnectOptions::External(Url::parse(
-                                &std::env::var("LADYBIRD_WEBDRIVER_URL")?,
-                            )?),
+                            "ladybird" => managed(
+                                BrowserKind::Ladybird,
+                                launch::locate(
+                                    "LADYBIRD_WEBDRIVER",
+                                    "WebDriver",
+                                )?,
+                            ),
                             _ => panic!("unknown BiDi browser: {browser}"),
                         };
                         bombadil_browser::runner::launch(
