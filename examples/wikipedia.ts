@@ -1,3 +1,8 @@
+// The search goes from www.wikipedia.org to en.wikipedia.org, so allow both:
+//
+//   bombadil browser test https://www.wikipedia.org examples/wikipedia.ts \
+//     --allow-url '*://*.wikipedia.org/*'
+
 import { eventually } from "@antithesishq/bombadil";
 import {
   actions,
