@@ -766,6 +766,7 @@ dependencies = [
  "mio",
  "serde",
  "serde_json",
+ "socket2",
  "stdx",
  "tungstenite 0.30.0",
 ]

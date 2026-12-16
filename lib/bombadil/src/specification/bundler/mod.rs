@@ -87,12 +87,32 @@ fn module_key_to_relative_path(key: &ModuleKey, base: &Path) -> String {
     match key {
         ModuleKey::BrowserStub { specifier } => specifier.clone(),
         ModuleKey::Embedded { path, .. } | ModuleKey::OnDisk { path, .. } => {
+            let path = normalized_path(path);
+            let base = normalized_path(base);
+            let base = base.trim_end_matches('/');
             path.strip_prefix(base)
-                .ok()
-                .and_then(|p| p.to_str())
-                .map(|s| format!("./{}", s))
+                .and_then(|path| path.strip_prefix('/'))
+                .map(|path| format!("./{path}"))
                 .unwrap_or_else(|| key.specifier().to_string())
         }
+    }
+}
+
+fn normalized_path(path: &Path) -> String {
+    let path = path.to_string_lossy();
+    #[cfg(windows)]
+    {
+        let path = if let Some(path) = path.strip_prefix(r"\\?\UNC\") {
+            format!(r"\\{path}")
+        } else {
+            path.strip_prefix(r"\\?\").unwrap_or(&path).to_string()
+        };
+        // Module specifiers use forward slashes, and bundlers expect them.
+        path.replace('\\', "/")
+    }
+    #[cfg(not(windows))]
+    {
+        path.into_owned()
     }
 }
 
