@@ -261,8 +261,10 @@ fn unsolicited_states_and_shutdown_failures_fail_the_run() {
     ] {
         let output = run(&tempfile::tempdir().unwrap(), mode, &["test"]);
         assert_eq!(output.status.code(), Some(1), "{output:?}");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains(reason), "{output:?}");
         assert!(
-            String::from_utf8_lossy(&output.stderr).contains(reason),
+            stderr.contains(&format!("Trace written to: {mode}")),
             "{output:?}"
         );
     }

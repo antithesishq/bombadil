@@ -236,7 +236,9 @@ pub fn run(command: Command) -> Result<()> {
             );
             let written =
                 action_templates.map_or(Ok(()), ActionTemplates::finish);
-            let exit_reason = or_logged(result, written)?;
+            let exit_reason = or_logged(result, written).inspect_err(|_| {
+                eprintln!("Trace written to: {}", output_path.display());
+            })?;
             println!(
                 "\n{}",
                 match exit_reason {
