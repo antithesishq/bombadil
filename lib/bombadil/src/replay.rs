@@ -67,19 +67,24 @@ pub fn accepting_key<A, T: ActionTemplate<A>>(
 /// action.
 const WAIT_DURATION_FACTOR_MAX: f64 = 1.5;
 
-/// Key of the template to keep waiting with, for as long as the original
-/// did, or longer unless `next` is available.
+/// Key of the template to keep waiting with, after `waits` waits that took
+/// `waited`: for about as long as the original did, or longer unless `next`
+/// is available.
 pub fn waiting_key<A, T: ActionTemplate<A>>(
     actions_available: &Leaves<'_, T>,
     wait: &Recorded<A>,
     waited_original: Duration,
     next: Option<&Recorded<A>>,
     waited: Duration,
+    waits: u32,
 ) -> Option<ActionKey> {
     let next_available = next
         .is_some_and(|next| accepting_key(actions_available, next).is_some());
     let waited_max = if next_available {
-        waited_original
+        // A wait takes a whole step, so stop where another one would end
+        // further from the original duration.
+        let wait_half = waited.checked_div(2 * waits).unwrap_or_default();
+        waited_original.saturating_sub(wait_half)
     } else {
         waited_original.mul_f64(WAIT_DURATION_FACTOR_MAX)
     };
@@ -95,8 +100,9 @@ pub fn waiting_key<A, T: ActionTemplate<A>>(
 #[derive(Debug)]
 pub struct Replay<A> {
     actions: VecDeque<Recorded<A>>,
-    /// When the wait at the front started.
-    waiting_since: Option<Time>,
+    /// When the wait at the front started, and how many waits it has
+    /// taken so far.
+    waiting: Option<(Time, u32)>,
 }
 
 /// No available template accepts `original`.
@@ -136,7 +142,7 @@ impl<A> Replay<A> {
         }
         Replay {
             actions,
-            waiting_since: None,
+            waiting: None,
         }
     }
 
@@ -157,22 +163,24 @@ impl<A> Replay<A> {
         if let Some(wait) = self.actions.front()
             && let Some(waited_original) = wait.waited
         {
-            let since = *self.waiting_since.get_or_insert(now);
-            let waited = now.duration_since(since).unwrap_or_default();
+            let (since, waits) = self.waiting.get_or_insert((now, 0));
+            let waited = now.duration_since(*since).unwrap_or_default();
             if let Some(template) = waiting_key(
                 actions_available,
                 wait,
                 waited_original,
                 self.actions.get(1),
                 waited,
+                *waits,
             ) {
+                *waits += 1;
                 return Ok(Some(Picked {
                     action: wait.action.clone(),
                     template,
                 }));
             }
             self.actions.pop_front();
-            self.waiting_since = None;
+            self.waiting = None;
             waited_before = Some((waited, waited_original));
         }
         let Some(original) = self.actions.pop_front() else {
@@ -468,14 +476,21 @@ mod tests {
         };
 
         let act_awaited = act_follows && !page.eager;
-        let waited_max = if act_follows && page.eager {
-            waited_original
-        } else {
-            waited_original.mul_f64(1.5)
+        // With `Act` available, the replay stops where another wait as
+        // long as those so far would end further from the original.
+        let waited_max = |waited: Duration, waits: usize| {
+            if act_follows && page.eager {
+                let wait_half =
+                    waited.checked_div(2 * waits as u32).unwrap_or_default();
+                waited_original.saturating_sub(wait_half)
+            } else {
+                waited_original.mul_f64(1.5)
+            }
         };
-        for (time, _) in waits {
-            assert!(*time < page.loads_at && *time < waited_max);
+        for (index, (time, _)) in waits.iter().enumerate() {
+            assert!(*time < page.loads_at && *time < waited_max(*time, index));
         }
+        let waited_max = waited_max(waited, waits.len());
         if act_awaited {
             assert_eq!(diverged.is_some(), waited < page.loads_at);
         } else {
@@ -489,6 +504,41 @@ mod tests {
             }
             None => assert!(waited >= waited_max.min(page.loads_at)),
         }
+    }
+
+    #[test]
+    fn replays_a_wait_slightly_shorter_than_the_original_once() {
+        let recorded = |action, waited| Recorded {
+            action,
+            template: None,
+            waited,
+        };
+        let mut replay = Replay::new([
+            recorded(Action::Wait, Some(Duration::from_millis(62))),
+            recorded(Action::Act, None),
+        ]);
+        let tree = Tree::Branch {
+            branches: vec![
+                (
+                    1,
+                    Tree::Leaf {
+                        value: Action::Wait,
+                    },
+                ),
+                (1, Tree::Leaf { value: Action::Act }),
+            ],
+        };
+        let leaves = tree.leaves();
+        // A state every 59 milliseconds.
+        let picked: Vec<_> = (0..)
+            .map_while(|step| {
+                replay
+                    .next(&leaves, Time::from_micros(step * 59_000))
+                    .unwrap()
+            })
+            .map(|picked| picked.action)
+            .collect();
+        assert_eq!(picked, [Action::Wait, Action::Act]);
     }
 
     #[test]

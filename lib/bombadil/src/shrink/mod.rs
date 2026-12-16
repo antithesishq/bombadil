@@ -424,6 +424,8 @@ struct Waiting {
     waited_original: Duration,
     /// How long the waits executed so far took originally.
     waited_executed: Duration,
+    /// How many waits the replay has taken so far.
+    waits: u32,
 }
 
 impl<Session: InterfaceSession, Inner: RunStrategy<Session>>
@@ -480,6 +482,7 @@ impl<Session: InterfaceSession, Inner: RunStrategy<Session>>
                     end: self.position,
                     waited_original: Duration::ZERO,
                     waited_executed: Duration::ZERO,
+                    waits: 0,
                 };
                 while let Some(waited) =
                     recorded(waiting.end).and_then(|recorded| recorded.waited)
@@ -499,6 +502,7 @@ impl<Session: InterfaceSession, Inner: RunStrategy<Session>>
                     waiting.waited_original,
                     recorded(waiting.end),
                     waited,
+                    waiting.waits,
                 ) else {
                     self.position = waiting.end;
                     self.waiting = None;
@@ -519,6 +523,7 @@ impl<Session: InterfaceSession, Inner: RunStrategy<Session>>
                         actions[index as usize].waited.unwrap_or_default();
                     self.position += 1;
                 }
+                waiting.waits += 1;
                 return Ok(ControlFlow::Continue(Picked {
                     action: wait.action.clone(),
                     template,
