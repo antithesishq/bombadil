@@ -48,16 +48,26 @@ pub struct PropertiesState<'a> {
 pub trait RunStrategy<Session: InterfaceSession> {
     type StopValue;
 
-    /// `leaves` are the actions available in `state`, with the probabilities
-    /// to pick them by. These are the learned ones in a state that the run's
-    /// weights cover, and the spec's otherwise.
+    /// Called once for every state, before `pick`. Stopping here ends the
+    /// run without picking an action.
     fn on_new_state(
         &mut self,
         state: &Session::State,
-        leaves: &Leaves<'_, Session::ActionTemplate>,
         last_action: Option<&Session::Action>,
         snapshots: &[Snapshot],
         properties: PropertiesState,
+    ) -> Result<ControlFlow<Self::StopValue, ()>>;
+
+    /// Picks the action to apply in `state`, once `on_new_state` has let the
+    /// run continue.
+    ///
+    /// `leaves` are the actions available in `state`, with the probabilities
+    /// to pick them by. These are the learned ones in a state that the run's
+    /// weights cover, and the spec's otherwise.
+    fn pick(
+        &mut self,
+        state: &Session::State,
+        leaves: &Leaves<'_, Session::ActionTemplate>,
     ) -> Result<ControlFlow<Self::StopValue, Picked<Session::Action>>>;
 
     fn deadline(&self) -> Option<Time>;
@@ -71,7 +81,7 @@ pub trait RunStrategy<Session: InterfaceSession> {
     fn on_interrupted(&mut self) -> Result<Self::StopValue>;
 
     /// Restrict the actions available in a state. The runner applies this
-    /// to the action tree before passing it to `on_new_state`.
+    /// to the action tree before passing it to `pick`.
     fn constrain(
         &self,
         _state: &Session::State,
@@ -313,15 +323,18 @@ fn run_test<
                 let reweighted = weights.as_deref_mut().and_then(|weights| {
                     weights.reweight(&*state, &snapshots, &leaves)
                 });
-                let control = strategy.on_new_state(
+                if let ControlFlow::Stop(value) = strategy.on_new_state(
                     &state,
-                    reweighted.as_ref().unwrap_or(&leaves),
                     last_action,
                     &snapshots,
                     properties,
-                )?;
+                )? {
+                    return Ok(value);
+                }
 
-                match control {
+                match strategy
+                    .pick(&state, reweighted.as_ref().unwrap_or(&leaves))?
+                {
                     ControlFlow::Stop(value) => return Ok(value),
                     ControlFlow::Continue(_) if expired() => {
                         last.error = Some(StepError::TimeLimit);

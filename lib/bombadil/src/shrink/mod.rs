@@ -434,11 +434,10 @@ impl<Session: InterfaceSession, Inner: RunStrategy<Session>>
     fn on_new_state(
         &mut self,
         state: &Session::State,
-        leaves: &Leaves<'_, Session::ActionTemplate>,
         last_action: Option<&Session::Action>,
         snapshots: &[Snapshot],
         properties: PropertiesState,
-    ) -> Result<ControlFlow<RunOutcome, Picked<Session::Action>>> {
+    ) -> Result<ControlFlow<RunOutcome, ()>> {
         if properties
             .violations
             .iter()
@@ -449,7 +448,6 @@ impl<Session: InterfaceSession, Inner: RunStrategy<Session>>
 
         if let ControlFlow::Stop(_) = self.inner.on_new_state(
             state,
-            leaves,
             last_action,
             snapshots,
             properties,
@@ -457,6 +455,14 @@ impl<Session: InterfaceSession, Inner: RunStrategy<Session>>
             return Ok(ControlFlow::Stop(RunOutcome::NotReproduced));
         }
 
+        Ok(ControlFlow::Continue(()))
+    }
+
+    fn pick(
+        &mut self,
+        state: &Session::State,
+        leaves: &Leaves<'_, Session::ActionTemplate>,
+    ) -> Result<ControlFlow<RunOutcome, Picked<Session::Action>>> {
         let (actions, candidate) = (self.actions, self.candidate);
         let recorded = |position: usize| {
             candidate

@@ -87,11 +87,10 @@ impl<Rng: TryRng + RngExt> RunStrategy<ExternalSession>
     fn on_new_state(
         &mut self,
         state: &ExternalState,
-        leaves: &Leaves<'_, ExternalActionTemplate>,
         _last_action: Option<&ExternalAction>,
         _snapshots: &[Snapshot],
         properties: PropertiesState<'_>,
-    ) -> Result<ControlFlow<ExitReason, Picked<ExternalAction>>> {
+    ) -> Result<ControlFlow<ExitReason, ()>> {
         let test_start = *self.test_start.get_or_insert(state.timestamp());
 
         self.violations_count += properties.violations.len() as u64;
@@ -130,9 +129,17 @@ impl<Rng: TryRng + RngExt> RunStrategy<ExternalSession>
         {
             return Ok(ControlFlow::Stop(ExitReason::TimeLimit));
         }
+        Ok(ControlFlow::Continue(()))
+    }
 
+    fn pick(
+        &mut self,
+        state: &ExternalState,
+        leaves: &Leaves<'_, ExternalActionTemplate>,
+    ) -> Result<ControlFlow<ExitReason, Picked<ExternalAction>>> {
         let picked = self.pick_action(leaves, state.timestamp())?;
         if !self.quiet {
+            let test_start = *self.test_start.get_or_insert(state.timestamp());
             let elapsed = Duration::from_micros(
                 state
                     .timestamp()

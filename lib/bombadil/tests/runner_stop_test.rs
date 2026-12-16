@@ -154,12 +154,19 @@ impl RunStrategy<FakeSession> for FakeStrategy {
     fn on_new_state(
         &mut self,
         _state: &FakeState,
-        _leaves: &Leaves<'_, FakeAction>,
         _last_action: Option<&FakeAction>,
         _snapshots: &[Snapshot],
         _properties: PropertiesState,
-    ) -> Result<ControlFlow<(), Picked<FakeAction>>> {
+    ) -> Result<ControlFlow<(), ()>> {
         panic!("on_new_state must not run once interrupted");
+    }
+
+    fn pick(
+        &mut self,
+        _state: &FakeState,
+        _leaves: &Leaves<'_, FakeAction>,
+    ) -> Result<ControlFlow<(), Picked<FakeAction>>> {
+        panic!("pick must not run once interrupted");
     }
 
     fn deadline(&self) -> Option<Time> {
@@ -324,10 +331,17 @@ impl<const STALL_MILLIS: u64> RunStrategy<StuckSession<STALL_MILLIS>>
     fn on_new_state(
         &mut self,
         _state: &FakeState,
-        _leaves: &Leaves<'_, FakeAction>,
         _last_action: Option<&FakeAction>,
         _snapshots: &[Snapshot],
         _properties: PropertiesState,
+    ) -> Result<ControlFlow<StuckStop, ()>> {
+        Ok(ControlFlow::Continue(()))
+    }
+
+    fn pick(
+        &mut self,
+        _state: &FakeState,
+        _leaves: &Leaves<'_, FakeAction>,
     ) -> Result<ControlFlow<StuckStop, Picked<FakeAction>>> {
         Ok(ControlFlow::Continue(Picked {
             action: FakeAction,

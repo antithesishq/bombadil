@@ -355,11 +355,18 @@ mod tests {
 
         fn on_new_state(
             &mut self,
-            state: &State,
-            leaves: &Leaves<'_, Action>,
+            _: &State,
             _: Option<&Action>,
             _: &[Snapshot],
             _: PropertiesState,
+        ) -> Result<ControlFlow<Self::StopValue, ()>> {
+            Ok(ControlFlow::Continue(()))
+        }
+
+        fn pick(
+            &mut self,
+            state: &State,
+            leaves: &Leaves<'_, Action>,
         ) -> Result<ControlFlow<Self::StopValue, Picked<Action>>> {
             Ok(match self.replay.next(leaves, state.timestamp()) {
                 Ok(Some(picked)) => ControlFlow::Continue(picked),

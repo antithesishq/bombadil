@@ -261,14 +261,22 @@ impl RunStrategy<FakeSession> for FakeStrategy {
     fn on_new_state(
         &mut self,
         state: &FakeState,
-        leaves: &Leaves<'_, FakeTemplate>,
         _last_action: Option<&FakeAction>,
         _snapshots: &[Snapshot],
         _properties: PropertiesState,
+    ) -> Result<ControlFlow<(), ()>> {
+        Ok(if state.step >= self.steps_max {
+            ControlFlow::Stop(())
+        } else {
+            ControlFlow::Continue(())
+        })
+    }
+
+    fn pick(
+        &mut self,
+        _state: &FakeState,
+        leaves: &Leaves<'_, FakeTemplate>,
     ) -> Result<ControlFlow<(), Picked<FakeAction>>> {
-        if state.step >= self.steps_max {
-            return Ok(ControlFlow::Stop(()));
-        }
         match leaves.as_slice().first() {
             Some(&(template, _)) => Ok(ControlFlow::Continue(
                 Picked::generate(template, &mut rand::rng()),
@@ -566,10 +574,13 @@ fn picked_and_executed(
             violations: &[],
             all_definite: false,
         };
-        match strategy
-            .on_new_state(&state, &tree.leaves(), None, &[], properties)
+        if let ControlFlow::Stop(_) = strategy
+            .on_new_state(&state, None, &[], properties)
             .unwrap()
         {
+            break;
+        }
+        match strategy.pick(&state, &tree.leaves()).unwrap() {
             ControlFlow::Continue(action) => picked.push(action.action.0),
             ControlFlow::Stop(_) => break,
         }

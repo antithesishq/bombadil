@@ -682,11 +682,10 @@ impl RunStrategy<TerminalSession> for IntegrationTestStrategy {
     fn on_new_state(
         &mut self,
         state: &TerminalState,
-        leaves: &Leaves<'_, TerminalActionTemplate>,
         _last_action: Option<&TerminalAction>,
         _snapshots: &[Snapshot],
         properties: PropertiesState<'_>,
-    ) -> Result<ControlFlow<(), Picked<TerminalAction>>> {
+    ) -> Result<ControlFlow<(), ()>> {
         self.violations_count += properties.violations.len() as u64;
         if properties.all_definite {
             return Ok(ControlFlow::Stop(()));
@@ -694,6 +693,14 @@ impl RunStrategy<TerminalSession> for IntegrationTestStrategy {
         if state.exit_status.is_some() {
             return Ok(ControlFlow::Stop(()));
         }
+        Ok(ControlFlow::Continue(()))
+    }
+
+    fn pick(
+        &mut self,
+        _state: &TerminalState,
+        leaves: &Leaves<'_, TerminalActionTemplate>,
+    ) -> Result<ControlFlow<(), Picked<TerminalAction>>> {
         Ok(ControlFlow::Continue(Picked::generate(
             leaves.pick(&mut self.rng)?,
             &mut self.rng,

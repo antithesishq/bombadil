@@ -76,13 +76,6 @@ impl<Rng: TryRng + RngExt> TerminalStrategy<Rng> {
             )
         })
     }
-
-    fn stop(
-        &mut self,
-        reason: ExitReason,
-    ) -> Result<ControlFlow<ExitReason, Picked<TerminalAction>>> {
-        Ok(ControlFlow::Stop(reason))
-    }
 }
 
 impl<Rng: TryRng + RngExt> RunStrategy<TerminalSession>
@@ -94,50 +87,13 @@ impl<Rng: TryRng + RngExt> RunStrategy<TerminalSession>
     fn on_new_state(
         &mut self,
         state: &TerminalState,
-        leaves: &Leaves<'_, TerminalActionTemplate>,
         _last_action: Option<&TerminalAction>,
         _snapshots: &[Snapshot],
         properties: PropertiesState<'_>,
-    ) -> Result<ControlFlow<Self::StopValue, Picked<TerminalAction>>> {
-        use std::fmt::Write;
-
+    ) -> Result<ControlFlow<Self::StopValue, ()>> {
         self.states_seen += 1;
 
-        let mut buffer =
-            String::with_capacity(state.grid.size.cell_count() as usize * 4);
-        write!(buffer, "\x1b[2J\x1b[H")?;
-
-        let test_start = *self.test_start.get_or_insert(
-            bombadil_schema::Time::from_system_time(state.timestamp),
-        );
-
-        // Render currently visible grid
-        if !self.quiet {
-            for row_index in 0..state.grid.size.rows {
-                for column_index in 0..state.grid.size.columns {
-                    match &state.grid[(row_index, column_index)] {
-                        TerminalCell::Occupied {
-                            contents,
-                            wide: _,
-                            style,
-                        } => {
-                            let style: owo_colors::Style = to_owo_style(style);
-                            if contents.is_empty() {
-                                write!(buffer, "{}", " ".style(style))?;
-                            } else {
-                                write!(buffer, "{}", contents.style(style))?;
-                            };
-                        }
-                        TerminalCell::Continuation { .. } => {}
-                        TerminalCell::Empty { style } => {
-                            let style: owo_colors::Style = to_owo_style(style);
-                            write!(buffer, "{}", " ".style(style))?;
-                        }
-                    };
-                }
-                writeln!(buffer)?;
-            }
-        }
+        let test_start = *self.test_start.get_or_insert(state.timestamp());
 
         self.violations_count += properties.violations.len() as u64;
         if !self.quiet {
@@ -160,48 +116,94 @@ impl<Rng: TryRng + RngExt> RunStrategy<TerminalSession>
         }
 
         if self.violations_count > 0 && self.exit_on_violation {
-            return self.stop(ExitReason::ExitOnViolation);
+            return Ok(ControlFlow::Stop(ExitReason::ExitOnViolation));
         }
 
         if let TerminalTestMode::Reproduce(remaining) = &self.mode
             && remaining.is_empty()
         {
             log::info!("reproduction complete, stopping");
-            return self.stop(ExitReason::Reproduced);
+            return Ok(ControlFlow::Stop(ExitReason::Reproduced));
         }
 
         if let Some(status) = &state.exit_status {
             log::info!("process terminated, stopping");
-            return self.stop(ExitReason::Terminated(status.clone()));
+            return Ok(ControlFlow::Stop(ExitReason::Terminated(
+                status.clone(),
+            )));
         }
 
         if let Some(deadline) = self.deadline()
             && state.timestamp() >= deadline
         {
             log::info!("time limit reached, stopping");
-            return self.stop(ExitReason::TimeLimit);
+            return Ok(ControlFlow::Stop(ExitReason::TimeLimit));
         }
+
+        Ok(ControlFlow::Continue(()))
+    }
+
+    /// Unless quiet, redraws the visible grid with the picked action below
+    /// it.
+    #[hotpath::measure]
+    fn pick(
+        &mut self,
+        state: &TerminalState,
+        leaves: &Leaves<'_, TerminalActionTemplate>,
+    ) -> Result<ControlFlow<Self::StopValue, Picked<TerminalAction>>> {
+        use std::fmt::Write;
 
         let Some(picked) = self.pick_action(leaves, state.timestamp())? else {
             log::info!("reproduction complete, stopping");
-            return self.stop(ExitReason::Reproduced);
+            return Ok(ControlFlow::Stop(ExitReason::Reproduced));
         };
+        if self.quiet {
+            return Ok(ControlFlow::Continue(picked));
+        }
+
+        let mut buffer =
+            String::with_capacity(state.grid.size.cell_count() as usize * 4);
+        write!(buffer, "\x1b[2J\x1b[H")?;
+        for row_index in 0..state.grid.size.rows {
+            for column_index in 0..state.grid.size.columns {
+                match &state.grid[(row_index, column_index)] {
+                    TerminalCell::Occupied {
+                        contents,
+                        wide: _,
+                        style,
+                    } => {
+                        let style: owo_colors::Style = to_owo_style(style);
+                        if contents.is_empty() {
+                            write!(buffer, "{}", " ".style(style))?;
+                        } else {
+                            write!(buffer, "{}", contents.style(style))?;
+                        };
+                    }
+                    TerminalCell::Continuation { .. } => {}
+                    TerminalCell::Empty { style } => {
+                        let style: owo_colors::Style = to_owo_style(style);
+                        write!(buffer, "{}", " ".style(style))?;
+                    }
+                };
+            }
+            writeln!(buffer)?;
+        }
+
+        let test_start = *self.test_start.get_or_insert(state.timestamp());
         let elapsed = std::time::Duration::from_micros(
             state
                 .timestamp()
                 .as_micros()
                 .saturating_sub(test_start.as_micros()),
         );
-        if !self.quiet {
-            writeln!(
-                buffer,
-                "{} {}",
-                Formatted(&elapsed),
-                Formatted(&picked.action)
-            )?;
-            print!("{}", buffer);
-            std::io::stdout().flush()?;
-        }
+        writeln!(
+            buffer,
+            "{} {}",
+            Formatted(&elapsed),
+            Formatted(&picked.action)
+        )?;
+        print!("{}", buffer);
+        std::io::stdout().flush()?;
 
         Ok(ControlFlow::Continue(picked))
     }
