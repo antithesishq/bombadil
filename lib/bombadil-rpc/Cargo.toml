@@ -4,7 +4,6 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
-antithesis-fuzzer = { path = "../antithesis-fuzzer" }
 anyhow.workspace = true
 boa_engine.workspace = true
 bombadil = { path = "../bombadil" }

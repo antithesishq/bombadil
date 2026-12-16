@@ -21,7 +21,7 @@ case "$1" in
   frozen) stall=5000 ;;
 esac
 echo '{"type":"initialized","name":"test","protocol":0,"stall_timeout_ms":'"${stall:-100}"'}'
-first='{"type":"state","state":{"done":false,"extra":"\ud800"},"coverage":{"edges":null,"blocks":null}}'
+first='{"type":"state","state":{"done":false,"extra":"\ud800"}}'
 last='{"type":"state","state":{"done":true}}'
 case "$1" in
   blocked) echo '{"type":"state","state":{"big":true,"done":false}}'; exec sleep 5 ;;
@@ -244,7 +244,6 @@ fn null_action_and_surrogate_state_survive_reproduction() {
         bombadil_trace::open_trace::<ExternalTraceEntry>(&path).unwrap();
     let initial = states.next().unwrap().unwrap().metadata;
     assert_eq!(initial.entry.state["extra"], "�");
-    assert_eq!(initial.coverage, Some(Default::default()));
     assert_eq!(
         states.next().unwrap().unwrap().metadata.entry.state["done"],
         true

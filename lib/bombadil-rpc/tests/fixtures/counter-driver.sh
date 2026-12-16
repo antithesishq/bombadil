@@ -11,8 +11,6 @@
 # With $EXTRAS set, it timestamps each state itself (one millisecond apart,
 # from $EXTRAS microseconds), reports states after an increment as not
 # settled, and doesn't apply a reset of a count that is already zero.
-# With $COVERAGE set, it attaches per-step incrementing edges and blocks to
-# each state.
 count=0
 step=0
 if [ -n "$CHILD_PIDFILE" ]; then
@@ -26,17 +24,12 @@ state() {
     blob="{\"name\":\"screenshot\",\"media_type\":\"${SCREENSHOT_TYPE:-image/png}\",\"bytes\":$bytes}"
     screenshot=",\"blobs\":[$blob${SCREENSHOT_TWICE:+,$blob}]"
   fi
-  coverage=
-  if [ -n "$COVERAGE" ]; then
-    coverage=$(printf ',"coverage":{"edges":[%d,%d],"blocks":[%d]}' \
-      $((12345 + step)) $((67890 + count)) $((111 + step)))
-  fi
   if [ -n "$EXTRAS" ]; then
-    printf '{"type":"state","state":{"count":%d},"timestamp_us":%d%s%s%s}\n' \
-      "$count" $((EXTRAS + step * 1000)) "$1" "$screenshot" "$coverage"
+    printf '{"type":"state","state":{"count":%d},"timestamp_us":%d%s%s}\n' \
+      "$count" $((EXTRAS + step * 1000)) "$1" "$screenshot"
     step=$((step + 1))
   else
-    printf '{"type":"state","state":{"count":%d}%s%s}\n' "$count" "$screenshot" "$coverage"
+    printf '{"type":"state","state":{"count":%d}%s}\n' "$count" "$screenshot"
     step=$((step + 1))
   fi
   if [ -n "$screenshot" ]; then cat "$SCREENSHOT_FILE"; fi

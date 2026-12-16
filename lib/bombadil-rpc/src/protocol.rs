@@ -30,17 +30,6 @@ pub struct Blob {
     pub bytes: u64,
 }
 
-/// Optional gray-box code coverage reported by the driver with a `state`.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
-pub struct Coverage {
-    /// Edge identifiers hit since the previous state (or during startup).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub edges: Vec<u32>,
-    /// Block identifiers hit since the previous state (or during startup).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub blocks: Vec<u32>,
-}
-
 // Derived struct deserializers also accept positional arrays. Require JSON
 // objects while retaining serde's duplicate checks and streaming RawValue.
 fn object<'de, T: Deserialize<'de>, D: Deserializer<'de>>(
@@ -78,23 +67,6 @@ impl<'de> Deserialize<'de> for Blob {
             name,
             media_type,
             bytes,
-        })
-    }
-}
-
-impl<'de> Deserialize<'de> for Coverage {
-    fn deserialize<D: Deserializer<'de>>(
-        deserializer: D,
-    ) -> Result<Self, D::Error> {
-        #[derive(Deserialize)]
-        struct Fields {
-            edges: Option<Vec<u32>>,
-            blocks: Option<Vec<u32>>,
-        }
-        let Fields { edges, blocks } = object(deserializer)?;
-        Ok(Self {
-            edges: edges.unwrap_or_default(),
-            blocks: blocks.unwrap_or_default(),
         })
     }
 }
@@ -137,9 +109,6 @@ pub enum DriverMessage {
         /// epoch. Defaults to when Bombadil receives it.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         timestamp_us: Option<u64>,
-        /// Optional gray-box code coverage reported for this state.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        coverage: Option<Coverage>,
     },
     /// The driver can't continue the session.
     Error { message: String },
@@ -187,7 +156,6 @@ impl<'de> Deserialize<'de> for DriverMessage {
             settled: bool,
             not_applied: Option<String>,
             timestamp_us: Option<u64>,
-            coverage: Option<Coverage>,
             #[serde(default, deserialize_with = "present")]
             message: Option<String>,
         }
@@ -210,7 +178,6 @@ impl<'de> Deserialize<'de> for DriverMessage {
                 settled: fields.settled,
                 not_applied: fields.not_applied,
                 timestamp_us: fields.timestamp_us,
-                coverage: fields.coverage,
             }),
             MessageType::Error => Ok(Self::Error {
                 message: fields
@@ -248,7 +215,7 @@ mod tests {
     };
     use serde_json::json;
 
-    hegel::pretty_print_as_debug!(Blob, Coverage, DriverMessage);
+    hegel::pretty_print_as_debug!(Blob, DriverMessage);
 
     #[hegel::composite]
     fn blob(tc: &TestCase) -> Blob {
@@ -256,14 +223,6 @@ mod tests {
             name: tc.draw(text().max_size(16)),
             media_type: tc.draw(text().max_size(32)),
             bytes: tc.draw(integers::<u64>()),
-        }
-    }
-
-    #[hegel::composite]
-    fn coverage(tc: &TestCase) -> Coverage {
-        Coverage {
-            edges: tc.draw(vecs(integers::<u32>()).max_size(8)),
-            blocks: tc.draw(vecs(integers::<u32>()).max_size(8)),
         }
     }
 
@@ -288,7 +247,6 @@ mod tests {
                 settled: tc.draw(booleans()),
                 not_applied: tc.draw(optional(text().max_size(32))),
                 timestamp_us: tc.draw(optional(integers::<u64>())),
-                coverage: tc.draw(optional(coverage())),
             },
             _ => DriverMessage::Error {
                 message: tc.draw(text().max_size(64)),
@@ -323,52 +281,9 @@ mod tests {
     }
 
     #[test]
-    fn state_coverage_deserialization_variants() {
-        for (field, expected) in [
-            (
-                r#","coverage":{"edges":[12345,67890],"blocks":[111,222]}"#,
-                Some((vec![12345, 67890], vec![111, 222])),
-            ),
-            (r#","coverage":{"edges":[42]}"#, Some((vec![42], vec![]))),
-            (
-                r#","coverage":{"blocks":[7,8]}"#,
-                Some((vec![], vec![7, 8])),
-            ),
-            (r#","coverage":{}"#, Some((vec![], vec![]))),
-            (r#","coverage":null"#, None),
-            ("", None),
-        ] {
-            let line = format!(r#"{{"type":"state","state":{{}}{field}}}"#);
-            let DriverMessage::State { coverage, .. } =
-                json::from_str(&line).unwrap()
-            else {
-                panic!("{line} is not a state");
-            };
-            let expected =
-                expected.map(|(edges, blocks)| Coverage { edges, blocks });
-            assert_eq!(coverage, expected, "{line}");
-        }
-    }
-
-    #[test]
-    fn state_rejects_malformed_coverage_and_blobs() {
-        for invalid in [
-            r#"{"type":"state","state":{},"coverage":[1,2,3]}"#,
-            r#"{"type":"state","state":{},"coverage":[[1],[2]]}"#,
-            r#"{"type":"state","state":{},"coverage":"edges"}"#,
-            r#"{"type":"state","state":{},"coverage":42}"#,
-            r#"{"type":"state","state":{},"coverage":true}"#,
-            r#"{"type":"state","state":{},"coverage":{"edges":[-1]}}"#,
-            r#"{"type":"state","state":{},"coverage":{"edges":[4294967296]}}"#,
-            r#"{"type":"state","state":{},"coverage":{"edges":["not-an-int"]}}"#,
-            r#"{"type":"state","state":{},"coverage":{"edges":null,"edges":[]}}"#,
-            r#"{"type":"state","state":{},"coverage":{"blocks":"bad"}}"#,
-            r#"{"type":"state","state":{},"coverage":{"edges":[1],"edges":[2]}}"#,
-            r#"{"type":"state","state":{},"coverage":{},"coverage":{}}"#,
-            r#"{"type":"state","state":{},"blobs":[["screen","image/png",3]]}"#,
-        ] {
-            let result = json::from_str::<DriverMessage>(invalid);
-            assert!(result.is_err(), "accepted {invalid}");
-        }
+    fn state_rejects_positional_blobs() {
+        let invalid =
+            r#"{"type":"state","state":{},"blobs":[["screen","image/png",3]]}"#;
+        assert!(json::from_str::<DriverMessage>(invalid).is_err());
     }
 }
