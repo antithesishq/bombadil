@@ -139,12 +139,10 @@ impl<Rng: TryRng + RngExt> RunStrategy<BrowserSession> for TestStrategy<Rng> {
     fn on_new_state(
         &mut self,
         state: &BrowserState,
-        leaves: &Leaves<'_, BrowserActionTemplate>,
         _last_action: Option<&BrowserAction>,
         _snapshots: &[Snapshot],
         properties: PropertiesState<'_>,
-    ) -> anyhow::Result<ControlFlow<Self::StopValue, Picked<BrowserAction>>>
-    {
+    ) -> anyhow::Result<ControlFlow<Self::StopValue, ()>> {
         let test_start = *self.test_start.get_or_insert(
             bombadil_schema::Time::from_system_time(state.timestamp),
         );
@@ -192,19 +190,29 @@ impl<Rng: TryRng + RngExt> RunStrategy<BrowserSession> for TestStrategy<Rng> {
             }));
         }
 
+        Ok(ControlFlow::Continue(()))
+    }
+
+    fn pick(
+        &mut self,
+        state: &BrowserState,
+        leaves: &Leaves<'_, BrowserActionTemplate>,
+    ) -> anyhow::Result<ControlFlow<Self::StopValue, Picked<BrowserAction>>>
+    {
         let Some(picked) = self.pick_action(leaves, state.timestamp())? else {
             return Ok(ControlFlow::Stop(TestResult {
                 exit_reason: ExitReason::Reproduced,
                 violations_count: self.violations_count,
             }));
         };
-        let elapsed = std::time::Duration::from_micros(
-            state
-                .timestamp()
-                .as_micros()
-                .saturating_sub(test_start.as_micros()),
-        );
         if !self.quiet {
+            let test_start = *self.test_start.get_or_insert(state.timestamp());
+            let elapsed = std::time::Duration::from_micros(
+                state
+                    .timestamp()
+                    .as_micros()
+                    .saturating_sub(test_start.as_micros()),
+            );
             println!("{} {}", Formatted(&elapsed), Formatted(&picked.action));
         }
 

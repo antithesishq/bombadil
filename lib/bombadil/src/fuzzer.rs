@@ -579,6 +579,7 @@ impl<
             let mut strategy = FuzzStrategy {
                 inner: (self.strategy)(),
                 observed: false,
+                violations: Vec::new(),
                 worker_id: self.worker_id,
                 run_id,
                 rng: StdRng::seed_from_u64(run_seed),
@@ -676,6 +677,9 @@ enum FuzzMode {
 struct FuzzStrategy<Rng, Session: InterfaceSession, Inner> {
     inner: Inner,
     observed: bool,
+    /// The current state's violations, kept from `on_new_state` for the
+    /// step that `pick` sends.
+    violations: Vec<PropertyViolation>,
     worker_id: WorkerId,
     run_id: RunId,
     rng: Rng,
@@ -774,12 +778,10 @@ impl<
     fn on_new_state(
         &mut self,
         state: &Session::State,
-        leaves: &Leaves<'_, Session::ActionTemplate>,
         last_action: Option<&Session::Action>,
         snapshots: &[Snapshot],
         properties: PropertiesState<'_>,
-    ) -> anyhow::Result<ControlFlow<Self::StopValue, Picked<Session::Action>>>
-    {
+    ) -> anyhow::Result<ControlFlow<Self::StopValue, ()>> {
         // The last state of a run can still violate properties, whichever
         // way the run stops.
         self.observed = true;
@@ -799,7 +801,6 @@ impl<
 
         if let ControlFlow::Stop(_) = self.inner.on_new_state(
             state,
-            leaves,
             last_action,
             snapshots,
             properties,
@@ -809,10 +810,20 @@ impl<
             return Ok(ControlFlow::Stop(ExitReason::Stopped));
         }
 
+        self.violations = violations;
+        Ok(ControlFlow::Continue(()))
+    }
+
+    #[hotpath::measure]
+    fn pick(
+        &mut self,
+        state: &Session::State,
+        leaves: &Leaves<'_, Session::ActionTemplate>,
+    ) -> anyhow::Result<ControlFlow<Self::StopValue, Picked<Session::Action>>>
+    {
         let picked = self.pick_action(leaves)?;
-
+        let violations = std::mem::take(&mut self.violations);
         self.send_step(state, Some(picked.action.clone()), violations);
-
         Ok(ControlFlow::Continue(picked))
     }
 

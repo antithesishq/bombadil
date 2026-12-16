@@ -14,7 +14,8 @@ use bombadil::specification::verifier::Verifier;
 use bombadil_rpc::action::ExternalAction;
 use bombadil_rpc::driver::ExternalDriver;
 use bombadil_rpc::trace::{
-    ExternalTraceEntry, ExternalTraceWriter, load_trace_actions,
+    ExternalOutputWriter, ExternalTraceEntry, ExternalTraceWriter,
+    load_trace_actions,
 };
 use bombadil_rpc::{ExitReason, ExternalStrategy, ExternalTestMode};
 use bombadil_schema::ActionKey;
@@ -337,6 +338,89 @@ fn refuses_other_drivers_and_empty_traces() {
             assert!(error.contains("external"), "{error}");
         }
     }
+}
+
+#[test]
+fn fuzz_and_shrink_do_not_draw_from_the_inner_strategy() {
+    use bombadil::{fuzzer, shrink};
+    use std::convert::Infallible;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    struct CountDraws(Arc<AtomicUsize>);
+    impl rand::TryRng for CountDraws {
+        type Error = Infallible;
+        fn try_next_u64(&mut self) -> Result<u64, Infallible> {
+            self.0.fetch_add(1, Ordering::Relaxed);
+            Ok(0)
+        }
+        fn try_next_u32(&mut self) -> Result<u32, Infallible> {
+            Ok(self.try_next_u64()? as u32)
+        }
+        fn try_fill_bytes(
+            &mut self,
+            bytes: &mut [u8],
+        ) -> Result<(), Infallible> {
+            self.0.fetch_add(1, Ordering::Relaxed);
+            bytes.fill(0);
+            Ok(())
+        }
+    }
+    let draws = Arc::new(AtomicUsize::new(0));
+    let counter = draws.clone();
+    let strategy = move || ExternalStrategy {
+        rng: CountDraws(counter.clone()),
+        mode: ExternalTestMode::RandomWalk,
+        test_start: None,
+        violations_count: 0,
+        exit_on_violation: false,
+        deadline: None,
+        quiet: true,
+    };
+    let (driver, specification_bundle, _spec) =
+        driver_with_spec(&SPECIFICATION.replace("  \"Reset\",", ""), &[]);
+    let driver = Arc::new(driver);
+    let output = tempfile::tempdir().unwrap();
+    let root_path = output.path().join("run");
+    let result = fuzzer::fuzz(fuzzer::FuzzOptions {
+        rng: StdRng::seed_from_u64(7),
+        driver: driver.clone(),
+        specification_bundle: specification_bundle.clone(),
+        strategy: strategy.clone(),
+        output_writer: ExternalOutputWriter {
+            root_path,
+            overwrite: false,
+            protected: Vec::new(),
+        },
+        templates: None,
+        weights: None,
+        interrupted: Arc::default(),
+        time_limit_fuzz: Duration::from_secs(5),
+        time_limit_run: Duration::from_secs(3),
+        swarm: false,
+        parallelism: 1.try_into().unwrap(),
+        exit_on_violation: true,
+    })
+    .unwrap();
+    assert!(result.violation_run_ids().contains(&RunId(0)));
+    let fuzz_draws = draws.swap(0, Ordering::Relaxed);
+    let trace = load_trace_actions(&output.path().join("run-0")).unwrap();
+    let result = shrink::shrink(shrink::ShrinkOptions {
+        driver,
+        specification_bundle,
+        strategy,
+        trace,
+        trace_writer: |path| ExternalTraceWriter::initialize(path, false),
+        property_name: None,
+        output_path: output.path().join("shrunk"),
+        output_path_overwrite: false,
+        parallelism: 1.try_into().unwrap(),
+        interrupted: Arc::default(),
+        time_limit: None,
+        settings: Default::default(),
+    })
+    .unwrap();
+    assert!(result.calibration.hit_count > 0);
+    assert_eq!((fuzz_draws, draws.load(Ordering::Relaxed)), (0, 0));
 }
 
 #[test]
