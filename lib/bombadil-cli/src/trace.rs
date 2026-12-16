@@ -424,6 +424,13 @@ struct Metadata<'a> {
     /// Each a [`Violation`].
     #[serde(borrow, default, deserialize_with = "present")]
     violations: Option<Vec<&'a RawValue>>,
+    /// Why an external driver did not apply the action.
+    #[serde(default)]
+    not_applied: Option<String>,
+    /// `false` if an external driver reported the state before the app
+    /// settled.
+    #[serde(default)]
+    settled: Option<bool>,
     /// Whether the metadata has the key `Value` reads specially; such
     /// metadata is shown as unexpected, as its meaning depends on how
     /// it is read.
@@ -755,6 +762,14 @@ fn write_state(
         && let Some(url) = read_browser_state(state.metadata.get()).url
     {
         writeln!(out, "       url: {}", quoted(&url))?;
+    }
+    if let Some((metadata, _)) = &metadata {
+        if let Some(reason) = &metadata.not_applied {
+            writeln!(out, "       not applied: {}", quoted(reason))?;
+        }
+        if metadata.settled == Some(false) {
+            writeln!(out, "       not settled")?;
+        }
     }
     let violations: Vec<String> = metadata
         .iter()
@@ -1124,6 +1139,26 @@ mod tests {
         let mut out = Vec::new();
         show(args, &mut out).unwrap();
         String::from_utf8(out).unwrap()
+    }
+
+    #[test]
+    fn marks_steps_the_driver_did_not_apply_or_settle() {
+        let directory = tempfile::tempdir().unwrap();
+        write_states(
+            directory.path(),
+            &[
+                br#"{"action":"a","not_applied":"refused","settled":false}"#,
+                br#"{"action":"b","settled":true}"#,
+            ],
+        );
+        assert_eq!(
+            output(&TraceArgs::new(directory.path().join(TRACE_FILE_NAME))),
+            "terminal trace\n\
+             #0              ?  a\n\
+             \x20      not applied: \"refused\"\n\
+             \x20      not settled\n\
+             #1              ?  b\n"
+        );
     }
 
     #[test]
