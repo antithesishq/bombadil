@@ -766,8 +766,8 @@ impl<
         &mut self,
         state: &Session::State,
         leaves: &Leaves<'_, Session::ActionTemplate>,
-        _last_action: Option<&Session::Action>,
-        _snapshots: &[Snapshot],
+        last_action: Option<&Session::Action>,
+        snapshots: &[Snapshot],
         properties: PropertiesState<'_>,
     ) -> anyhow::Result<ControlFlow<Self::StopValue, Picked<Session::Action>>>
     {
@@ -788,7 +788,13 @@ impl<
             return Ok(ControlFlow::Stop(ExitReason::TimeLimit));
         }
 
-        if self.inner.should_stop(state, &properties) {
+        if let ControlFlow::Stop(_) = self.inner.on_new_state(
+            state,
+            leaves,
+            last_action,
+            snapshots,
+            properties,
+        )? {
             log::info!("wrapped strategy stopped, stopping");
             self.send_step(state, None, violations);
             return Ok(ControlFlow::Stop(ExitReason::Stopped));

@@ -115,7 +115,7 @@ impl<Rng: TryRng + RngExt> RunStrategy<ExternalSession>
         if self.violations_count > 0 && self.exit_on_violation {
             return Ok(ControlFlow::Stop(ExitReason::ExitOnViolation));
         }
-        if self.should_stop(state, &properties) {
+        if properties.all_definite {
             log::info!("all properties are definite, stopping");
             return Ok(ControlFlow::Stop(ExitReason::AllDefinite));
         }

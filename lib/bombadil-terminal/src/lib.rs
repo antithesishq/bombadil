@@ -90,14 +90,6 @@ impl<Rng: TryRng + RngExt> RunStrategy<TerminalSession>
 {
     type StopValue = ExitReason;
 
-    fn should_stop(
-        &self,
-        state: &TerminalState,
-        _properties: &PropertiesState,
-    ) -> bool {
-        state.exit_status.is_some()
-    }
-
     #[hotpath::measure]
     fn on_new_state(
         &mut self,

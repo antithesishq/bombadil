@@ -48,16 +48,6 @@ pub struct PropertiesState<'a> {
 pub trait RunStrategy<Session: InterfaceSession> {
     type StopValue;
 
-    /// Fuzz and shrink choose their own actions. Check only whether the
-    /// driver can keep running, without drawing a throwaway action.
-    fn should_stop(
-        &self,
-        _state: &Session::State,
-        properties: &PropertiesState,
-    ) -> bool {
-        properties.all_definite
-    }
-
     /// `leaves` are the actions available in `state`, with the probabilities
     /// to pick them by. These are the learned ones in a state that the run's
     /// weights cover, and the spec's otherwise.

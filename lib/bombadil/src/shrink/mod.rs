@@ -435,8 +435,8 @@ impl<Session: InterfaceSession, Inner: RunStrategy<Session>>
         &mut self,
         state: &Session::State,
         leaves: &Leaves<'_, Session::ActionTemplate>,
-        _last_action: Option<&Session::Action>,
-        _snapshots: &[Snapshot],
+        last_action: Option<&Session::Action>,
+        snapshots: &[Snapshot],
         properties: PropertiesState,
     ) -> Result<ControlFlow<RunOutcome, Picked<Session::Action>>> {
         if properties
@@ -447,7 +447,13 @@ impl<Session: InterfaceSession, Inner: RunStrategy<Session>>
             return Ok(ControlFlow::Stop(RunOutcome::Reproduced));
         }
 
-        if self.inner.should_stop(state, &properties) {
+        if let ControlFlow::Stop(_) = self.inner.on_new_state(
+            state,
+            leaves,
+            last_action,
+            snapshots,
+            properties,
+        )? {
             return Ok(ControlFlow::Stop(RunOutcome::NotReproduced));
         }
 

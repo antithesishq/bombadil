@@ -258,14 +258,6 @@ struct FakeStrategy {
 impl RunStrategy<FakeSession> for FakeStrategy {
     type StopValue = ();
 
-    fn should_stop(
-        &self,
-        state: &FakeState,
-        _properties: &PropertiesState,
-    ) -> bool {
-        state.step >= self.steps_max
-    }
-
     fn on_new_state(
         &mut self,
         state: &FakeState,
