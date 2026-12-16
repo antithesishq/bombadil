@@ -72,9 +72,6 @@ impl Display for Report<'_> {
             FuzzExitReason::ExitOnViolation => {
                 format!("Fuzzing finished{findings}!")
             }
-            FuzzExitReason::TimeLimit if !result.setup_errors.is_empty() => {
-                format!("Fuzzing stopped{findings}")
-            }
             FuzzExitReason::TimeLimit => {
                 format!("Fuzzing finished after time limit{findings}!")
             }
@@ -83,6 +80,11 @@ impl Display for Report<'_> {
             }
             FuzzExitReason::WorkersPanicked => {
                 format!("Fuzzing stopped as all workers panicked{findings}!")
+            }
+            FuzzExitReason::WorkersFailedSetup => {
+                format!(
+                    "Fuzzing stopped as all workers failed to initialize{findings}!"
+                )
             }
         });
 
@@ -95,7 +97,7 @@ impl Display for Report<'_> {
         );
         writeln!(f, "\n{heading}")?;
         for error in &result.setup_errors {
-            writeln!(f, "\nSession initialization failed on worker {error}")?;
+            writeln!(f, "\nSession initialization failed: {error}")?;
         }
         for panic in &result.worker_panics {
             writeln!(f, "\nA fuzz worker panicked: {panic}")?;
@@ -216,12 +218,13 @@ mod tests {
         }
         FuzzResult {
             run_errors,
-            setup_errors: Vec::new(),
+            setup_errors: tc.draw(vecs(text()).max_size(2)),
             exit_reason: tc.draw_silent(sampled_from(vec![
                 FuzzExitReason::TimeLimit,
                 FuzzExitReason::Interrupted,
                 FuzzExitReason::ExitOnViolation,
                 FuzzExitReason::WorkersPanicked,
+                FuzzExitReason::WorkersFailedSetup,
             ])),
             runs_count,
             property_violation_run_ids,
@@ -263,8 +266,8 @@ mod tests {
             .skip(1)
             .map(|rest| rest.split(".bin").next().unwrap())
             .collect();
-        for panic in &result.worker_panics {
-            assert!(rendered.contains(panic));
+        for message in result.worker_panics.iter().chain(&result.setup_errors) {
+            assert!(rendered.contains(message));
         }
 
         let run_ids = result.violation_run_ids();

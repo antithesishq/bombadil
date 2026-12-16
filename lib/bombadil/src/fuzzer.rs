@@ -127,6 +127,8 @@ pub enum FuzzExitReason {
     Interrupted,
     ExitOnViolation,
     WorkersPanicked,
+    /// Every worker stopped because it could not set up a run.
+    WorkersFailedSetup,
 }
 
 #[derive(Debug)]
@@ -136,6 +138,8 @@ pub struct FuzzResult {
     pub property_violation_run_ids: BTreeMap<String, BTreeSet<RunId>>,
     /// The runs that errored, by their error.
     pub run_errors: BTreeMap<String, BTreeSet<RunId>>,
+    /// The errors of the workers that stopped because they could not set
+    /// up a run.
     pub setup_errors: Vec<String>,
     pub worker_panics: Vec<String>,
 }
@@ -346,6 +350,8 @@ where
         FuzzExitReason::Interrupted
     } else if worker_panics.len() == parallelism.get() {
         FuzzExitReason::WorkersPanicked
+    } else if setup_errors.len() == parallelism.get() {
+        FuzzExitReason::WorkersFailedSetup
     } else {
         FuzzExitReason::TimeLimit
     });
@@ -553,10 +559,13 @@ impl<
                 Err(error) if error.is::<SessionDeadline>() => break,
                 Err(error) => {
                     if !self.interrupted.load(Ordering::SeqCst) {
-                        let _ =
-                            self.worker_tx.send(WorkerMessage::SetupFailed(
-                                format!("{}: {error:#}", self.worker_id),
-                            ));
+                        log::error!(
+                            "worker {} failed to set up run {run_id}: {error:#}",
+                            self.worker_id,
+                        );
+                        let _ = self.worker_tx.send(
+                            WorkerMessage::SetupFailed(format!("{error:#}")),
+                        );
                     }
                     break;
                 }
