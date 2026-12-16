@@ -23,6 +23,7 @@ esac
 echo '{"type":"initialized","name":"test","protocol":0,"stall_timeout_ms":'"${stall:-100}"'}'
 first='{"type":"state","state":{"done":false,"extra":"\ud800"}}'
 last='{"type":"state","state":{"done":true}}'
+[ "$1" != refused ] || last='{"type":"state","state":{"done":true},"not_applied":"refused"}'
 case "$1" in
   blocked) echo '{"type":"state","state":{"big":true,"done":false}}'; exec sleep 5 ;;
   duplicate) printf '%s\n%s\n' "$first" "$last" ;;
@@ -265,6 +266,18 @@ fn unsolicited_states_and_shutdown_failures_fail_the_run() {
             "{output:?}"
         );
     }
+}
+
+#[test]
+fn actions_not_applied_are_reported() {
+    let dir = tempfile::tempdir().unwrap();
+    let output = run(&dir, "refused", &["test"]);
+    assert!(output.status.success(), "{output:?}");
+    assert!(
+        String::from_utf8_lossy(&output.stdout)
+            .contains("did not apply 1 of the actions"),
+        "{output:?}"
+    );
 }
 
 #[test]

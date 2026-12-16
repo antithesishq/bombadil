@@ -46,6 +46,8 @@ pub struct ExternalStrategy<Rng: TryRng> {
     pub mode: ExternalTestMode,
     pub test_start: Option<Time>,
     pub violations_count: u64,
+    /// Actions the driver said it did not apply.
+    pub not_applied_count: u64,
     pub exit_on_violation: bool,
     pub deadline: Option<SystemTime>,
     pub quiet: bool,
@@ -94,6 +96,7 @@ impl<Rng: TryRng + RngExt> RunStrategy<ExternalSession>
         let test_start = *self.test_start.get_or_insert(state.timestamp());
 
         self.violations_count += properties.violations.len() as u64;
+        self.not_applied_count += u64::from(state.not_applied.is_some());
         if !self.quiet {
             for violation in properties.violations {
                 log::info!("violation of property `{}`", violation.name);
@@ -213,6 +216,7 @@ mod tests {
             mode: ExternalTestMode::Reproduce(Replay::new([recorded])),
             test_start: None,
             violations_count: 0,
+            not_applied_count: 0,
             exit_on_violation: false,
             deadline: None,
             quiet: true,
