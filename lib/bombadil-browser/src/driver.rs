@@ -4,7 +4,6 @@ use std::time::{Duration, SystemTime};
 
 use anyhow::{Context, Result, anyhow};
 use bombadil::driver::RunId;
-use bombadil::specification::verifier::Verifier;
 use bombadil::{
     driver::{DriverEvent, InterfaceDriver, InterfaceSession},
     specification::domain::Snapshot,
@@ -45,9 +44,7 @@ pub struct BrowserDriver {
 impl InterfaceDriver for BrowserDriver {
     type Session = BrowserSession;
 
-    fn new_session(&self, _: RunId) -> Result<(Self::Session, Verifier)> {
-        let verifier = Verifier::new(&self.specification_bundle)?;
-
+    fn new_session(&self, _: RunId) -> Result<Self::Session> {
         let chromium = match &self.debugger_options {
             DebuggerOptions::External { remote_debugger } => {
                 Chromium::connect(remote_debugger)?
@@ -66,15 +63,12 @@ impl InterfaceDriver for BrowserDriver {
 
         browser.initiate()?;
 
-        Ok((
-            BrowserSession {
-                _chromium: chromium,
-                browser,
-                specification_bundle: self.specification_bundle.clone(),
-                coverage: CoverageReporter::new(self.blocks.clone()),
-            },
-            verifier,
-        ))
+        Ok(BrowserSession {
+            _chromium: chromium,
+            browser,
+            specification_bundle: self.specification_bundle.clone(),
+            coverage: CoverageReporter::new(self.blocks.clone()),
+        })
     }
 }
 
@@ -107,7 +101,9 @@ impl InterfaceSession for BrowserSession {
     type ActionTemplate = BrowserActionTemplate;
     type State = BrowserState;
 
-    const STALL_TIMEOUT: Duration = NAVIGATION_TIMEOUT.saturating_mul(2);
+    fn stall_timeout(&self) -> Duration {
+        NAVIGATION_TIMEOUT.saturating_mul(2)
+    }
 
     fn terminate(&mut self) -> Result<()> {
         self.browser.terminate()

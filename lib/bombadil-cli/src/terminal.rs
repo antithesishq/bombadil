@@ -4,13 +4,14 @@ use std::time::{Duration, SystemTime};
 use std::{num::NonZeroUsize, path::PathBuf, process::exit};
 
 use antithesis_sdk::random::AntithesisRng;
-use anyhow::{Result, bail};
+use anyhow::{Result, anyhow, bail};
 use bombadil::driver::{InterfaceDriver, RunId};
 use bombadil::fuzzer::FuzzOptions;
 use bombadil::model::Weights;
 use bombadil::replay::Replay;
+use bombadil::specification::bundler::bundle;
 use bombadil::specification::convert::ToInternal;
-use bombadil::specification::verifier::Specification;
+use bombadil::specification::verifier::{Specification, Verifier};
 use bombadil::{antithesis, fuzzer, runner};
 use bombadil_schema::Time;
 use bombadil_schema::terminal::{ProcessExitStatus, TerminalSize};
@@ -96,9 +97,11 @@ impl ProgramArgs {
         let Some(program) = command.next() else {
             bail!("expected `<program> [args...]` after `--`");
         };
-        TerminalDriver::new(
-            load_specification(self.specification_file),
-            TerminalProgramOptions {
+        Ok(TerminalDriver {
+            specification_bundle: bundle_specification(
+                self.specification_file,
+            )?,
+            program_options: TerminalProgramOptions {
                 size: TerminalSize {
                     columns: self.columns,
                     rows: self.rows,
@@ -110,7 +113,7 @@ impl ProgramArgs {
                 program,
                 arguments: command.collect(),
             },
-        )
+        })
     }
 }
 
@@ -251,8 +254,8 @@ pub fn run(command: Command) {
                     states_seen: 0,
                     quiet: false,
                 };
-                let (mut session, verifier) =
-                    driver.new_session(RunId::default())?;
+                let verifier = Verifier::new(&driver.specification_bundle)?;
+                let mut session = driver.new_session(RunId::default())?;
 
                 let mut trace_writer = TerminalTraceWriter::initialize(
                     &output_path,
@@ -382,6 +385,7 @@ pub fn run(command: Command) {
 
                 let result = fuzzer::fuzz(FuzzOptions {
                     rng: AntithesisRng,
+                    specification_bundle: driver.specification_bundle.clone(),
                     driver,
                     strategy: || TerminalStrategy {
                         rng: AntithesisRng,
@@ -455,6 +459,7 @@ fn terminal_shrink(
     let options = shrink_options.resolve(load_trace_actions)?;
 
     let result = bombadil::shrink::shrink(bombadil::shrink::ShrinkOptions {
+        specification_bundle: driver.specification_bundle.clone(),
         driver,
         strategy: || TerminalStrategy {
             rng: AntithesisRng,
@@ -486,9 +491,11 @@ fn terminal_shrink(
     Ok(())
 }
 
-/// Load a user-provided specification, or use the defaults provided by Bombadil.
-fn load_specification(specification_file: Option<PathBuf>) -> Specification {
-    if let Some(path) = specification_file {
+/// Bundle a user-provided specification, or the defaults provided by Bombadil.
+fn bundle_specification(
+    specification_file: Option<PathBuf>,
+) -> Result<Arc<str>> {
+    let specification = if let Some(path) = specification_file {
         // Prepend "./" for relative paths that don't already start with "."
         // so the bundler treats them as paths rather than bare specifiers.
         let path = if path.is_relative() && !path.starts_with(".") {
@@ -505,5 +512,8 @@ fn load_specification(specification_file: Option<PathBuf>) -> Specification {
             module_specifier: "@antithesishq/bombadil/terminal/defaults"
                 .to_string(),
         }
-    }
+    };
+    Ok(bundle(".", &specification.module_specifier)
+        .map_err(|e| anyhow!("bundle failed: {e}"))?
+        .into())
 }

@@ -13,7 +13,7 @@ use crate::runner::PropertyViolation;
 use crate::{
     model::{Picked, StepError},
     render::Format,
-    specification::{domain::Snapshot, verifier::Verifier},
+    specification::domain::Snapshot,
     tree::Leaves,
 };
 
@@ -42,8 +42,29 @@ impl Display for RunId {
 /// A driver runs a user interface of some sort (the system under test).
 pub trait InterfaceDriver {
     type Session: InterfaceSession;
-    fn new_session(&self, run_id: RunId) -> Result<(Self::Session, Verifier)>;
+    fn new_session(&self, run_id: RunId) -> Result<Self::Session>;
+
+    /// Drivers with a blocking handshake can bound it by the run budget.
+    fn new_session_until(
+        &self,
+        run_id: RunId,
+        _deadline: std::time::Instant,
+    ) -> Result<Self::Session> {
+        self.new_session(run_id)
+    }
 }
+
+/// The enclosing command ran out of time, not the driver's own handshake.
+#[derive(Debug)]
+pub struct SessionDeadline;
+
+impl Display for SessionDeadline {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("time limit reached during session initialization")
+    }
+}
+
+impl std::error::Error for SessionDeadline {}
 
 pub trait RunState {
     fn timestamp(&self) -> Time;
@@ -176,7 +197,7 @@ pub trait InterfaceSession {
 
     /// Amount of time we'll wait for `next_event` to return an event
     /// before considering the driver stalled.
-    const STALL_TIMEOUT: Duration;
+    fn stall_timeout(&self) -> Duration;
 
     fn terminate(&mut self) -> Result<()>;
 

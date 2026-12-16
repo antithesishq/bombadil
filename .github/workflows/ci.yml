@@ -364,7 +364,7 @@ jobs:
           ./bombadil browser fuzz --headless --no-sandbox \
             --parallelism 2 \
             --time-limit-fuzz 20s \
-            --time-limit-run 5s \
+            --time-limit-run 15s \
             --output-path fuzz-test-output/clean.bin \
             lib/bombadil-browser-integration-tests/tests/links/a.html
           test -s fuzz-test-output/clean-0.bin

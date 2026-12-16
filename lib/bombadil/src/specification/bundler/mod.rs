@@ -1,7 +1,7 @@
 use std::{
     collections::{BTreeSet, VecDeque},
     fmt::{Display, Formatter},
-    path::Path,
+    path::{Path, PathBuf},
 };
 
 use crate::specification::resolver::{ModuleKey, Resolver};
@@ -97,6 +97,14 @@ fn module_key_to_relative_path(key: &ModuleKey, base: &Path) -> String {
 }
 
 pub fn bundle(path: impl AsRef<Path>, specifier: &str) -> Result<String> {
+    bundle_with_inputs(path, specifier).map(|(code, _)| code)
+}
+
+/// Return the files actually read, including transitive imports and assets.
+pub fn bundle_with_inputs(
+    path: impl AsRef<Path>,
+    specifier: &str,
+) -> Result<(String, Vec<PathBuf>)> {
     let path = path.as_ref();
     let canonical_path = path.canonicalize()?;
     let resolver = Resolver::new_with_cwd(canonical_path.clone());
@@ -345,7 +353,14 @@ pub fn bundle(path: impl AsRef<Path>, specifier: &str) -> Result<String> {
 
     bundle.push_str("})();\n");
 
-    Ok(bundle)
+    let inputs = keys_processed
+        .into_iter()
+        .filter_map(|key| match key {
+            ModuleKey::OnDisk { path, .. } => Some(path),
+            _ => None,
+        })
+        .collect();
+    Ok((bundle, inputs))
 }
 
 /// Rewrites a single module from ESM to CommonJS style, making it suitable for

@@ -67,87 +67,85 @@ fn format_console_args(args: &[JsValue]) -> String {
         .join(" ")
 }
 
+/// Extractors and the verifier each evaluate the bundle in a fresh context.
+pub(super) fn load_bundle(
+    bundle_code: &str,
+) -> Result<(Context, JsObject, JsObject)> {
+    let mut context = ContextBuilder::default()
+        .build()
+        .map_err(|error| SpecificationError::JS(error.to_string()))?;
+    json_parse_accept_lone_surrogates(&mut context)?;
+
+    // Add console object for compatibility with libraries that use console
+    let console_obj = boa_engine::object::ObjectInitializer::new(&mut context)
+        .function(
+            NativeFunction::from_copy_closure(|_this, args, _context| {
+                log::info!("{}", format_console_args(args));
+                Ok(JsValue::undefined())
+            }),
+            js_string!("log"),
+            0,
+        )
+        .function(
+            NativeFunction::from_copy_closure(|_this, args, _context| {
+                log::warn!("{}", format_console_args(args));
+                Ok(JsValue::undefined())
+            }),
+            js_string!("warn"),
+            0,
+        )
+        .function(
+            NativeFunction::from_copy_closure(|_this, args, _context| {
+                log::error!("{}", format_console_args(args));
+                Ok(JsValue::undefined())
+            }),
+            js_string!("error"),
+            0,
+        )
+        .build();
+    context
+        .register_global_property(
+            js_string!("console"),
+            console_obj,
+            boa_engine::property::Attribute::all(),
+        )
+        .map_err(|e| {
+            SpecificationError::JS(format!("Failed to register console: {}", e))
+        })?;
+
+    let specification_exports_value =
+        context.eval(Source::from_bytes(bundle_code))?;
+    let specification_exports_obj = specification_exports_value
+        .as_object()
+        .ok_or(SpecificationError::OtherError(
+            "specification exports is not an object".to_string(),
+        ))?;
+
+    let require_fn = context
+        .global_object()
+        .get(js_string!("__bombadilRequire"), &mut context)?
+        .as_callable()
+        .ok_or(SpecificationError::OtherError(
+            "__bombadilRequire is not a function".to_string(),
+        ))?;
+
+    let bombadil_exports_value = require_fn.call(
+        &JsValue::undefined(),
+        &[js_string!("@antithesishq/bombadil").into()],
+        &mut context,
+    )?;
+    let bombadil_exports_obj = bombadil_exports_value.as_object().ok_or(
+        SpecificationError::OtherError(
+            "bombadil exports is not an object".to_string(),
+        ),
+    )?;
+    Ok((context, specification_exports_obj, bombadil_exports_obj))
+}
+
 impl Verifier {
     pub fn new(bundle_code: &str) -> Result<Self> {
-        let mut context = ContextBuilder::default()
-            .build()
-            .map_err(|error| SpecificationError::JS(error.to_string()))?;
-        json_parse_accept_lone_surrogates(&mut context)?;
-
-        // Add console object for compatibility with libraries that use console
-        let console_obj =
-            boa_engine::object::ObjectInitializer::new(&mut context)
-                .function(
-                    NativeFunction::from_copy_closure(
-                        |_this, args, _context| {
-                            log::info!("{}", format_console_args(args));
-                            Ok(JsValue::undefined())
-                        },
-                    ),
-                    js_string!("log"),
-                    0,
-                )
-                .function(
-                    NativeFunction::from_copy_closure(
-                        |_this, args, _context| {
-                            log::warn!("{}", format_console_args(args));
-                            Ok(JsValue::undefined())
-                        },
-                    ),
-                    js_string!("warn"),
-                    0,
-                )
-                .function(
-                    NativeFunction::from_copy_closure(
-                        |_this, args, _context| {
-                            log::error!("{}", format_console_args(args));
-                            Ok(JsValue::undefined())
-                        },
-                    ),
-                    js_string!("error"),
-                    0,
-                )
-                .build();
-        context
-            .register_global_property(
-                js_string!("console"),
-                console_obj,
-                boa_engine::property::Attribute::all(),
-            )
-            .map_err(|e| {
-                SpecificationError::JS(format!(
-                    "Failed to register console: {}",
-                    e
-                ))
-            })?;
-
-        let specification_exports_value =
-            context.eval(Source::from_bytes(bundle_code))?;
-        let specification_exports_obj = specification_exports_value
-            .as_object()
-            .ok_or(SpecificationError::OtherError(
-                "specification exports is not an object".to_string(),
-            ))?;
-
-        let require_fn = context
-            .global_object()
-            .get(js_string!("__bombadilRequire"), &mut context)?
-            .as_callable()
-            .ok_or(SpecificationError::OtherError(
-                "__bombadilRequire is not a function".to_string(),
-            ))?;
-
-        let bombadil_exports_value = require_fn.call(
-            &JsValue::undefined(),
-            &[js_string!("@antithesishq/bombadil").into()],
-            &mut context,
-        )?;
-        let bombadil_exports_obj = bombadil_exports_value.as_object().ok_or(
-            SpecificationError::OtherError(
-                "bombadil exports is not an object".to_string(),
-            ),
-        )?;
-
+        let (mut context, specification_exports_obj, bombadil_exports_obj) =
+            load_bundle(bundle_code)?;
         let bombadil_exports =
             BombadilExports::from_object(&bombadil_exports_obj, &mut context)?;
 

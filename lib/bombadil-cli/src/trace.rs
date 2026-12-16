@@ -41,7 +41,7 @@ pub struct TraceArgs {
     #[arg(long)]
     color: bool,
     /// Write the screenshot of each state shown into this directory, as
-    /// `<index>.<format>` (browser traces), or `<index>.bin` for a format
+    /// `<index>.<format>` (browser or external traces), or `<index>.bin` for a format
     /// other than png and jpeg. A file already there is left as it is if
     /// it holds the same screenshot, and refused otherwise
     #[arg(long, value_name = "DIRECTORY")]
@@ -188,8 +188,12 @@ fn show_into(
     if show_screen && states.driver != TraceDriver::Terminal {
         bail!("--screen only applies to terminal traces");
     }
-    if args.screenshots.is_some() && states.driver != TraceDriver::Browser {
-        bail!("--screenshots only applies to browser traces");
+    let external = states.driver == TraceDriver::External;
+    if args.screenshots.is_some()
+        && states.driver != TraceDriver::Browser
+        && !external
+    {
+        bail!("--screenshots only applies to browser or external traces");
     }
     if args.drop_excluded && !args.json {
         bail!("--drop-excluded only applies with --json");
@@ -249,6 +253,7 @@ fn show_into(
                 directory,
                 &state,
                 extracted,
+                external,
             )?),
             _ => None,
         };
@@ -281,7 +286,7 @@ fn show_into(
             line.push('}');
             writeln!(out, "{}", escape_json_line(&line))?;
         } else {
-            write_state(out, &state, time, start_time)?;
+            write_state(out, &state, time, start_time, external)?;
             match &screen {
                 Some(screen) => {
                     for line in screen {
@@ -303,7 +308,7 @@ fn show_into(
         if args.json {
             writeln!(out, "{}", escape_json_line(error.get()))?;
         } else {
-            write_error(out, error.get())?;
+            write_error(out, error.get(), external)?;
         }
     }
     if args.state.is_some() && states_read <= range.start {
@@ -413,8 +418,8 @@ struct Metadata<'a> {
     /// Only checked: the time is read with [`Timed`].
     #[serde(rename = "timestamp", default, deserialize_with = "present")]
     _timestamp: Option<u64>,
-    /// `None` if absent or null: the initial state.
-    #[serde(borrow, default)]
+    /// External actions can be JSON null after the initial state.
+    #[serde(borrow, default, deserialize_with = "present")]
     action: Option<&'a RawValue>,
     /// Each a [`Violation`].
     #[serde(borrow, default, deserialize_with = "present")]
@@ -568,11 +573,24 @@ fn extract_screenshot(
     directory: &Path,
     state: &State<Box<RawValue>>,
     extracted: &mut Extracted,
+    external: bool,
 ) -> Result<Screenshot> {
     let Some(location) = state.payload_location else {
         return Ok(Screenshot::Missing);
     };
-    let format = read_browser_state(state.metadata.get()).screenshot;
+    let screenshot = read_payload_from(trace, location)
+        .with_context(|| format!("failed to read {}", trace_path.display()))?;
+    let format = if external {
+        if screenshot.starts_with(b"\x89PNG\r\n\x1a\n") {
+            Some("png".to_string())
+        } else if screenshot.starts_with(&[0xFF, 0xD8, 0xFF]) {
+            Some("jpeg".to_string())
+        } else {
+            None
+        }
+    } else {
+        read_browser_state(state.metadata.get()).screenshot
+    };
     let (extension, unknown_format) = match format {
         Some(format)
             if browser_trace::screenshot_media_type(&format).is_some() =>
@@ -581,8 +599,6 @@ fn extract_screenshot(
         }
         format => ("bin".to_string(), Some(format)),
     };
-    let screenshot = read_payload_from(trace, location)
-        .with_context(|| format!("failed to read {}", trace_path.display()))?;
     std::fs::create_dir_all(directory)
         .with_context(|| format!("failed to create {}", directory.display()))?;
     let file = directory.join(format!("{}.{extension}", state.index));
@@ -707,6 +723,7 @@ fn write_state(
     state: &State<Box<RawValue>>,
     time: Option<u64>,
     start_time: Option<u64>,
+    external: bool,
 ) -> Result<()> {
     let elapsed = match (time, start_time) {
         // Signed, so a clock that went backwards shows.
@@ -720,8 +737,12 @@ fn write_state(
         None => {
             format!("(unexpected metadata) {}", printable(state.metadata.get()))
         }
-        Some(None) => "(initial state)".to_string(),
-        Some(Some(action)) => describe_action(action),
+        Some(Some(action))
+            if action.get() != "null" || (external && state.index > 0) =>
+        {
+            describe_action(action)
+        }
+        Some(_) => "(initial state)".to_string(),
     };
     write!(out, "#{:<5} {elapsed:>10}  {action}", state.index)?;
     if let Some(length) = state.payload_length {
@@ -747,28 +768,31 @@ fn write_state(
 }
 
 /// How the run ended, if not with a state.
-fn write_error(out: &mut impl Write, json: &str) -> Result<()> {
+fn write_error(out: &mut impl Write, json: &str, external: bool) -> Result<()> {
     #[derive(Deserialize)]
     struct Error<'a> {
-        #[serde(borrow)]
+        #[serde(borrow, default, deserialize_with = "present")]
         action: Option<&'a RawValue>,
+        action_template_key: Option<IgnoredAny>,
         error: StepError,
     }
     match read_object::<Error>(json) {
         None => writeln!(out, "(unexpected error record) {}", printable(json)),
         Some(Error {
             action: Some(action),
+            action_template_key,
             error,
-        }) => writeln!(
-            out,
-            "end                {}: no state followed, {}",
-            describe_action(action),
-            printable(&error.to_string())
-        ),
-        Some(Error {
-            action: None,
-            error,
-        }) => writeln!(
+        }) if action.get() != "null"
+            || (external && action_template_key.is_some()) =>
+        {
+            writeln!(
+                out,
+                "end                {}: no state followed, {}",
+                describe_action(action),
+                printable(&error.to_string())
+            )
+        }
+        Some(Error { error, .. }) => writeln!(
             out,
             "end                {}",
             printable(&error.to_string())
@@ -1509,6 +1533,36 @@ mod tests {
     }
 
     #[test]
+    fn extracts_external_screenshots_with_shared_and_missing_payloads() {
+        let directory = tempfile::tempdir().unwrap();
+        let png = std::sync::Arc::new(
+            b"\x89PNG\r\n\x1a\nexternal screenshot fixture".to_vec(),
+        );
+        let mut writer = bombadil_trace::TraceFileWriter::create(
+            &directory.path().join(TRACE_FILE_NAME),
+            TraceDriver::External,
+            false,
+        )
+        .unwrap();
+        for payload in [Some(png.clone()), None, Some(png.clone())] {
+            writer
+                .write_state(
+                    serde_json::json!({"state":{"screenshot":"not-a-format"}}),
+                    payload,
+                )
+                .unwrap();
+        }
+        writer.finish().unwrap();
+        let screenshots = directory.path().join("screenshots");
+        let args = screenshot_args(directory.path(), &screenshots);
+        let result = show(&args, &mut Vec::new()).unwrap();
+        assert_eq!(result.written, 2);
+        assert_eq!(std::fs::read(screenshots.join("0.png")).unwrap(), *png);
+        assert_eq!(std::fs::read(screenshots.join("2.png")).unwrap(), *png);
+        assert!(!screenshots.join("1.png").exists());
+    }
+
+    #[test]
     fn extracts_browser_screenshots() {
         let directory = tempfile::tempdir().unwrap();
         write_browser_states(
@@ -1835,7 +1889,7 @@ mod tests {
         let error = show(&args, &mut Vec::new()).unwrap_err();
         assert_eq!(
             error.to_string(),
-            "--screenshots only applies to browser traces"
+            "--screenshots only applies to browser or external traces"
         );
     }
 

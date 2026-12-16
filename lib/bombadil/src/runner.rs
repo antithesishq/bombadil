@@ -119,8 +119,13 @@ pub fn run<
         &mut last,
     );
 
+    let terminated = session.terminate();
     let error = match &result {
-        Ok(_) => last.error,
+        Ok(_) => last.error.or_else(|| {
+            terminated.as_ref().err().map(|error| StepError::Failed {
+                message: format!("failed to terminate the session: {error:#}"),
+            })
+        }),
         Err(error) => Some(StepError::Failed {
             message: format!("{error:#}"),
         }),
@@ -135,8 +140,6 @@ pub fn run<
     // Even after a failed run, so the trace of what happened is complete.
     let finished = writer.finish();
     let finished = written.and(finished);
-    let terminated = session.terminate();
-
     log::debug!("test finished");
 
     // The first error is returned, the run's before the others, and any
@@ -199,9 +202,31 @@ fn run_test<
     let mut violations = Vec::new();
 
     let mut waiting_since = Instant::now();
+    // Driver clocks describe property timing, not how long the host can wait.
+    let started = Instant::now();
+    let budget = strategy.deadline().map(|deadline| {
+        deadline
+            .duration_since(Time::from_system_time(SystemTime::now()))
+            .unwrap_or_default()
+    });
+
+    let expired = || budget.is_some_and(|limit| started.elapsed() >= limit);
 
     while !interrupted.load(Ordering::SeqCst) {
-        match driver.next_event(POLL_INTERVAL) {
+        let stall = driver
+            .stall_timeout()
+            .saturating_sub(waiting_since.elapsed());
+        if stall.is_zero() {
+            log::error!(
+                "driver stalled: no event for {:?}, stopping",
+                driver.stall_timeout()
+            );
+            last.error = Some(StepError::Stalled);
+            return strategy.on_stalled();
+        }
+        // A state that is already waiting is evaluated even after the
+        // deadline, so a slow startup still checks the first state.
+        match driver.next_event(POLL_INTERVAL.min(stall)) {
             Some(DriverEvent::StateChanged(state)) => {
                 if antithesis::is_in_guest() {
                     // This lets the Antithesis fuzzer know of a new state in
@@ -298,6 +323,10 @@ fn run_test<
 
                 match control {
                     ControlFlow::Stop(value) => return Ok(value),
+                    ControlFlow::Continue(_) if expired() => {
+                        last.error = Some(StepError::TimeLimit);
+                        return strategy.on_time_limit();
+                    }
                     ControlFlow::Continue(picked) => {
                         log::info!("picked action: {:?}", picked.action);
                         let action = picked.action.clone();
@@ -308,25 +337,14 @@ fn run_test<
                     }
                 }
             }
-            Some(DriverEvent::Timeout) => {
-                if strategy.deadline().is_some_and(|deadline| {
-                    Time::from_system_time(SystemTime::now()) >= deadline
-                }) {
-                    log::warn!(
-                        "time limit reached while waiting for driver, stopping"
-                    );
-                    last.error = Some(StepError::TimeLimit);
-                    return strategy.on_time_limit();
-                }
-                if waiting_since.elapsed() >= Session::STALL_TIMEOUT {
-                    log::error!(
-                        "driver stalled: no event for {:?}, stopping",
-                        Session::STALL_TIMEOUT
-                    );
-                    last.error = Some(StepError::Stalled);
-                    return strategy.on_stalled();
-                }
+            Some(DriverEvent::Timeout) if expired() => {
+                log::warn!(
+                    "time limit reached while waiting for driver, stopping"
+                );
+                last.error = Some(StepError::TimeLimit);
+                return strategy.on_time_limit();
             }
+            Some(DriverEvent::Timeout) => continue,
             Some(DriverEvent::Error(error)) => {
                 anyhow::bail!("driver error: {}", error);
             }
