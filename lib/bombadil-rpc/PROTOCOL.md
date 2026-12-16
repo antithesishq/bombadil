@@ -1,10 +1,18 @@
 # External driver protocol, version 0
 
 An external driver lets Bombadil test an app it can't drive itself, such
-as a SwiftUI, Jetpack Compose or Flutter app. Bombadil runs the driver as
-a child process (`bombadil external test --specification app.spec.ts --
-<driver> [args...]`), one process per test run, and the two exchange
-messages as **newline-delimited JSON**:
+as a SwiftUI, Jetpack Compose or Flutter app. `bombadil external` is
+experimental. Bombadil runs the driver as a child process, one process per
+test run:
+
+```bash
+bombadil external test --specification app.spec.ts -- <driver> [args...]
+bombadil external fuzz --specification app.spec.ts --time-limit-fuzz 10m -- <driver> [args...]
+bombadil external shrink --specification app.spec.ts --trace run.bin -- <driver> [args...]
+```
+
+Reproducing and shrinking work as for the other drivers. Bombadil and the
+driver exchange messages as **newline-delimited JSON**:
 
 - Bombadil writes to the driver's **stdin**.
 - The driver writes to its **stdout**, and only protocol messages (and the
@@ -42,10 +50,14 @@ driver exits
    wait for the first `state`, so drivers of slow-starting apps should
    raise it. The timeout includes writing the action and receiving any
    blobs. Do not send another state before reading the entire action.
+   Messages carry no request IDs, so Bombadil can't tell a late reply to
+   an earlier action from the reply to the current one.
 4. On `terminate`, the driver shuts the app down and exits successfully.
    The driver must wait for `terminate` even after its last state. Bombadil
    rejects an exit it observes before sending `terminate`. Version 0 has no
-   acknowledgement, so a successful write cannot prove the driver read it.
+   acknowledgement, so a successful write cannot prove the driver read it:
+   a driver that exits cleanly after its last state without reading
+   `terminate` can still pass.
    A shutdown error, nonzero exit or timeout fails the run. The driver
    runs in its own process group. Once the driver has exited, or after 5
    seconds if it hasn't, Bombadil sends SIGTERM to that group, then SIGKILL
