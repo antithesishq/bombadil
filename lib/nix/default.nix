@@ -168,6 +168,17 @@ let
     export INSTA_UPDATE=no
   '';
 
+  bidiTestArgs =
+    browser: nativeCheckInputs:
+    commonArgs
+    // {
+      inherit cargoArtifacts nativeCheckInputs;
+      pname = "bombadil-tests-bidi-${browser}";
+      cargoExtraArgs = "-p bombadil-browser-integration-tests --test integration_tests";
+      preCheck = testPreCheck;
+      BOMBADIL_TEST_BIDI_BROWSER = browser;
+    };
+
   buildBinary =
     { linkStatically }:
     ((if linkStatically then craneLibStatic else craneLib).buildPackage (
@@ -285,41 +296,16 @@ in
   bin-dynamic = buildBinary { linkStatically = false; };
 
   tests-bidi-chromium = craneLib.cargoTest (
-    commonArgs
-    // {
-      inherit cargoArtifacts;
-      nativeCheckInputs = [
-        chromium
-        chromedriver
-      ];
-      pname = "bidi-chromium";
-      cargoExtraArgs = "-p bombadil-browser-integration-tests --test integration_tests";
-      preCheck = testPreCheck + ''
-        export BOMBADIL_TEST_BIDI_BROWSER=chromium
-      '';
-    }
+    bidiTestArgs "chromium" [
+      chromium
+      chromedriver
+    ]
   );
-
-  tests-bidi-firefox = craneLib.cargoTest (
-    commonArgs
-    // {
-      inherit cargoArtifacts;
-      nativeCheckInputs = [ firefox ];
-      pname = "bombadil-tests-bidi-firefox";
-      cargoExtraArgs = "-p bombadil-browser-integration-tests --test integration_tests";
-      preCheck = testPreCheck + ''
-        export BOMBADIL_TEST_BIDI_BROWSER=firefox
-      '';
-    }
-  );
+  tests-bidi-firefox = craneLib.cargoTest (bidiTestArgs "firefox" [ firefox ]);
 
   tests-bidi-ladybird = craneLib.cargoTest (
-    commonArgs
+    bidiTestArgs "ladybird" [ ladybird ]
     // {
-      inherit cargoArtifacts;
-      nativeCheckInputs = [ ladybird ];
-      pname = "bombadil-tests-bidi-ladybird";
-      cargoExtraArgs = "-p bombadil-browser-integration-tests --test integration_tests";
       cargoTestExtraArgs = lib.concatStringsSep " " [
         "-- --test-threads=1 --exact"
         "test_back_forward"
@@ -339,7 +325,6 @@ in
       ];
       preCheck = testPreCheck + ''
         export FONTCONFIG_FILE=${makeFontsConf { fontDirectories = [ dejavu_fonts ]; }}
-        export BOMBADIL_TEST_BIDI_BROWSER=ladybird
       '';
     }
   );

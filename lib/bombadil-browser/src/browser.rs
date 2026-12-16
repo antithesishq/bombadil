@@ -239,20 +239,19 @@ impl Browser {
             .frame
             .id;
 
-        let screencast =
-            if frame_control.is_none() && browser_options.screenshots {
-                let screencast = Screencast::default();
-                screenshots::screencast_start(
-                    &connection,
-                    &session_id,
-                    browser_options.emulation.width,
-                    browser_options.emulation.height,
-                    screencast.clone(),
-                )?;
-                Some(screencast)
-            } else {
-                None
-            };
+        let screencast = (frame_control.is_none()
+            && browser_options.screenshots)
+            .then(Screencast::default);
+
+        if let Some(screencast) = &screencast {
+            screenshots::screencast_start(
+                &connection,
+                &session_id,
+                browser_options.emulation.width,
+                browser_options.emulation.height,
+                screencast.clone(),
+            )?;
+        }
 
         let crashed = Arc::new(OnceLock::new());
         forward_inner_events(
@@ -1061,19 +1060,17 @@ fn process_event(
             } = state.shared;
             let generation = generation.next();
 
-            let screenshot = if context.browser_options.screenshots {
-                Some(Arc::new(match (screenshot, &context.frame_control) {
-                    (Some(screenshot), _) => screenshot,
-                    (None, Some(frame_control)) => {
-                        frame_control.screenshot_spawn()
-                    }
-                    (None, None) => {
-                        bail!("no screenshot available for state capture")
-                    }
-                }))
-            } else {
-                None
-            };
+            let screenshot = match (screenshot, &context.frame_control) {
+                _ if !context.browser_options.screenshots => None,
+                (Some(screenshot), _) => Some(screenshot),
+                (None, Some(frame_control)) => {
+                    Some(frame_control.screenshot_spawn())
+                }
+                (None, None) => {
+                    bail!("no screenshot available for state capture")
+                }
+            }
+            .map(Arc::new);
 
             let result = BrowserState::current(
                 &context.connection,
@@ -1562,29 +1559,26 @@ fn capture_browser_state(
             .lock()
             .expect("failed getting latest frame from mutex")
             .clone();
-        match frame {
-            Some(frame) => {
-                state.shared.screenshot =
-                    Some(PendingScreenshot::Ready(Screenshot {
-                        format: screenshots::SCREENSHOT_FORMAT,
-                        data: frame.data.clone(),
-                    }));
-            }
+        let screenshot = match frame {
+            Some(frame) => Screenshot {
+                format: screenshots::SCREENSHOT_FORMAT,
+                data: frame.data.clone(),
+            },
             None => {
                 log::info!(
                     "no screencast frame available, forcing screen capture"
                 );
-                state.shared.screenshot = Some(PendingScreenshot::Ready(
-                    screenshots::screenshot_capture(
-                        &context.connection,
-                        &context.session_id,
-                        context.browser_options.emulation.width,
-                        context.browser_options.emulation.height,
-                    )?,
-                ))
+                screenshots::screenshot_capture(
+                    &context.connection,
+                    &context.session_id,
+                    context.browser_options.emulation.width,
+                    context.browser_options.emulation.height,
+                )?
             }
-        }
+        };
+        state.shared.screenshot = Some(PendingScreenshot::Ready(screenshot));
     }
+
     log::debug!(
         "requesting capture pause: generation={}, session={:?}, frame={:?}, execution_context={}",
         state.shared.generation.next(),

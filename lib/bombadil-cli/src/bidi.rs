@@ -3,8 +3,7 @@ use std::sync::Arc;
 use anyhow::{Result, bail};
 use bombadil::specification::bundler::bundle;
 use bombadil::specification::verifier::Verifier;
-use bombadil_bidi::launch::{self, BrowserKind, ConnectOptions, LaunchOptions};
-use bombadil_browser::chromium::locate;
+use bombadil_bidi::launch::{BrowserKind, ConnectOptions, LaunchOptions};
 use bombadil_browser::trace::writer::FileTraceWriter;
 use clap::Args;
 use url::Url;
@@ -13,7 +12,7 @@ use crate::browser::{
     self, CoverageSymbols, ManagedBrowserOptions, TargetOptions, TestOptions,
     downloads_directory, finish_test, load_specification, shell_quote,
 };
-use crate::{duration, output_path};
+use crate::{interrupt::Interrupt, output_path};
 
 const TEST_EXAMPLES: &str = "\
 Examples:
@@ -100,35 +99,22 @@ pub fn run(command: Command) -> Result<()> {
                     "--chrome-variant and --no-sandbox require --browser chromium"
                 );
             }
-            let (kind, executable) = match browser {
-                Browser::Chromium => (
-                    BrowserKind::Chromium {
-                        chromedriver: launch::locate(
-                            "CHROMEDRIVER",
-                            "chromedriver",
-                        )?,
-                        no_sandbox: launch_options.no_sandbox,
-                    },
-                    locate::executable(launch_options.variant())?,
-                ),
+            let kind = match browser {
+                Browser::Chromium => BrowserKind::chromium(
+                    launch_options.variant(),
+                    launch_options.no_sandbox,
+                )?,
                 Browser::Firefox => {
                     reproduce.push("--browser firefox".into());
-                    (
-                        BrowserKind::Firefox,
-                        launch::locate("FIREFOX", "firefox")?,
-                    )
+                    BrowserKind::firefox()?
                 }
                 Browser::Ladybird => {
                     reproduce.push("--browser ladybird".into());
-                    (
-                        BrowserKind::Ladybird,
-                        launch::locate("LADYBIRD_WEBDRIVER", "WebDriver")?,
-                    )
+                    BrowserKind::ladybird()?
                 }
             };
             let connect_options = ConnectOptions::Managed(LaunchOptions {
                 kind,
-                executable,
                 headless: launch_options.headless(),
                 width: options.target.width,
                 height: options.target.height,
@@ -168,7 +154,6 @@ fn test(
         &options.grant_permissions,
     )?;
     bidi_options.create_target = create_target;
-    let allow_urls = bidi_options.allow_urls.clone();
     let subcommand = match connect_options {
         ConnectOptions::Managed(_) => "bidi test",
         ConnectOptions::External(_) => "bidi test-external",
@@ -176,22 +161,18 @@ fn test(
     let mut reproduce =
         browser::reproduce_command(subcommand, &options.target, &bidi_options);
     reproduce.args.extend(launch_args);
-    let specification =
-        load_specification(options.target.specification_file.as_ref());
+    let specification = load_specification(&options.target);
     if !options.grant_permissions.is_empty() {
         reproduce.args.push(format!(
             "--grant-permissions {}",
             shell_quote(&options.grant_permissions)
         ));
     }
-    let mode =
-        crate::browser::resolve_test_mode(options.test.reproduce.as_deref())?;
-    if let Some(time_limit) = options.test.time_limit {
-        log::info!(
-            "test time limit set to {}",
-            duration::format_duration(time_limit)
-        );
-    }
+    let mut strategy = browser::test_strategy(
+        &options.test,
+        bidi_options.allow_urls.clone(),
+        options.output.exit_on_violation,
+    )?;
 
     let specification_bundle: Arc<str> =
         Arc::from(bundle(".", &specification.module_specifier)?);
@@ -215,23 +196,21 @@ fn test(
         blocks: blocks.clone(),
         specification_bundle,
     };
-    let result = crate::browser::run_test(
-        verifier,
+    let interrupt = Interrupt::install()?;
+    let result = bombadil_browser::runner::launch(
         driver,
+        verifier,
+        &mut strategy,
         trace_writer,
-        browser::test_strategy(
-            mode,
-            allow_urls,
-            options.output.exit_on_violation,
-        ),
-        options.test.time_limit,
         None,
+        interrupt.flag(),
+        options.test.time_limit,
     );
     blocks.log_ids_shared();
     let written =
         symbols_writer.map_or(Ok(()), |writer| writer.finish(&blocks));
     finish_test(
-        output_path::or_logged(result, written)?.0,
+        output_path::or_logged(result, written)?,
         &output_path,
         options.test.reproduce.is_some(),
         reproduce,

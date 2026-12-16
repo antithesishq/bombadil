@@ -51,7 +51,6 @@ ctrlc = { version = "3.5.2", features = ["termination"] }
 env_logger = "0.11.8"
 flate2 = "1.1.10"
 futures = "0.3.31"
-futures-util = "0.3.34"
 glob = "0.3.3"
 gloo-console = "0.3"
 gloo-net = "0.6"

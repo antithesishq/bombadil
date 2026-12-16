@@ -11,53 +11,7 @@ use std::sync::{Arc, mpsc};
 
 use bombadil::model::FeatureHasher;
 use source_id::{SourceId, SourceIds};
-use stdx::hash::{FNV_OFFSET, fnv1a64, fnv1a64_from};
-
-/// Hop-by-hop response headers tied to a single transport connection.
-pub const HOP_BY_HOP_HEADERS: &[&str] = &[
-    "connection",
-    "keep-alive",
-    "proxy-authenticate",
-    "proxy-authorization",
-    "te",
-    "trailer",
-    "transfer-encoding",
-    "upgrade",
-];
-
-/// Response headers invalidated when instrumentation rewrites the body.
-pub const BODY_DEPENDENT_HEADERS: &[&str] = &[
-    "content-length",
-    "content-encoding",
-    "content-md5",
-    "digest",
-    "content-range",
-    "etag",
-];
-
-pub fn is_excluded_response_header(name: &str, body_modified: bool) -> bool {
-    let excluded = |list: &[&str]| {
-        list.iter().any(|header| name.eq_ignore_ascii_case(header))
-    };
-    excluded(HOP_BY_HOP_HEADERS)
-        || (body_modified && excluded(BODY_DEPENDENT_HEADERS))
-}
-
-pub fn is_html_content_type(content_type: &str) -> bool {
-    let media_type = content_type
-        .split(';')
-        .next()
-        .unwrap_or(content_type)
-        .trim();
-    media_type.eq_ignore_ascii_case("text/html")
-}
-
-/// A quoted RFC 9110 ETag derived from the original ETag or response body,
-/// so the browser revalidates when instrumented content changes.
-pub fn content_etag(original_etag: Option<&str>, body: &[u8]) -> String {
-    let content = original_etag.map_or(body, str::as_bytes);
-    format!("\"{}\"", fnv1a64(content.iter().copied()))
-}
+use stdx::hash::{FNV_OFFSET, fnv1a64_from};
 
 /// Configuration for which types of JavaScript to instrument
 #[derive(Debug, Clone, PartialEq, Eq)]

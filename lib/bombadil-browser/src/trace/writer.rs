@@ -2,7 +2,7 @@ use std::{borrow::Cow, path::PathBuf};
 
 use anyhow::Result;
 use bombadil::{
-    driver::{InterfaceSession, OutputWriter, RunId, RunState, TraceWriter},
+    driver::{InterfaceSession, OutputWriter, RunId, TraceWriter},
     model::{Picked, StepError, StepModel, TraceError},
     specification::domain::Snapshot,
     tree::Leaves,
@@ -16,6 +16,7 @@ use crate::{
         state::{CapturedState, PendingScreenshot},
     },
     convert::ToSchema,
+    driver::BrowserSession,
     trace::{PropertyViolation, TraceEntry},
 };
 
@@ -24,14 +25,7 @@ pub struct FileOutputWriter {
     pub overwrite: bool,
 }
 
-impl<S> OutputWriter<S> for FileOutputWriter
-where
-    S: InterfaceSession<
-            Action = BrowserAction,
-            ActionTemplate = BrowserActionTemplate,
-        >,
-    S::State: AsRef<CapturedState>,
-{
+impl OutputWriter<BrowserSession> for FileOutputWriter {
     type TraceWriter = FileTraceWriter;
 
     fn trace_writer(&mut self, run_id: RunId) -> Result<Self::TraceWriter> {
@@ -77,8 +71,8 @@ where
         actions_available: &Leaves<'_, BrowserActionTemplate>,
         action_previous: Option<&Picked<BrowserAction>>,
     ) -> Result<()> {
-        let captured = state.as_ref();
-        let screenshot = captured
+        let state = state.as_ref();
+        let screenshot = state
             .screenshot
             .as_deref()
             .map(PendingScreenshot::get)
@@ -89,17 +83,17 @@ where
             action_previous.map(|picked| picked.template),
         );
         let entry = TraceEntry {
-            timestamp: state.timestamp(),
-            url: Cow::Borrowed(&captured.url),
+            timestamp: state.timestamp,
+            url: Cow::Borrowed(&state.url),
             action: last_action.map(Cow::Borrowed),
             screenshot: screenshot
                 .map_or("", |screenshot| screenshot.format.extension()),
             snapshots: Cow::Borrowed(snapshots),
             violations: Cow::Borrowed(violations),
-            resources: Cow::Borrowed(&captured.resources),
+            resources: Cow::Borrowed(&state.resources),
             actions_available: Cow::Borrowed(&model.actions_available),
             action_taken: model.action_taken,
-            branches: Cow::Borrowed(&captured.coverage.branches),
+            branches: Cow::Borrowed(&state.coverage.branches),
         };
         // The screenshot is shared with the state, not copied.
         self.trace.write_state(

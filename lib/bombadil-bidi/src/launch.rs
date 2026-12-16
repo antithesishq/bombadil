@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result, anyhow, bail};
 use bidi::protocol::session;
 use bidi::{Connection, webdriver};
+use bombadil_browser::chromium::locate::{ChromeVariant, executable};
 use crossbeam_channel as mpmc;
 use serde_json as json;
 use tempfile::TempDir;
@@ -20,16 +21,35 @@ use std::os::unix::process::CommandExt;
 #[derive(Debug)]
 pub enum BrowserKind {
     Chromium {
+        browser: PathBuf,
         chromedriver: PathBuf,
         no_sandbox: bool,
     },
-    Firefox,
-    Ladybird,
+    Firefox(PathBuf),
+    Ladybird(PathBuf),
 }
+
+impl BrowserKind {
+    pub fn chromium(variant: ChromeVariant, no_sandbox: bool) -> Result<Self> {
+        Ok(Self::Chromium {
+            chromedriver: locate("CHROMEDRIVER", "chromedriver")?,
+            browser: executable(variant)?,
+            no_sandbox,
+        })
+    }
+
+    pub fn firefox() -> Result<Self> {
+        Ok(Self::Firefox(locate("FIREFOX", "firefox")?))
+    }
+
+    pub fn ladybird() -> Result<Self> {
+        Ok(Self::Ladybird(locate("LADYBIRD_WEBDRIVER", "WebDriver")?))
+    }
+}
+
 #[derive(Debug)]
 pub struct LaunchOptions {
     pub kind: BrowserKind,
-    pub executable: PathBuf,
     pub headless: bool,
     pub width: u16,
     pub height: u16,
@@ -46,7 +66,7 @@ const STARTUP_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Find an executable by the environment variable naming it, or else by its
 /// name on the `PATH`.
-pub fn locate(variable: &str, name: &str) -> Result<PathBuf> {
+fn locate(variable: &str, name: &str) -> Result<PathBuf> {
     let executable = |path: &PathBuf| {
         path.metadata()
             .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
@@ -89,11 +109,18 @@ impl Launched {
         match options {
             ConnectOptions::Managed(options) => match &options.kind {
                 BrowserKind::Chromium {
+                    browser,
                     chromedriver,
                     no_sandbox,
-                } => launch_chromium(options, chromedriver, *no_sandbox),
-                BrowserKind::Firefox => launch_firefox(options),
-                BrowserKind::Ladybird => launch_ladybird(options),
+                } => {
+                    launch_chromium(options, browser, chromedriver, *no_sandbox)
+                }
+                BrowserKind::Firefox(browser) => {
+                    launch_firefox(options, browser)
+                }
+                BrowserKind::Ladybird(driver) => {
+                    launch_ladybird(options, driver)
+                }
             },
             ConnectOptions::External(url) => {
                 if matches!(url.scheme(), "ws" | "wss") {
@@ -175,6 +202,7 @@ fn connect_web_driver(
 
 fn launch_chromium(
     options: &LaunchOptions,
+    browser: &std::path::Path,
     chromedriver: &std::path::Path,
     no_sandbox: bool,
 ) -> Result<Launched> {
@@ -221,7 +249,7 @@ fn launch_chromium(
     let mut capabilities = capabilities();
     capabilities.insert(
         "goog:chromeOptions".to_string(),
-        json::json!({"binary": options.executable, "args": arguments}),
+        json::json!({"binary": browser, "args": arguments}),
     );
     let web_driver = Url::parse(&format!("http://127.0.0.1:{port}"))?;
     connect_web_driver(&web_driver, capabilities, Some(process))
@@ -236,7 +264,10 @@ user_pref("app.update.auto", false);
 user_pref("browser.sessionstore.resume_from_crash", false);
 "#;
 
-fn launch_firefox(options: &LaunchOptions) -> Result<Launched> {
+fn launch_firefox(
+    options: &LaunchOptions,
+    browser: &std::path::Path,
+) -> Result<Launched> {
     let profile = TempDir::with_prefix("firefox_profile_")?;
     let mut preferences = FIREFOX_PREFERENCES.to_owned();
     if options.headless {
@@ -244,7 +275,7 @@ fn launch_firefox(options: &LaunchOptions) -> Result<Launched> {
     }
     std::fs::write(profile.path().join("user.js"), preferences)?;
 
-    let mut command = Command::new(&options.executable);
+    let mut command = Command::new(browser);
     command
         .arg("--no-remote")
         .arg("--profile")
@@ -268,7 +299,10 @@ fn launch_firefox(options: &LaunchOptions) -> Result<Launched> {
     })
 }
 
-fn launch_ladybird(options: &LaunchOptions) -> Result<Launched> {
+fn launch_ladybird(
+    options: &LaunchOptions,
+    driver: &std::path::Path,
+) -> Result<Launched> {
     let directory = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from);
     let mut builder = tempfile::Builder::new();
     builder.permissions(std::fs::Permissions::from_mode(0o700));
@@ -282,7 +316,7 @@ fn launch_ladybird(options: &LaunchOptions) -> Result<Launched> {
             )).is_ok()
         })
         .map_or_else(|| builder.tempdir_in("/tmp"), Ok)?;
-    let mut command = Command::new(&options.executable);
+    let mut command = Command::new(driver);
     command
         .env("XDG_RUNTIME_DIR", runtime.path())
         .args(["--listen-address", "127.0.0.1", "--port", "0"])

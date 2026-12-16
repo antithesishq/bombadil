@@ -9,12 +9,10 @@ use axum::{
     response::{IntoResponse, Response, Sse, sse::Event},
     routing::get,
 };
-use bombadil::driver::InterfaceSession;
 use bombadil_bidi::{
     driver::BidiDriver,
     launch::{self, BrowserKind, ConnectOptions},
 };
-use bombadil_browser::browser::state::CapturedState;
 use bombadil_browser_integration_tests::{Semaphore, SemaphoreGuard};
 use bombadil_schema::{Time, markup};
 use futures_util::stream::{self, Stream};
@@ -35,9 +33,14 @@ use tokio_stream::StreamExt as _;
 use tower_http::services::ServeDir;
 use url::Url;
 
-use bombadil::{driver::TraceWriter, styled};
+use bombadil::{
+    driver::{InterfaceSession, TraceWriter},
+    specification::{bundler::bundle, verifier::Verifier},
+    styled,
+};
 use bombadil_browser::{
     browser::actions::{BrowserAction, BrowserActionTemplate},
+    browser::state::CapturedState,
     browser_options::{BrowserOptions, Emulation, VirtualTimePolicy},
     chromium::{self, LaunchOptions},
     convert::ToSchema,
@@ -46,6 +49,7 @@ use bombadil_browser::{
     header::HeaderValue,
     instrumentation::{self, BlockRegistry, InstrumentationConfig},
     match_pattern::MatchPattern,
+    runner,
     strategy::{ExitReason, TestResult, TestStrategy},
 };
 
@@ -681,53 +685,27 @@ impl<'a> BrowserIntegrationTest<'a> {
                         "@antithesishq/bombadil/browser/defaults",
                         |file| file.path().to_str().unwrap(),
                     );
-                    let specification_bundle: Arc<str> = Arc::from(
-                        bombadil::specification::bundler::bundle(".", module)?,
-                    );
-                    let verifier =
-                        bombadil::specification::verifier::Verifier::new(
-                            &specification_bundle,
-                        )?;
-                    let chrome = || {
-                        chromium::locate::executable(chrome_variant(
-                            requires_full_browser,
-                        ))
-                    };
+                    let specification_bundle: Arc<str> =
+                        Arc::from(bundle(".", module)?);
+                    let verifier = Verifier::new(&specification_bundle)?;
                     if let Some(browser) = bidi_browser() {
-                        let managed = |kind, executable| {
+                        let kind = match browser.as_str() {
+                            "chromium" => BrowserKind::chromium(
+                                chrome_variant(requires_full_browser),
+                                true,
+                            )?,
+                            "firefox" => BrowserKind::firefox()?,
+                            "ladybird" => BrowserKind::ladybird()?,
+                            _ => panic!("unknown BiDi browser: {browser}"),
+                        };
+                        let connect_options =
                             ConnectOptions::Managed(launch::LaunchOptions {
                                 kind,
-                                executable,
                                 width: browser_options.emulation.width,
                                 height: browser_options.emulation.height,
                                 headless: true,
-                            })
-                        };
-                        let connect_options = match browser.as_str() {
-                            "chromium" => managed(
-                                BrowserKind::Chromium {
-                                    chromedriver: launch::locate(
-                                        "CHROMEDRIVER",
-                                        "chromedriver",
-                                    )?,
-                                    no_sandbox: true,
-                                },
-                                chrome()?,
-                            ),
-                            "firefox" => managed(
-                                BrowserKind::Firefox,
-                                launch::locate("FIREFOX", "firefox")?,
-                            ),
-                            "ladybird" => managed(
-                                BrowserKind::Ladybird,
-                                launch::locate(
-                                    "LADYBIRD_WEBDRIVER",
-                                    "WebDriver",
-                                )?,
-                            ),
-                            _ => panic!("unknown BiDi browser: {browser}"),
-                        };
-                        bombadil_browser::runner::launch(
+                            });
+                        runner::launch(
                             BidiDriver {
                                 origin,
                                 options: browser_options,
@@ -745,12 +723,14 @@ impl<'a> BrowserIntegrationTest<'a> {
                     } else {
                         let debugger_options = DebuggerOptions::Managed {
                             launch_options: LaunchOptions {
-                                executable: chrome()?,
+                                executable: chromium::locate::executable(
+                                    chrome_variant(requires_full_browser),
+                                )?,
                                 headless: true,
                                 no_sandbox: true,
                             },
                         };
-                        bombadil_browser::runner::launch(
+                        runner::launch(
                             BrowserDriver {
                                 origin,
                                 browser_options,

@@ -21,16 +21,14 @@ use std::{
     str::FromStr,
     sync::Arc,
     thread::{self, JoinHandle},
-    time::Duration,
+    time::{Duration, SystemTime},
 };
 use stdx::secret::{REDACTED, Secret};
 use tempfile::TempDir;
 
 use bombadil::{
-    antithesis,
-    driver::InterfaceDriver,
-    fuzzer,
-    model::{TemplateRegistry, Weights},
+    antithesis, fuzzer,
+    model::Weights,
     replay::{Recorded, Replay},
     specification::{
         bundler::bundle,
@@ -326,7 +324,7 @@ pub struct ChromeTargetOptions {
 pub struct ManagedBrowserOptions {
     /// Whether the browser should run in a visible window or not
     #[arg(long, default_value_t = false)]
-    pub headless: bool,
+    headless: bool,
     /// Disable Chromium sandboxing
     #[arg(long, default_value_t = false)]
     pub no_sandbox: bool,
@@ -735,8 +733,8 @@ pub(crate) fn browser_options(
 }
 
 /// Load a user-provided specification, or use the defaults provided by Bombadil.
-pub(crate) fn load_specification(path: Option<&PathBuf>) -> Specification {
-    if let Some(path) = path {
+pub(crate) fn load_specification(target: &TargetOptions) -> Specification {
+    if let Some(path) = &target.specification_file {
         let path = if path.is_relative() && !path.starts_with(".") {
             PathBuf::from(".").join(path)
         } else {
@@ -780,7 +778,7 @@ fn resolve_allow_urls(target: &TargetOptions) -> Result<Vec<MatchPattern>> {
 pub(crate) struct ReproduceCommand {
     pub(crate) args: Vec<String>,
     /// Whether any value in `args` was redacted.
-    pub(crate) redacted: bool,
+    redacted: bool,
 }
 
 pub(crate) fn reproduce_command(
@@ -839,8 +837,8 @@ pub(crate) fn shell_quote(value: &str) -> String {
     format!("'{}'", value.replace('\'', "'\"'\"'"))
 }
 
-pub(crate) fn resolve_test_mode(reproduce: Option<&Path>) -> Result<TestMode> {
-    match reproduce {
+fn resolve_test_mode(test_options: &TestOptions) -> Result<TestMode> {
+    match &test_options.reproduce {
         None => Ok(TestMode::RandomWalk),
         Some(path) => {
             let actions: Vec<Recorded<BrowserAction>> =
@@ -919,7 +917,11 @@ fn browser_test(
     debugger_options: DebuggerOptions,
     downloads: TempDir,
 ) -> Result<()> {
-    let mode = resolve_test_mode(test_options.reproduce.as_deref())?;
+    let mut strategy = test_strategy(
+        &test_options,
+        browser_options.allow_urls.clone(),
+        shared_options.output.exit_on_violation,
+    )?;
     let quest = quest::Session::start(
         &shared_options.quest,
         &[],
@@ -934,24 +936,11 @@ fn browser_test(
     )?;
     let action_templates =
         ActionTemplates::create(&shared_options.action_templates)?;
-    let specification = load_specification(
-        shared_options.target.common.specification_file.as_ref(),
-    );
-
-    let is_reproduce = test_options.reproduce.is_some();
-
-    if let Some(duration) = test_options.time_limit {
-        log::info!(
-            "test time limit set to {}",
-            duration::format_duration(duration)
-        );
-    }
-
-    let allow_urls = browser_options.allow_urls.clone();
-    let origin = shared_options.target.common.origin.url;
+    let specification = load_specification(&shared_options.target.common);
+    strategy.deadline = test_options.time_limit.map(|d| SystemTime::now() + d);
 
     let driver = BrowserDriver {
-        origin,
+        origin: shared_options.target.common.origin.url,
         browser_options,
         debugger_options,
         blocks: blocks.clone(),
@@ -965,29 +954,28 @@ fn browser_test(
         output_path.clone(),
         shared_options.output.output_path_overwrite,
     )?;
-    let result = run_test(
-        Verifier::new(&driver.specification_bundle)?,
+    let verifier = Verifier::new(&driver.specification_bundle)?;
+    let interrupt = Interrupt::install()?;
+    let result = bombadil_browser::runner::launch(
         driver,
+        verifier,
+        &mut strategy,
         trace_writer,
-        test_strategy(
-            mode,
-            allow_urls,
-            shared_options.output.exit_on_violation,
-        ),
-        test_options.time_limit,
         action_templates.as_ref().map(ActionTemplates::registry),
+        interrupt.flag(),
+        None,
     );
     blocks.log_ids_shared();
     let written =
         coverage_symbols.map_or(Ok(()), |symbols| symbols.finish(&blocks));
     let result = output_path::or_logged(result, written);
     let written = action_templates.map_or(Ok(()), ActionTemplates::finish);
-    let (test_result, interrupt) = output_path::or_logged(result, written)?;
+    let test_result = output_path::or_logged(result, written)?;
 
     finish_test(
         test_result,
         &output_path,
-        is_reproduce,
+        test_options.reproduce.is_some(),
         reproduce_command,
         downloads,
         quest.map(|session| (session, interrupt)),
@@ -1102,9 +1090,7 @@ fn browser_fuzz(
     )?;
     let action_templates =
         ActionTemplates::create(&shared_options.action_templates)?;
-    let specification = load_specification(
-        shared_options.target.common.specification_file.as_ref(),
-    );
+    let specification = load_specification(&shared_options.target.common);
 
     let weights = match quest.as_ref().and_then(quest::Session::weights) {
         Some(weights) => Some(Arc::new(
@@ -1189,11 +1175,18 @@ fn browser_fuzz(
 }
 
 pub(crate) fn test_strategy(
-    mode: TestMode,
+    test_options: &TestOptions,
     allow_urls: Vec<MatchPattern>,
     exit_on_violation: bool,
-) -> TestStrategy<AntithesisRng> {
-    TestStrategy {
+) -> Result<TestStrategy<AntithesisRng>> {
+    let mode = resolve_test_mode(test_options)?;
+    if let Some(duration) = test_options.time_limit {
+        log::info!(
+            "test time limit set to {}",
+            duration::format_duration(duration)
+        );
+    }
+    Ok(TestStrategy {
         rng: AntithesisRng,
         mode,
         exit_on_violation,
@@ -1202,37 +1195,7 @@ pub(crate) fn test_strategy(
         violations_count: 0,
         allow_urls,
         quiet: false,
-    }
-}
-
-pub(crate) fn run_test<D: InterfaceDriver>(
-    verifier: Verifier,
-    driver: D,
-    trace_writer: FileTraceWriter,
-    mut strategy: TestStrategy<AntithesisRng>,
-    time_limit: Option<Duration>,
-    templates: Option<&TemplateRegistry>,
-) -> Result<(TestResult, Interrupt)>
-where
-    D::Session: bombadil::driver::InterfaceSession<
-            Action = BrowserAction,
-            ActionTemplate = BrowserActionTemplate,
-        >,
-    <D::Session as bombadil::driver::InterfaceSession>::State:
-        AsRef<bombadil_browser::browser::state::CapturedState>,
-{
-    let interrupt = Interrupt::install()?;
-
-    bombadil_browser::runner::launch(
-        driver,
-        verifier,
-        &mut strategy,
-        trace_writer,
-        templates,
-        interrupt.flag(),
-        time_limit,
-    )
-    .map(|result| (result, interrupt))
+    })
 }
 
 fn browser_shrink(
@@ -1244,8 +1207,7 @@ fn browser_shrink(
     // Check the trace before looking for a browser to run it in.
     let options = shrink_options.resolve(browser_trace::load_trace_actions)?;
     let debugger_options = launch_options.debugger_options()?;
-    let specification =
-        load_specification(target.common.specification_file.as_ref());
+    let specification = load_specification(&target.common);
     let browser_options =
         browser_options_from_target(&target, downloads.path())?;
     let allow_urls = browser_options.allow_urls.clone();

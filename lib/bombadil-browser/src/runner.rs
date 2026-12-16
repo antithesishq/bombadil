@@ -16,7 +16,7 @@ pub fn launch<D, Rng, Writer>(
     mut writer: Writer,
     templates: Option<&bombadil::model::TemplateRegistry>,
     interrupted: Arc<AtomicBool>,
-    time_limit: Option<Duration>,
+    time_limit_after_launch: Option<Duration>,
 ) -> Result<TestResult>
 where
     D: InterfaceDriver,
@@ -24,7 +24,9 @@ where
     Writer: TraceWriter<D::Session>,
 {
     let mut session = driver.new_session(RunId::default())?;
-    strategy.deadline = time_limit.map(|duration| SystemTime::now() + duration);
+    if let Some(duration) = time_limit_after_launch {
+        strategy.deadline = Some(SystemTime::now() + duration);
+    }
     runner::run(
         &mut session,
         strategy,

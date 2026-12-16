@@ -363,45 +363,26 @@ pub struct Resources {
 }
 
 impl Resources {
-    pub fn from_metric_pairs<'a>(
-        metrics: impl IntoIterator<Item = (&'a str, f64)>,
-    ) -> Self {
-        let mut resources = Self {
-            js_heap_used: 0,
-            js_heap_total: 0,
-            dom_nodes: 0,
-            documents: 0,
-            js_event_listeners: 0,
-            layout_objects: 0,
-            timestamp: 0.0,
-            thread_time: 0.0,
-            task_duration: 0.0,
-            script_duration: 0.0,
-        };
-        for (name, value) in metrics {
-            match name {
-                "JSHeapUsedSize" => resources.js_heap_used = value as u64,
-                "JSHeapTotalSize" => resources.js_heap_total = value as u64,
-                "Nodes" => resources.dom_nodes = value as u64,
-                "Documents" => resources.documents = value as u64,
-                "JSEventListeners" => {
-                    resources.js_event_listeners = value as u64
-                }
-                "LayoutObjects" => resources.layout_objects = value as u64,
-                "Timestamp" => resources.timestamp = value,
-                "ThreadTime" => resources.thread_time = value,
-                "TaskDuration" => resources.task_duration = value,
-                "ScriptDuration" => resources.script_duration = value,
-                _ => {}
-            }
-        }
-        resources
-    }
-
     pub fn from_metrics(metrics: &[performance::Metric]) -> Self {
-        Self::from_metric_pairs(
-            metrics.iter().map(|m| (m.name.as_str(), m.value)),
-        )
+        let get = |name: &str| -> f64 {
+            metrics
+                .iter()
+                .rev()
+                .find(|m| m.name == name)
+                .map_or(0.0, |m| m.value)
+        };
+        Self {
+            js_heap_used: get("JSHeapUsedSize") as u64,
+            js_heap_total: get("JSHeapTotalSize") as u64,
+            dom_nodes: get("Nodes") as u64,
+            documents: get("Documents") as u64,
+            js_event_listeners: get("JSEventListeners") as u64,
+            layout_objects: get("LayoutObjects") as u64,
+            timestamp: get("Timestamp"),
+            thread_time: get("ThreadTime"),
+            task_duration: get("TaskDuration"),
+            script_duration: get("ScriptDuration"),
+        }
     }
 
     /// Main-thread CPU utilization between two snapshots, as 0.0–1.0.

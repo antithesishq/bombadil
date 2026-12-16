@@ -6,7 +6,7 @@ publish = false
 
 [dependencies]
 crossbeam-channel.workspace = true
-futures-util.workspace = true
+futures-util = "0.3.34"
 
 [dev-dependencies]
 anyhow.workspace = true

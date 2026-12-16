@@ -17,7 +17,10 @@ use base64::Engine;
 use base64::prelude::BASE64_STANDARD;
 use bidi::protocol::{network, session};
 use bidi::{Connection, Event};
-use bombadil_browser::browser::instrumentation::Interception;
+use bombadil_browser::browser::instrumentation::{
+    BODY_DEPENDENT_HEADERS, Interception, content_etag,
+    is_excluded_response_header, is_html_content_type,
+};
 use bombadil_browser::browser_options::BrowserOptions;
 use bombadil_browser::instrumentation::source_map::{
     self, Location, SourceMap,
@@ -309,7 +312,7 @@ impl Instrumenter {
             ]
             .iter()
             .any(|key| name.eq_ignore_ascii_case(key))
-                || instrumentation::is_excluded_response_header(name, false)
+                || is_excluded_response_header(name, false)
             {
                 continue;
             }
@@ -390,7 +393,7 @@ impl Instrumenter {
             };
             if let Ok(Some(decoded)) = decoded {
                 body = decoded;
-                for name in instrumentation::BODY_DEPENDENT_HEADERS {
+                for name in BODY_DEPENDENT_HEADERS {
                     headers.remove(*name);
                 }
             }
@@ -468,7 +471,7 @@ impl Instrumenter {
                 (Kind::Document, Some(text)) => {
                     let is_html = header("content-type").map_or_else(
                         || !text.trim_start().starts_with("<?xml"),
-                        instrumentation::is_html_content_type,
+                        is_html_content_type,
                     );
                     if is_html {
                         let source_id =
@@ -491,7 +494,7 @@ impl Instrumenter {
             .headers
             .iter()
             .filter(|(name, _)| {
-                !instrumentation::is_excluded_response_header(
+                !is_excluded_response_header(
                     name.as_str(),
                     instrumented.is_some(),
                 )
@@ -512,12 +515,10 @@ impl Instrumenter {
                 self.blocks.register(instrumented.blocks);
                 headers.push(network::Header {
                     name: "etag".into(),
-                    value: network::BytesValue::String(
-                        instrumentation::content_etag(
-                            header("etag"),
-                            &fetched.body,
-                        ),
-                    ),
+                    value: network::BytesValue::String(content_etag(
+                        header("etag"),
+                        &fetched.body,
+                    )),
                 });
                 instrumented.text.into_bytes()
             }

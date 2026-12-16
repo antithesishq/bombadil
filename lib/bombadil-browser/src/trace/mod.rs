@@ -1,4 +1,4 @@
-use std::borrow::Cow;
+use std::{borrow::Cow, time::SystemTime};
 
 use bombadil_schema::{ActionKey, Time};
 use serde::Serialize;
@@ -16,7 +16,7 @@ pub mod writer;
 
 #[derive(Debug, Clone, Serialize)]
 pub struct TraceEntry<'a> {
-    pub timestamp: Time,
+    pub timestamp: SystemTime,
     pub url: Cow<'a, Url>,
     pub action: Option<Cow<'a, BrowserAction>>,
     /// The screenshot's format (file extension); the image is the
@@ -35,7 +35,7 @@ impl<'a> ToSchema<bombadil_schema::browser::BrowserTraceEntry>
 {
     fn to_schema(&self) -> bombadil_schema::browser::BrowserTraceEntry {
         bombadil_schema::TraceEntry {
-            timestamp: self.timestamp,
+            timestamp: Time::from_system_time(self.timestamp),
             action: self.action.as_ref().map(|a| a.to_schema()),
             state: bombadil_schema::browser::BrowserStateSummary {
                 url: self.url.to_string(),

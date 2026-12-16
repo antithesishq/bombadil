@@ -196,13 +196,13 @@ impl BidiState {
             })
             .transpose()?;
         let media_queries = if let Some(session) = input.cdp_session {
-            let mut response = connection.send(cdp::SendCommand {
+            let response = connection.send(cdp::SendCommand {
                 method: "CSS.getMediaQueries",
                 params: json::json!({}),
                 session: session.to_string(),
             })?;
             Some(bombadil_browser::browser::state::MediaQuery::from_medias(
-                json::from_value(response.result["medias"].take())?,
+                Vec::deserialize(&response.result["medias"])?,
             ))
         } else {
             None
@@ -302,22 +302,9 @@ impl BidiState {
 }
 
 #[hotpath::measure]
-fn browser_resources(metrics: cdp::SendCommandResult) -> Result<Resources> {
-    #[derive(Deserialize)]
-    struct Metric {
-        name: String,
-        value: f64,
-    }
-    #[derive(Deserialize)]
-    struct Metrics {
-        metrics: Vec<Metric>,
-    }
-    let Metrics { metrics } = json::from_value(metrics.result)?;
-    Ok(Resources::from_metric_pairs(
-        metrics
-            .iter()
-            .map(|metric| (metric.name.as_str(), metric.value)),
-    ))
+fn browser_resources(response: cdp::SendCommandResult) -> Result<Resources> {
+    let metrics = Vec::deserialize(&response.result["metrics"])?;
+    Ok(Resources::from_metrics(&metrics))
 }
 
 /// Call a function that returns a JSON string, with strings as arguments.
