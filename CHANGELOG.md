@@ -1,22 +1,5 @@
 # The Bombadil Changelog
 
-## Unreleased
-
-New features:
-
-* External drivers (experimental): `bombadil external test|fuzz|shrink`
-  test apps through a driver program speaking a JSON protocol over stdin
-  and stdout (see `lib/bombadil-rpc/PROTOCOL.md`).
-
-Bug fixes:
-
-* Accept `null` action values in specifications.
-* Count driver initialization against a fuzz run's time limit, and fail
-  runs that end without evaluating any state.
-* Keep a driver's own timestamps from extending a time limit.
-* Keep decimal numbers exact through traces, replay and weights.
-* Stop the driver's process group on SIGTERM as well as SIGINT.
-
 ## 0.8.1
 
 Minor updates:
