@@ -213,6 +213,7 @@ pub fn run(command: Command) -> Result<()> {
                 mode,
                 test_start: None,
                 violations_count: 0,
+                not_applied_count: 0,
                 exit_on_violation,
                 deadline: driver.deadline.map(|end| {
                     SystemTime::now()
@@ -235,7 +236,9 @@ pub fn run(command: Command) -> Result<()> {
             );
             let written =
                 action_templates.map_or(Ok(()), ActionTemplates::finish);
-            let exit_reason = or_logged(result, written)?;
+            let exit_reason = or_logged(result, written).inspect_err(|_| {
+                eprintln!("Trace written to: {}", output_path.display());
+            })?;
             println!(
                 "\n{}",
                 match exit_reason {
@@ -252,6 +255,12 @@ pub fn run(command: Command) -> Result<()> {
                 }
             );
             println!("Trace written to: {}", output_path.display());
+            if strategy.not_applied_count > 0 {
+                println!(
+                    "The driver did not apply {} of the actions. Use `bombadil trace` to inspect which.",
+                    strategy.not_applied_count
+                );
+            }
             if strategy.violations_count > 0 {
                 std::process::exit(2);
             }
@@ -374,6 +383,7 @@ fn quiet_strategy() -> ExternalStrategy<AntithesisRng> {
         mode: ExternalTestMode::RandomWalk,
         test_start: None,
         violations_count: 0,
+        not_applied_count: 0,
         exit_on_violation: false,
         deadline: None,
         quiet: true,
