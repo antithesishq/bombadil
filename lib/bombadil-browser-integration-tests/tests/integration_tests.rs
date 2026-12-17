@@ -704,6 +704,7 @@ impl<'a> BrowserIntegrationTest<'a> {
                                 width: browser_options.emulation.width,
                                 height: browser_options.emulation.height,
                                 headless: true,
+                                browser_options: Vec::new(),
                             });
                         runner::launch(
                             BidiDriver {

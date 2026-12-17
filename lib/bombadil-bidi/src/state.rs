@@ -127,6 +127,25 @@ impl Page<'_> {
     }
 }
 
+/// chromedriver loses track of a page's frames when the page is restored from
+/// the back/forward cache, and screenshots of it then fail for good.
+fn stale_frames_hint(error: anyhow::Error, chromium: bool) -> anyhow::Error {
+    let stale = chromium
+        && error
+            .downcast_ref::<bidi::CommandError>()
+            .is_some_and(|error| error.error == "no such frame");
+    if stale {
+        error.context(
+            "chromedriver cannot take screenshots after a page with frames \
+             is restored from the back/forward cache; pass \
+             --browser-option=\"--disable-features=BackForwardCache\" or \
+             --no-screenshots",
+        )
+    } else {
+        error
+    }
+}
+
 /// The document is still loading: a navigation is under way that we have not
 /// been told about yet.
 #[derive(Debug)]
@@ -257,6 +276,7 @@ impl BidiState {
         let navigation_history = input.history.update(&response.history);
         let mut coverage = std::mem::take(input.coverage_carried);
 
+        let chromium = input.cdp_session.is_some();
         let screenshot = screenshot.map(|screenshot| {
             PendingScreenshot::capturing(move || {
                 let data = base64::prelude::BASE64_STANDARD
@@ -264,7 +284,8 @@ impl BidiState {
                         hotpath::measure_block!(
                             "bombadil_bidi::state::screenshot_wait",
                             screenshot.wait()
-                        )?
+                        )
+                        .map_err(|error| stale_frames_hint(error, chromium))?
                         .data,
                     )
                     .map_err(|error| {

@@ -53,6 +53,8 @@ pub struct LaunchOptions {
     pub headless: bool,
     pub width: u16,
     pub height: u16,
+    /// Extra command line options for the browser, after our own.
+    pub browser_options: Vec<String>,
 }
 
 #[derive(Debug)]
@@ -246,6 +248,7 @@ fn launch_chromium(
         arguments.push("--disable-setuid-sandbox".to_string());
         arguments.push("--disable-dev-shm-usage".to_string());
     }
+    arguments.extend(options.browser_options.iter().cloned());
     let mut capabilities = capabilities();
     capabilities.insert(
         "goog:chromeOptions".to_string(),
@@ -286,6 +289,7 @@ fn launch_firefox(
     if options.headless {
         command.arg("--headless");
     }
+    command.args(&options.browser_options);
     let (process, lines) = Process::spawn(command, "firefox", profile)?;
     let web_socket = await_line(&lines, "firefox", |line| {
         line.strip_prefix("WebDriver BiDi listening on ")
@@ -337,6 +341,7 @@ fn launch_ladybird(
             )?;
         }
     }
+    command.args(&options.browser_options);
     let name = "Ladybird WebDriver";
     let (process, lines) = Process::spawn(command, name, runtime)?;
     let port = await_line(&lines, name, |line| {

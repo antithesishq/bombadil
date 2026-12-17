@@ -42,6 +42,15 @@ pub enum Command {
         /// Browser to run. Set FIREFOX, CHROMEDRIVER or LADYBIRD_WEBDRIVER to override PATH lookup.
         #[arg(long, value_enum, default_value_t = Browser::Chromium)]
         browser: Browser,
+        /// Extra command line option for the browser, passed as is, e.g.
+        /// `--browser-option="--disable-features=BackForwardCache"`. For
+        /// Ladybird it goes to its WebDriver. Can be specified multiple times
+        #[arg(
+            long = "browser-option",
+            value_name = "OPTION",
+            allow_hyphen_values = true
+        )]
+        browser_options: Vec<String>,
         #[clap(flatten)]
         launch_options: ManagedBrowserOptions,
     },
@@ -88,9 +97,13 @@ pub fn run(command: Command) -> Result<()> {
         Command::Test {
             options,
             browser,
+            browser_options,
             launch_options,
         } => {
             let mut reproduce = launch_options.reproduce_args();
+            reproduce.extend(browser_options.iter().map(|option| {
+                format!("--browser-option={}", shell_quote(option))
+            }));
             if browser != Browser::Chromium
                 && (launch_options.chrome_variant.is_some()
                     || launch_options.no_sandbox)
@@ -118,6 +131,7 @@ pub fn run(command: Command) -> Result<()> {
                 headless: launch_options.headless(),
                 width: options.target.width,
                 height: options.target.height,
+                browser_options,
             });
             test(options, connect_options, true, reproduce)
         }
