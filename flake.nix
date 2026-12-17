@@ -138,6 +138,9 @@
         }
         // pkgs.lib.optionalAttrs (bombadil ? tests-browser-headless-shell) {
           inherit (bombadil) tests-browser-headless-shell;
+        }
+        // pkgs.lib.optionalAttrs (bombadil ? tests-bidi-chromium) {
+          inherit (bombadil) tests-bidi-chromium tests-bidi-firefox tests-bidi-ladybird;
         };
 
         devShells = {
@@ -192,6 +195,9 @@
                   # Runtime
                   pkgs.chromium
                   (pkgs.callPackage lib/nix/chrome-headless-shell.nix { })
+                  # For the bidi driver.
+                  pkgs.chromedriver
+                  pkgs.firefox
                 ];
             }
           );

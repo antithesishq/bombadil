@@ -143,10 +143,38 @@ browser() {
     "$origin" missing.ts
 }
 
+bidi() {
+  local origin="file://$PWD/index.html" remote
+  mkdir profile
+  firefox --headless --no-remote --profile "$PWD/profile" \
+    --remote-debugging-port=0 "$origin" >firefox.log 2>&1 &
+  firefox_pid=$!
+  trap 'kill "$firefox_pid" 2>/dev/null || true' EXIT
+  for ((i=0; i<300; i++)); do
+    remote=$(sed -n 's/^WebDriver BiDi listening on //p' firefox.log)
+    if [ -n "$remote" ]; then break; fi
+    sleep 0.1
+  done
+  if [ -z "$remote" ]; then cat firefox.log; exit 1; fi
+
+  for value in first second; do
+    cat > "$value.ts" <<EOF
+import { now } from "@antithesishq/bombadil";
+import { extract } from "@antithesishq/bombadil/browser";
+export { clicks } from "@antithesishq/bombadil/browser/defaults/actions";
+const session = extract(() => "$value");
+export const fresh = now(() => session.current === "first");
+EOF
+  done
+  expect 0 bidi-first bidi test-external --remote "$remote/session" "$origin" first.ts
+  expect 2 bidi-second bidi test-external --remote "$remote/session" "$origin" second.ts
+}
+
 for suite in "$@"; do
   case "$suite" in
     terminal) terminal ;;
     browser) browser ;;
+    bidi) bidi ;;
     *)
       echo "unknown suite: $suite" >&2
       exit 1

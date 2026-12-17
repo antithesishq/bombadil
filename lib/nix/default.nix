@@ -10,6 +10,10 @@
   apple-sdk ? null,
   cctools ? null,
   chromium,
+  chromedriver,
+  firefox,
+  ladybird,
+  dejavu_fonts,
   google-chrome,
   freefont_ttf,
   makeFontsConf,
@@ -63,8 +67,9 @@ let
   src = lib.cleanSourceWith {
     src = ../..;
     # Directories outside the nix build closure:
-    # - `examples/` holds runtime-only specification files consumed by
-    #   `bombadil terminal test --specification …`.
+    # - the top-level `examples/` holds runtime-only specification files
+    #   consumed by `bombadil terminal test --specification …`; cargo
+    #   examples under `lib/` are build inputs and stay in.
     # - `docs/` builds via its own derivation (`docs/manual/default.nix`);
     #   nothing in the workspace references it at build time.
     # - `.github/` is CI config and issue templates; never an input to the
@@ -72,7 +77,7 @@ let
     # Excluding them keeps edits there from invalidating bin/checks/tests.
     filter =
       path: type:
-      !(lib.hasInfix "/examples/" path)
+      !(lib.hasPrefix (toString ../.. + "/examples/") path)
       && !(lib.hasInfix "/docs/" path)
       && !(lib.hasInfix "/.github/" path)
       && (
@@ -82,6 +87,7 @@ let
         || (lib.hasSuffix ".html" path)
         || (lib.hasSuffix ".xml" path)
         || (lib.hasSuffix ".js" path)
+        || (lib.hasSuffix ".js.gz" path)
         || (lib.hasSuffix ".c" path)
         || (lib.hasSuffix ".css" path)
         || (lib.hasSuffix ".txt" path)
@@ -163,6 +169,17 @@ let
     export INSTA_UPDATE=no
   '';
 
+  bidiTestArgs =
+    browser: nativeCheckInputs:
+    commonArgs
+    // {
+      inherit cargoArtifacts nativeCheckInputs;
+      pname = "bombadil-tests-bidi-${browser}";
+      cargoExtraArgs = "-p bombadil-browser-integration-tests --test integration_tests";
+      preCheck = testPreCheck;
+      BOMBADIL_TEST_BIDI_BROWSER = browser;
+    };
+
   buildBinary =
     { linkStatically }:
     ((if linkStatically then craneLibStatic else craneLib).buildPackage (
@@ -206,11 +223,14 @@ in
   tests-exit-codes =
     runCommand "bombadil-tests-exit-codes"
       {
-        nativeBuildInputs = [ (if stdenv.isDarwin then google-chrome else chromium) ];
+        nativeBuildInputs = [
+          (if stdenv.isDarwin then google-chrome else chromium)
+        ]
+        ++ lib.optional stdenv.isLinux firefox;
       }
       ''
         ${testPreCheck}
-        bash ${./tests-exit-codes.sh} ${bin}/bin/bombadil
+        bash ${./tests-exit-codes.sh} ${bin}/bin/bombadil terminal browser ${lib.optionalString stdenv.isLinux "bidi"}
         touch $out
       '';
 
@@ -275,6 +295,40 @@ in
 }
 // lib.optionalAttrs stdenv.isLinux {
   bin-dynamic = buildBinary { linkStatically = false; };
+
+  tests-bidi-chromium = craneLib.cargoTest (
+    bidiTestArgs "chromium" [
+      chromium
+      chromedriver
+    ]
+  );
+  tests-bidi-firefox = craneLib.cargoTest (bidiTestArgs "firefox" [ firefox ]);
+
+  tests-bidi-ladybird = craneLib.cargoTest (
+    bidiTestArgs "ladybird" [ ladybird ]
+    // {
+      cargoTestExtraArgs = lib.concatStringsSep " " [
+        "-- --test-threads=1 --exact"
+        "test_back_forward"
+        "test_back_forward_cache"
+        "test_capture_after_title_change"
+        "test_console_error_stack_trace"
+        "test_frame_history"
+        "test_frame_input"
+        "test_key_without_modifiers"
+        "test_links"
+        "test_mixed_exceptions"
+        "test_rejection_without_string_conversion"
+        "test_screenshot_shows_state"
+        "test_set_viewport"
+        "test_uncaught_exception"
+        "test_unhandled_promise_rejection"
+      ];
+      preCheck = testPreCheck + ''
+        export FONTCONFIG_FILE=${makeFontsConf { fontDirectories = [ dejavu_fonts ]; }}
+      '';
+    }
+  );
 }
 # chrome-headless-shell.nix only packages the linux64 build.
 // lib.optionalAttrs (stdenv.hostPlatform.system == "x86_64-linux") {

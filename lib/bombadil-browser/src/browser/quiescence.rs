@@ -45,7 +45,7 @@ pub fn next_state<F: FnOnce(Result<QuiescedState>) + Send + 'static>(
     connection: cdp::Connection,
     session_id: SessionId,
     frame_control: Option<FrameControl>,
-    screencast: Screencast,
+    screencast: Option<Screencast>,
     page_clock_virtual: bool,
     on_quiesced: F,
 ) -> Result<()> {
@@ -54,7 +54,10 @@ pub fn next_state<F: FnOnce(Result<QuiescedState>) + Send + 'static>(
     }
 
     let start = Instant::now();
-    let frames_rx = screencast.frame_times()?;
+    let frames = match screencast {
+        Some(cast) => Some((cast.frame_times()?, cast.time_origin)),
+        None => None,
+    };
 
     thread::spawn(move || {
         let run = || -> Result<QuiescedState> {
@@ -62,6 +65,12 @@ pub fn next_state<F: FnOnce(Result<QuiescedState>) + Send + 'static>(
                 "quiescence::raf",
                 evaluate(&connection, &session_id, RAF_EXPRESSION)
             )?;
+            let Some((frames_rx, time_origin)) = frames else {
+                return Ok(QuiescedState {
+                    elapsed: start.elapsed(),
+                    has_frame: false,
+                });
+            };
 
             // Under virtual time the page's clock runs ahead of Chrome's.
             let reference = if page_clock_virtual {
@@ -70,7 +79,7 @@ pub fn next_state<F: FnOnce(Result<QuiescedState>) + Send + 'static>(
                 time_origin_monotonic(
                     &connection,
                     &session_id,
-                    &screencast.time_origin,
+                    &time_origin,
                     origin_epoch_millis,
                 )
                 .map(|origin| origin + raf_millis / 1000.0)

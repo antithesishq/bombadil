@@ -1,7 +1,9 @@
 [workspace]
 members = [
   "lib/antithesis-fuzzer",
+  "lib/bidi",
   "lib/bombadil",
+  "lib/bombadil-bidi",
   "lib/bombadil-browser",
   "lib/bombadil-browser-integration-tests",
   "lib/bombadil-browser-keys",
@@ -12,6 +14,7 @@ members = [
   "lib/bombadil-schema",
   "lib/bombadil-terminal",
   "lib/bombadil-trace",
+  "lib/browser-transport",
   "lib/cli-reference",
   "lib/cdp",
   "lib/cdp/types",
@@ -38,6 +41,7 @@ axum = "0.8.8"
 base64 = "0.22.1"
 bitflags = "2.12.1"
 boa_engine = "0.22.0"
+brotli-decompressor = "5.0.3"
 bytes = "1.11.0"
 clap = { version = "4.5.46", features = ["derive"] }
 const_format = "0.2.35"
@@ -45,6 +49,7 @@ crc32fast = "1.5.2"
 crossbeam-channel = "0.5" # for mpmc, could probably be dropped when this goes into stable std
 ctrlc = { version = "3.5.2", features = ["termination"] }
 env_logger = "0.11.8"
+flate2 = "1.1.10"
 futures = "0.3.31"
 glob = "0.3.3"
 gloo-console = "0.3"

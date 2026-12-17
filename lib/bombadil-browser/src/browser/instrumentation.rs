@@ -9,7 +9,6 @@ use cdp_protocol::cdp::browser_protocol::target::SessionId;
 use crossbeam_channel as mpmc;
 use log;
 use oxc::span::SourceType;
-use serde_json as json;
 use std::collections::HashMap;
 use std::thread;
 use url::Url;
@@ -150,9 +149,6 @@ pub fn instrument_js_coverage(
                 return continue_request(event).map(|()| None);
             }
 
-            let headers: HashMap<String, String> =
-                json::from_value(event.request.headers.inner().clone())?;
-
             let body_response = connection
                 .send(
                     fetch::GetResponseBodyParams::builder()
@@ -176,7 +172,9 @@ pub fn instrument_js_coverage(
             };
 
             let source_id = blocks.source_id(&url, &origin);
-            let etag = content_etag(headers, &body);
+            let original = event.response_headers.iter().flatten()
+                .find(|h| h.name.eq_ignore_ascii_case("etag"));
+            let etag = content_etag(original.map(|h| h.value.as_str()), body.as_bytes());
 
             let is_html_document = is_document
                 && event
@@ -187,7 +185,7 @@ pub fn instrument_js_coverage(
                             h.name.eq_ignore_ascii_case("content-type")
                         })
                     })
-                    .map(|h| h.value.starts_with("text/html"))
+                    .map(|h| is_html_content_type(&h.value))
                     .unwrap_or_else(|| !body.trim_start().starts_with("<?xml"));
 
             let body_instrumented = if event.resource_type
@@ -353,26 +351,6 @@ fn fulfill_request(
     body_instrumented: String,
     etag: String,
 ) -> Result<()> {
-    // Exclude headers that are invalidated by instrumentation
-    // or connection-specific (hop-by-hop headers per HTTP
-    // specification)
-    let excluded_headers = [
-        "content-length",
-        "content-encoding",
-        "transfer-encoding",
-        "content-md5",
-        "digest",
-        "content-range",
-        "connection",
-        "keep-alive",
-        "proxy-authenticate",
-        "proxy-authorization",
-        "te",
-        "trailer",
-        "upgrade",
-        "etag",
-    ];
-
     let mut builder = fetch::FulfillRequestParams::builder()
         .request_id(event.request_id.clone())
         .body(BASE64_STANDARD.encode(body_instrumented))
@@ -384,8 +362,7 @@ fn fulfill_request(
 
     if let Some(headers) = &event.response_headers {
         for header in headers {
-            let name_lower = header.name.to_lowercase();
-            if !excluded_headers.contains(&name_lower.as_str()) {
+            if !is_excluded_response_header(&header.name, true) {
                 builder = builder.response_header(fetch::HeaderEntry {
                     name: header.name.clone(),
                     value: header.value.clone(),
@@ -637,14 +614,14 @@ impl SourceMapResolver {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Interception {
+pub enum Interception {
     Instrument,
     PassThrough,
     Block,
 }
 
 impl Interception {
-    fn of(
+    pub fn of(
         allow_urls: &[MatchPattern],
         url: &Url,
         is_document_main: bool,
@@ -667,11 +644,45 @@ impl Interception {
     }
 }
 
+const HOP_BY_HOP_HEADERS: &[&str] = &[
+    "connection",
+    "keep-alive",
+    "proxy-authenticate",
+    "proxy-authorization",
+    "te",
+    "trailer",
+    "transfer-encoding",
+    "upgrade",
+];
+
+pub const BODY_DEPENDENT_HEADERS: &[&str] = &[
+    "content-length",
+    "content-encoding",
+    "content-md5",
+    "digest",
+    "content-range",
+    "etag",
+];
+
+pub fn is_excluded_response_header(name: &str, body_modified: bool) -> bool {
+    let excluded = |list: &[&str]| {
+        list.iter().any(|header| name.eq_ignore_ascii_case(header))
+    };
+    excluded(HOP_BY_HOP_HEADERS)
+        || (body_modified && excluded(BODY_DEPENDENT_HEADERS))
+}
+
+pub fn is_html_content_type(content_type: &str) -> bool {
+    content_type.split(';').next().is_some_and(|media_type| {
+        media_type.trim().eq_ignore_ascii_case("text/html")
+    })
+}
+
 /// A hash of the original ETag, or of the body when there is none, so the
 /// browser revalidates when content changes.
-fn content_etag(headers: HashMap<String, String>, body: &str) -> String {
-    let content = headers.get("etag").map_or(body, String::as_str);
-    format!("{}", stdx::hash::fnv1a64(content.bytes()))
+pub fn content_etag(original_etag: Option<&str>, body: &[u8]) -> String {
+    let content = original_etag.map_or(body, str::as_bytes);
+    format!("\"{}\"", stdx::hash::fnv1a64(content.iter().copied()))
 }
 
 #[cfg(test)]

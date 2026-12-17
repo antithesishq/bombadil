@@ -36,6 +36,9 @@ pub fn Screenshot(props: &ScreenshotProps) -> Html {
         })
     };
 
+    if props.entry.state.screenshot.is_empty() {
+        return html!(<div class="screenshot">{"No screenshot recorded"}</div>);
+    }
     let (inner_style, overlay) = match (container_size, *natural_size) {
         (
             Some((container_width, container_height)),

@@ -47,6 +47,13 @@ pub struct BrowserState {
     call_frame_id: CallFrameId,
 
     pub generation: Generation,
+    pub captured: CapturedState,
+    pub media_queries: Vec<MediaQuery>,
+    pub hashes: BTreeMap<String, u64>,
+}
+
+#[derive(Debug)]
+pub struct CapturedState {
     pub timestamp: SystemTime,
     pub url: Url,
     pub title: String,
@@ -55,15 +62,13 @@ pub struct BrowserState {
     pub navigation_history: NavigationHistory,
     pub exceptions: Vec<Exception>,
     pub coverage: Coverage,
-    pub screenshot: Arc<PendingScreenshot>,
+    pub screenshot: Option<Arc<PendingScreenshot>>,
     pub resources: Resources,
-    pub media_queries: Vec<MediaQuery>,
-    pub hashes: BTreeMap<String, u64>,
 }
 
 impl RunState for BrowserState {
     fn timestamp(&self) -> bombadil_schema::Time {
-        Time::from_system_time(self.timestamp)
+        Time::from_system_time(self.captured.timestamp)
     }
 
     fn hashes(&self) -> &BTreeMap<String, u64> {
@@ -71,20 +76,26 @@ impl RunState for BrowserState {
     }
 }
 
-#[derive(Clone, Debug)]
+impl AsRef<CapturedState> for BrowserState {
+    fn as_ref(&self) -> &CapturedState {
+        &self.captured
+    }
+}
+
+#[derive(Clone, Debug, Default)]
 pub struct Coverage {
     /// IDs of the blocks run since the previous capture (sorted).
     pub branches: Vec<u32>,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct NavigationHistory {
     pub back: Vec<NavigationEntry>,
     pub current: NavigationEntry,
     pub forward: Vec<NavigationEntry>,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct NavigationEntry {
     pub id: u32,
     pub title: String,
@@ -337,7 +348,7 @@ impl PendingScreenshot {
     }
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Resources {
     pub js_heap_used: u64,
     pub js_heap_total: u64,
@@ -453,7 +464,7 @@ impl BrowserState {
         call_frame_id: &CallFrameId,
         console_entries: ConsoleEntries,
         exceptions: Vec<Exception>,
-        screenshot: Arc<PendingScreenshot>,
+        screenshot: Option<Arc<PendingScreenshot>>,
         generation: Generation,
     ) -> Result<Self> {
         log::trace!("BrowserState::current: requesting CDP state");
@@ -543,25 +554,27 @@ impl BrowserState {
         log::trace!("BrowserState::current: done");
         Ok(BrowserState {
             generation,
-            timestamp: SystemTime::now(),
             connection: connection.clone(),
             session_id: session_id.clone(),
             call_frame_id: call_frame_id.clone(),
-            url,
-            title: runtime_state.title,
-            content_type: runtime_state.content_type,
-            console_entries,
-            navigation_history,
-            exceptions,
-            coverage: Coverage {
-                branches: {
-                    let mut branches = runtime_state.branches;
-                    branches.sort_unstable();
-                    branches
+            captured: CapturedState {
+                timestamp: SystemTime::now(),
+                url,
+                title: runtime_state.title,
+                content_type: runtime_state.content_type,
+                console_entries,
+                navigation_history,
+                exceptions,
+                coverage: Coverage {
+                    branches: {
+                        let mut branches = runtime_state.branches;
+                        branches.sort_unstable();
+                        branches
+                    },
                 },
+                screenshot,
+                resources,
             },
-            screenshot,
-            resources,
             media_queries: MediaQuery::from_medias(media_queries_result.medias),
             hashes: BTreeMap::new(),
         })

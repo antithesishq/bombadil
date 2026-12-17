@@ -175,6 +175,22 @@ jobs:
           cachix-auth-token: ${{ secrets.CACHIX_AUTH_TOKEN }}
       - run: nix build -L .#checks.${{ matrix.system }}.tests-browser
 
+  check-tests-bidi:
+    name: Check (tests, BiDi, ${{ matrix.browser }}, x86_64-linux)
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox, ladybird]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-nix
+        with:
+          scope: check-tests-bidi-${{ matrix.browser }}-x86_64-linux
+          cachix-auth-token: ${{ secrets.CACHIX_AUTH_TOKEN }}
+      - run: nix build -L .#checks.x86_64-linux.tests-bidi-${{ matrix.browser }}
+
   check-tests-exit-codes:
     name: Check (tests, exit codes, ${{ matrix.system }})
     strategy:
@@ -557,6 +573,7 @@ jobs:
         check-clippy,
         check-tests-unit,
         check-tests-browser,
+        check-tests-bidi,
         check-tests-exit-codes,
         build-x86_64-linux,
         build-aarch64-linux,
@@ -707,6 +724,7 @@ jobs:
       - check-clippy
       - check-tests-unit
       - check-tests-browser
+      - check-tests-bidi
       - check-tests-exit-codes
       - build-npm-package
       - build-manual

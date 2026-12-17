@@ -71,7 +71,7 @@ struct InnerState {
 
 enum InnerStateKind {
     Pausing,
-    Paused(Arc<PendingScreenshot>),
+    Paused(Option<Arc<PendingScreenshot>>),
     Resuming(Box<BrowserAction>),
     Navigating {
         url: String,
@@ -162,7 +162,7 @@ struct BrowserContext {
     target_id: TargetId,
     frame_id: FrameId,
     session_id: SessionId,
-    screencast: Screencast,
+    screencast: Option<Screencast>,
     frame_control: Option<FrameControl>,
     #[allow(unused, reason = "this is going into the scripts soon")]
     origin: Url,
@@ -239,9 +239,11 @@ impl Browser {
             .frame
             .id;
 
-        let screencast = Screencast::default();
+        let screencast = (frame_control.is_none()
+            && browser_options.screenshots)
+            .then(Screencast::default);
 
-        if frame_control.is_none() {
+        if let Some(screencast) = &screencast {
             screenshots::screencast_start(
                 &connection,
                 &session_id,
@@ -1058,15 +1060,17 @@ fn process_event(
             } = state.shared;
             let generation = generation.next();
 
-            let screenshot = Arc::new(match (screenshot, &context.frame_control) {
-                (Some(screenshot), _) => screenshot,
+            let screenshot = match (screenshot, &context.frame_control) {
+                _ if !context.browser_options.screenshots => None,
+                (Some(screenshot), _) => Some(screenshot),
                 (None, Some(frame_control)) => {
-                    frame_control.screenshot_spawn()
+                    Some(frame_control.screenshot_spawn())
                 }
                 (None, None) => {
                     bail!("no screenshot available for state capture")
                 }
-            });
+            }
+            .map(Arc::new);
 
             let result = BrowserState::current(
                 &context.connection,
@@ -1088,7 +1092,7 @@ fn process_event(
                 Ok(mut browser_state) => {
                     browser_state.hashes = context
                         .blocks
-                        .function_hashes(&browser_state.coverage.branches);
+                        .function_hashes(&browser_state.captured.coverage.branches);
                     context
                         .sender
                         .send(BrowserEvent::StateChanged(browser_state))?;
@@ -1141,7 +1145,9 @@ fn process_event(
                 shared.generation == generation,
                 "cannot accept action from stale generation {generation}"
             );
-            screenshot.wait()?;
+            if let Some(screenshot) = &screenshot {
+                screenshot.wait()?;
+            }
             context.connection.send(
                 debugger::ResumeParams::builder().build(),
                 Some(&context.session_id),
@@ -1476,7 +1482,7 @@ fn start_quiescence_timer(
     reason: &'static str,
 ) -> Result<()> {
     let events_tx = context.events_tx.clone();
-    let frame_control = context.frame_control.is_some();
+    let screencasting = context.screencast.is_some();
     quiescence::next_state(
         context.connection.clone(),
         context.session_id.clone(),
@@ -1486,7 +1492,7 @@ fn start_quiescence_timer(
         move |result| {
             match result {
                 Ok(quiescence::QuiescedState { elapsed, has_frame }) => {
-                    if !frame_control && !has_frame {
+                    if screencasting && !has_frame {
                         log::debug!(
                             "failed to select new frame for '{reason}' and generation {generation}"
                         );
@@ -1547,31 +1553,30 @@ fn capture_browser_state(
         }
     };
 
-    let frame = context
-        .screencast
-        .latest_frame
-        .lock()
-        .expect("failed getting latest frame from mutex")
-        .clone();
-    match frame {
-        Some(frame) => {
-            state.shared.screenshot =
-                Some(PendingScreenshot::Ready(Screenshot {
-                    format: screenshots::SCREENSHOT_FORMAT,
-                    data: frame.data.clone(),
-                }));
-        }
-        None if context.frame_control.is_some() => {}
-        None => {
-            log::info!("no screencast frame available, forcing screen capture");
-            state.shared.screenshot =
-                Some(PendingScreenshot::Ready(screenshots::screenshot_capture(
+    if let Some(screencast) = &context.screencast {
+        let frame = screencast
+            .latest_frame
+            .lock()
+            .expect("failed getting latest frame from mutex")
+            .clone();
+        let screenshot = match frame {
+            Some(frame) => Screenshot {
+                format: screenshots::SCREENSHOT_FORMAT,
+                data: frame.data.clone(),
+            },
+            None => {
+                log::info!(
+                    "no screencast frame available, forcing screen capture"
+                );
+                screenshots::screenshot_capture(
                     &context.connection,
                     &context.session_id,
                     context.browser_options.emulation.width,
                     context.browser_options.emulation.height,
-                )?))
-        }
+                )?
+            }
+        };
+        state.shared.screenshot = Some(PendingScreenshot::Ready(screenshot));
     }
 
     log::debug!(

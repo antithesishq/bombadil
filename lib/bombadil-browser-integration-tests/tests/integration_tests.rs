@@ -9,6 +9,10 @@ use axum::{
     response::{IntoResponse, Response, Sse, sse::Event},
     routing::get,
 };
+use bombadil_bidi::{
+    driver::BidiDriver,
+    launch::{self, BrowserKind, ConnectOptions},
+};
 use bombadil_browser_integration_tests::{Semaphore, SemaphoreGuard};
 use bombadil_schema::{Time, markup};
 use futures_util::stream::{self, Stream};
@@ -30,17 +34,18 @@ use tower_http::services::ServeDir;
 use url::Url;
 
 use bombadil::{
-    driver::{RunId, TraceWriter},
-    specification::verifier::Specification,
+    driver::{InterfaceSession, TraceWriter},
+    specification::{bundler::bundle, verifier::Verifier},
     styled,
 };
 use bombadil_browser::{
     browser::actions::{BrowserAction, BrowserActionTemplate},
+    browser::state::CapturedState,
     browser_options::{BrowserOptions, Emulation, VirtualTimePolicy},
     chromium::{self, LaunchOptions},
     convert::ToSchema,
     cookie::BrowserCookie,
-    driver::{BrowserSession, DebuggerOptions},
+    driver::{BrowserDriver, DebuggerOptions},
     header::HeaderValue,
     instrumentation::{self, BlockRegistry, InstrumentationConfig},
     match_pattern::MatchPattern,
@@ -70,6 +75,7 @@ fn setup() {
 }
 
 enum Expect {
+    Definite,
     Error { substring: &'static str },
     Success,
 }
@@ -80,6 +86,7 @@ impl Display for Expect {
             Expect::Error { substring } => {
                 write!(f, "expecting an error with substring {:?}", substring)
             }
+            Expect::Definite => write!(f, "expecting all properties definite"),
             Expect::Success => write!(f, "expecting success"),
         }
     }
@@ -99,6 +106,9 @@ fn chrome_variant(
     }
 }
 
+fn bidi_browser() -> Option<String> {
+    std::env::var("BOMBADIL_TEST_BIDI_BROWSER").ok()
+}
 struct BrowserIntegrationTest<'a> {
     seed: u64,
     name: &'a str,
@@ -114,6 +124,7 @@ struct BrowserIntegrationTest<'a> {
     blocks_hit_expected: bool,
     instrumentation: InstrumentationConfig,
     requires_full_browser: bool,
+    screenshots: bool,
     screenshot_check: Option<ScreenshotCheck>,
     block_table_expected: Vec<serde_json::Value>,
     virtual_time_policy: Option<VirtualTimePolicy>,
@@ -140,11 +151,15 @@ impl<'a> BrowserIntegrationTest<'a> {
             time_limit: None,
             state_interval_max: None,
             specification: None,
-            grant_permissions: vec![
-                "local-network-access".to_string(),
-                "local-network".to_string(),
-                "loopback-network".to_string(),
-            ],
+            grant_permissions: if bidi_browser().is_some() {
+                vec![]
+            } else {
+                vec![
+                    "local-network-access".to_string(),
+                    "local-network".to_string(),
+                    "loopback-network".to_string(),
+                ]
+            },
             extra_headers: vec![],
             cookies: vec![],
             allow_urls: None,
@@ -152,6 +167,7 @@ impl<'a> BrowserIntegrationTest<'a> {
             blocks_hit_expected: false,
             instrumentation: InstrumentationConfig::default(),
             requires_full_browser: false,
+            screenshots: true,
             block_table_expected: vec![],
             screenshot_check: None,
             virtual_time_policy: Some(VirtualTimePolicy::Advance),
@@ -161,6 +177,11 @@ impl<'a> BrowserIntegrationTest<'a> {
     #[allow(dead_code, reason = "can be overridden to reproduce failures")]
     fn seed(mut self, seed: u64) -> Self {
         self.seed = seed;
+        self
+    }
+
+    fn expect_definite(mut self) -> Self {
+        self.expect = Expect::Definite;
         self
     }
 
@@ -177,6 +198,11 @@ impl<'a> BrowserIntegrationTest<'a> {
 
     fn instrumentation(mut self, config: InstrumentationConfig) -> Self {
         self.instrumentation = config;
+        self
+    }
+
+    fn no_screenshots(mut self) -> Self {
+        self.screenshots = false;
         self
     }
 
@@ -290,6 +316,7 @@ impl<'a> BrowserIntegrationTest<'a> {
             blocks_hit_expected,
             instrumentation,
             requires_full_browser,
+            screenshots,
             block_table_expected,
             screenshot_check,
             virtual_time_policy,
@@ -366,8 +393,6 @@ impl<'a> BrowserIntegrationTest<'a> {
 
         async fn sse_handler()
         -> Sse<impl Stream<Item = Result<Event, Infallible>>> {
-            println!("1 client connected");
-
             let stream = stream::once(async {
                 tokio::time::sleep(Duration::from_secs(1)).await;
                 Event::default().data("hi!")
@@ -411,11 +436,60 @@ impl<'a> BrowserIntegrationTest<'a> {
             }
         }
 
-        let (port_tx, port_rx) = std::sync::mpsc::channel();
+        let downloads_directory = TempDir::new().unwrap();
+        let downloads = downloads_directory.path().to_owned();
         let runtime = tokio::runtime::Runtime::new().unwrap();
-        runtime.spawn(async move {
+        let port = runtime.block_on(async move {
+            let fetched = Arc::new(AtomicBool::new(false));
             let app = Router::new()
+                .route("/links", get(|| async {
+                    axum::response::Html(r#"<a href="/links/missing">Broken link</a>"#)
+                }))
+                .route("/links/missing", get(|| async {
+                    (StatusCode::NOT_FOUND, axum::response::Html("<title>Not found</title>"))
+                }))
+                .route("/precondition", get(|headers: HeaderMap| async move {
+                    let failed = headers.get(header::IF_MATCH).is_some_and(|v| v == "\"old\"")
+                        && headers.get(header::IF_UNMODIFIED_SINCE).is_some_and(|v| v == "Sun, 06 Nov 1994 08:49:37 GMT");
+                    if failed {
+                        (StatusCode::PRECONDITION_FAILED, axum::response::Html("<title>412</title>"))
+                    } else {
+                        (StatusCode::OK, axum::response::Html("<title>200</title>"))
+                    }
+                }))
+                .route("/single", get(|| async { axum::response::Html("<script src='/once.js'></script>") }))
+                .route("/brotli", get(|| async { axum::response::Html("<script src='/once.js?br'></script>") }))
+                .route("/once.js", get(move |uri: axum::http::Uri| async move {
+                    if fetched.swap(true, std::sync::atomic::Ordering::SeqCst) {
+                        return StatusCode::GONE.into_response();
+                    }
+                    if uri.query() == Some("br") {
+                        return ([(header::CONTENT_ENCODING, "br"), (header::CONTENT_TYPE, "text/javascript")],
+                            b"\x8b\x0d\x80window.compressed=\"decoded\";\x03".as_slice()).into_response();
+                    }
+                    ([(header::CONTENT_ENCODING, "gzip"), (header::CONTENT_TYPE, "text/javascript")],
+                        include_bytes!("revalidate/compressed.js.gz").as_slice()).into_response()
+                }))
+                .route("/compressed.js", get(|| async {
+                    ([(header::CONTENT_ENCODING, "gzip"), (header::CONTENT_TYPE, "text/javascript")],
+                        include_bytes!("revalidate/compressed.js.gz").as_slice())
+                }))
+                .route("/revalidate.js", get(|headers: HeaderMap| async move {
+                    if headers.contains_key(header::IF_NONE_MATCH) {
+                        return StatusCode::NOT_MODIFIED.into_response();
+                    }
+                    ([(header::ETAG, "\"script\""), (header::CACHE_CONTROL, "no-cache"), (header::CONTENT_TYPE, "text/javascript")],
+                        "document.querySelector('button').onclick = () => { if (window.compressed) { document.title = window.compressed; } };").into_response()
+                }))
                 .route("/test-file", get(download_testfile))
+                .route("/downloaded", get(move || async move {
+                    std::fs::read_dir(downloads).unwrap()
+                        .flatten()
+                        .find(|file| file.path().extension().is_none())
+                        .and_then(|file| std::fs::read_to_string(file.path()).ok())
+                        .filter(|contents| !contents.is_empty())
+                        .ok_or(StatusCode::NOT_FOUND)
+                }))
                 .route("/delay/{millis}", get(delay_handler))
                 .route("/secret/{*path}", get(secret_handler))
                 .route(
@@ -425,14 +499,15 @@ impl<'a> BrowserIntegrationTest<'a> {
                 .route("/sse", get(sse_handler))
                 .route("/ws", get(ws_handler))
                 .fallback_service(ServeDir::new(&test_dir));
-            let app_other = app.clone();
-
             let (listener, listener_other, port) = loop {
                 let listener =
                     tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
                 let addr = listener.local_addr().unwrap();
+                let Some(other_port) = addr.port().checked_add(1) else {
+                    continue;
+                };
                 let Ok(listener_other) = tokio::net::TcpListener::bind(
-                    format!("127.0.0.1:{}", addr.port() + 1),
+                    format!("127.0.0.1:{}", other_port),
                 )
                 .await
                 else {
@@ -441,17 +516,15 @@ impl<'a> BrowserIntegrationTest<'a> {
                 break (listener, listener_other, addr.port());
             };
 
-            tokio::spawn(async move {
-                axum::serve(listener, app).await.unwrap();
-            });
-            tokio::spawn(async move {
-                axum::serve(listener_other, app_other).await.unwrap();
-            });
-
-            port_tx.send(port).unwrap();
+            for listener in [listener, listener_other] {
+                let app = app.clone();
+                tokio::spawn(async move {
+                    axum::serve(listener, app).await.unwrap();
+                });
+            }
+            port
         });
 
-        let port = port_rx.recv().unwrap();
         let origin = if file_origin {
             Url::from_file_path(format!(
                 "{}/index.html",
@@ -462,27 +535,16 @@ impl<'a> BrowserIntegrationTest<'a> {
             Url::parse(&format!("http://localhost:{}/{}", port, name,)).unwrap()
         };
 
-        let mut specification_file = NamedTempFile::with_suffix(".ts").unwrap();
-        let specification = match specification {
-            Some(source) => {
-                specification_file.write_all(source.as_bytes()).unwrap();
-                Specification {
-                    module_specifier: specification_file
-                        .path()
-                        .display()
-                        .to_string(),
-                }
-            }
-            None => Specification {
-                module_specifier: "@antithesishq/bombadil/browser/defaults"
-                    .to_string(),
-            },
-        };
+        let specification_file = specification.map(|source| {
+            let mut file = NamedTempFile::with_suffix(".ts").unwrap();
+            file.write_all(source.as_bytes()).unwrap();
+            file
+        });
 
         let allow_urls = allow_urls
             .unwrap_or(vec![MatchPattern::from_origin(&origin).unwrap()]);
-        let downloads_directory = TempDir::new().unwrap();
         let browser_options = BrowserOptions {
+            screenshots,
             create_target: true,
             emulation: Emulation {
                 width: 800,
@@ -499,19 +561,7 @@ impl<'a> BrowserIntegrationTest<'a> {
             virtual_time_policy: virtual_time_policy
                 .filter(|_| screenshot_check.is_none()),
         };
-        let debugger_options = DebuggerOptions::Managed {
-            launch_options: LaunchOptions {
-                executable: chromium::locate::executable(chrome_variant(
-                    requires_full_browser,
-                ))
-                .unwrap(),
-                headless: true,
-                no_sandbox: true,
-            },
-        };
-
         let test_start = SystemTime::now();
-        let deadline = time_limit.map(|d| test_start + d);
 
         type CollectedViolations =
             Arc<Mutex<Vec<bombadil::runner::PropertyViolation>>>;
@@ -521,15 +571,23 @@ impl<'a> BrowserIntegrationTest<'a> {
             violations: CollectedViolations,
             state_times: Arc<Mutex<Vec<SystemTime>>>,
             blocks_hit: Arc<Mutex<BTreeSet<u32>>>,
+            screenshots: bool,
             screenshot_check: Option<ScreenshotCheck>,
             /// Whether each state's screenshot agrees with the extractor.
             screenshots_fresh: Arc<Mutex<Vec<bool>>>,
         }
 
-        impl TraceWriter<BrowserSession> for ViolationsCollectingTraceWriter {
+        impl<S> TraceWriter<S> for ViolationsCollectingTraceWriter
+        where
+            S: InterfaceSession<
+                    Action = BrowserAction,
+                    ActionTemplate = BrowserActionTemplate,
+                >,
+            S::State: AsRef<CapturedState>,
+        {
             fn write(
                 &mut self,
-                state: &bombadil_browser::browser::state::BrowserState,
+                state: &S::State,
                 snapshots: &[bombadil::specification::domain::Snapshot],
                 violations: &[bombadil::runner::PropertyViolation],
                 _actions_available: &bombadil::tree::Leaves<
@@ -540,6 +598,8 @@ impl<'a> BrowserIntegrationTest<'a> {
                     &bombadil::model::Picked<BrowserAction>,
                 >,
             ) -> anyhow::Result<()> {
+                let captured = state.as_ref();
+                assert_eq!(captured.screenshot.is_some(), self.screenshots);
                 self.state_times
                     .lock()
                     .expect("failed to acquire lock for state times")
@@ -558,7 +618,8 @@ impl<'a> BrowserIntegrationTest<'a> {
                         check.extractor
                     ))?;
                     let shown =
-                        state.screenshot.get()?.data.len() > check.bytes;
+                        captured.screenshot.as_ref().unwrap().get()?.data.len()
+                            > check.bytes;
                     self.screenshots_fresh
                         .lock()
                         .expect("failed to acquire lock for screenshots")
@@ -568,13 +629,14 @@ impl<'a> BrowserIntegrationTest<'a> {
                     self.blocks_hit
                         .lock()
                         .expect("failed to acquire lock for blocks hit")
-                        .extend(&state.coverage.branches);
+                        .extend(&captured.coverage.branches);
                 }
                 Ok(())
             }
         }
 
         let trace_writer = ViolationsCollectingTraceWriter {
+            screenshots,
             screenshot_check,
             ..Default::default()
         };
@@ -598,7 +660,7 @@ impl<'a> BrowserIntegrationTest<'a> {
         let mut strategy = TestStrategy {
             rng: rand::prelude::StdRng::seed_from_u64(seed),
             test_start: Some(Time::from_system_time(test_start)),
-            deadline,
+            deadline: None,
             mode: bombadil_browser::strategy::TestMode::RandomWalk,
             exit_on_violation: true,
             violations_count: 0,
@@ -612,41 +674,104 @@ impl<'a> BrowserIntegrationTest<'a> {
         log::info!("starting runner with infrastructure safety timeout");
         let (result_tx, result_rx) = crossbeam_channel::bounded(1);
         let (blocks, new_blocks) = BlockRegistry::with_channel(None);
+        let interrupted = Arc::new(AtomicBool::new(false));
         {
             let trace_writer = trace_writer.clone();
             let blocks = blocks.clone();
+            let interrupted = interrupted.clone();
             thread::spawn(move || {
-                let run_result = runner::launch(
-                    RunId::default(),
-                    origin,
-                    specification,
-                    browser_options,
-                    debugger_options,
-                    blocks,
-                    trace_writer,
-                    None,
-                    Arc::new(AtomicBool::new(false)),
-                    &mut strategy,
-                );
+                let run_result = (|| -> anyhow::Result<TestResult> {
+                    let module = specification_file.as_ref().map_or(
+                        "@antithesishq/bombadil/browser/defaults",
+                        |file| file.path().to_str().unwrap(),
+                    );
+                    let specification_bundle: Arc<str> =
+                        Arc::from(bundle(".", module)?);
+                    let verifier = Verifier::new(&specification_bundle)?;
+                    if let Some(browser) = bidi_browser() {
+                        let kind = match browser.as_str() {
+                            "chromium" => BrowserKind::chromium(
+                                chrome_variant(requires_full_browser),
+                                true,
+                            )?,
+                            "firefox" => BrowserKind::firefox()?,
+                            "ladybird" => BrowserKind::ladybird()?,
+                            _ => panic!("unknown BiDi browser: {browser}"),
+                        };
+                        let connect_options =
+                            ConnectOptions::Managed(launch::LaunchOptions {
+                                kind,
+                                width: browser_options.emulation.width,
+                                height: browser_options.emulation.height,
+                                headless: true,
+                                browser_options: Vec::new(),
+                            });
+                        runner::launch(
+                            BidiDriver {
+                                origin,
+                                options: browser_options,
+                                connect_options,
+                                blocks,
+                                specification_bundle,
+                            },
+                            verifier,
+                            &mut strategy,
+                            trace_writer,
+                            None,
+                            interrupted,
+                            time_limit,
+                        )
+                    } else {
+                        let debugger_options = DebuggerOptions::Managed {
+                            launch_options: LaunchOptions {
+                                executable: chromium::locate::executable(
+                                    chrome_variant(requires_full_browser),
+                                )?,
+                                headless: true,
+                                no_sandbox: true,
+                            },
+                        };
+                        runner::launch(
+                            BrowserDriver {
+                                origin,
+                                browser_options,
+                                debugger_options,
+                                blocks,
+                                specification_bundle,
+                            },
+                            verifier,
+                            &mut strategy,
+                            trace_writer,
+                            None,
+                            interrupted,
+                            time_limit,
+                        )
+                    }
+                })();
                 let _ = result_tx.send((run_result, strategy.violations_count));
             });
         }
-        let (run_result, violations_count) =
-            match result_rx.recv_timeout(timeout) {
-                Ok(result) => result,
-                Err(crossbeam_channel::RecvTimeoutError::Timeout) => panic!(
-                    "test infrastructure timeout: test hung for {:?}",
-                    timeout
-                ),
-                Err(crossbeam_channel::RecvTimeoutError::Disconnected) => {
-                    panic!("runner thread panicked")
-                }
-            };
+        let (run_result, violations_count) = match result_rx
+            .recv_timeout(timeout)
+        {
+            Ok(result) => result,
+            Err(crossbeam_channel::RecvTimeoutError::Timeout) => {
+                interrupted.store(true, std::sync::atomic::Ordering::SeqCst);
+                let _ = result_rx.recv_timeout(Duration::from_secs(35));
+                panic!("test hung for {timeout:?}");
+            }
+            Err(crossbeam_channel::RecvTimeoutError::Disconnected) => {
+                panic!("runner thread panicked")
+            }
+        };
 
         let test_end = SystemTime::now();
         let state_interval_longest = {
             let state_times = trace_writer.state_times.lock().unwrap();
-            std::iter::once(test_start)
+            state_times
+                .is_empty()
+                .then_some(test_start)
+                .into_iter()
                 .chain(state_times.iter().copied())
                 .chain(std::iter::once(test_end))
                 .collect::<Vec<_>>()
@@ -669,6 +794,19 @@ impl<'a> BrowserIntegrationTest<'a> {
                 Outcome::Error(anyhow!(
                     "no new state for {:?}, the browser likely stalled",
                     state_interval_longest
+                ))
+            }
+            Ok(result)
+                if matches!(expect, Expect::Definite)
+                    && violations_count == 0
+                    && !matches!(
+                        result.exit_reason,
+                        ExitReason::AllDefinite
+                    ) =>
+            {
+                Outcome::Error(anyhow!(
+                    "property did not finish: {:?}",
+                    result.exit_reason
                 ))
             }
             Ok(_) if violations_count == 0 => Outcome::Success,
@@ -757,7 +895,7 @@ impl<'a> BrowserIntegrationTest<'a> {
                     );
                 }
             }
-            (Outcome::Success, Expect::Success) => {}
+            (Outcome::Success, Expect::Success | Expect::Definite) => {}
             (outcome, expect) => {
                 panic!(
                     "{} but got {}\n\ntry reproducing by adding .seed({})",
@@ -823,15 +961,161 @@ fn test_uncaught_exception() {
 #[test]
 fn test_unhandled_promise_rejection() {
     BrowserIntegrationTest::new("unhandled-promise-rejection")
+        .specification(r#"
+export { clicks } from "@antithesishq/bombadil/browser/defaults/actions";
+export { noUnhandledPromiseRejections } from "@antithesishq/bombadil/browser/defaults/properties";
+"#)
         .expect_error("oh no you pressed too much")
         .run();
 }
 
 #[test]
+fn test_rejection_without_string_conversion() {
+    BrowserIntegrationTest::new("rejection-object")
+        .expect_definite()
+        .specification(
+            r#"
+import { eventually } from "@antithesishq/bombadil";
+import { actions, extract } from "@antithesishq/bombadil/browser";
+import { clicks, lastAction } from "@antithesishq/bombadil/browser/defaults/actions";
+export const reject = actions(() => lastAction.current === null ? clicks.generate() : ["Wait"]);
+const seen = [];
+const errors = extract(s => {
+  seen.push(...s.errors.uncaughtExceptions);
+  return seen;
+});
+export const originalOnly = eventually(() => errors.current.length === 1 &&
+  errors.current[0].text === "Uncaught (in promise)");
+"#,
+        )
+        .run();
+}
+
+#[test]
+fn test_mixed_exceptions() {
+    BrowserIntegrationTest::new("mixed-exceptions")
+        .expect_definite()
+        .specification(r#"
+import { next } from "@antithesishq/bombadil";
+import { extract } from "@antithesishq/bombadil/browser";
+export { clicks } from "@antithesishq/bombadil/browser/defaults/actions";
+const errors = extract(s => s.errors.uncaughtExceptions);
+export const classified = next(() => errors.current.length === 2 &&
+  errors.current.some(e => e.text === "Uncaught" && e.remote_object.description.includes("Error: sync")) &&
+  errors.current.some(e => e.text === "Uncaught (in promise)" && e.remote_object.description.includes("Error: async")));
+"#).run();
+}
+
+#[test]
 fn test_other_domain() {
     BrowserIntegrationTest::new("other-domain")
+        .allow_urls(vec![MatchPattern::parse("http://localhost:*/*").unwrap()])
+        .expect_definite()
+        .specification(r#"
+import { eventually } from "@antithesishq/bombadil";
+import { extract } from "@antithesishq/bombadil/browser";
+export { clicks } from "@antithesishq/bombadil/browser/defaults/actions";
+const page = extract(s => s.document.title);
+export const crossed = eventually(() => page.current === "Other Domain, Page A");
+"#)
         .time_limit(Duration::from_secs(5))
         .run();
+}
+
+#[test]
+fn test_frame_input() {
+    BrowserIntegrationTest::new("frame-input")
+        .expect_definite()
+        .time_limit(Duration::from_secs(10))
+        .specification(r#"
+import { eventually } from "@antithesishq/bombadil";
+import { actions, extract } from "@antithesishq/bombadil/browser";
+const field = extract(({ document }) => {
+  const frame = document.querySelector("iframe").contentDocument;
+  return [frame.querySelector("input").value, frame.title];
+});
+export const edit = actions(() => field.current[0] === ""
+  ? [{ TypeText: { text: { CharSet: [{ Literal: "abc" }] } } }]
+  : [{ PressKey: { code: 13 } }]);
+export const entered = eventually(() => field.current[0] === "abc" && field.current[1] === "Enter");
+"#).run();
+}
+
+#[test]
+fn test_capture_after_title_change() {
+    if bidi_browser().is_none() {
+        return;
+    }
+    BrowserIntegrationTest::new("capture")
+        .expect_definite()
+        .specification(
+            r#"
+import { now, next } from "@antithesishq/bombadil";
+import { extract } from "@antithesishq/bombadil/browser";
+export { clicks } from "@antithesishq/bombadil/browser/defaults/actions";
+const title = extract(s => s.navigationHistory.current.title);
+export const initial = now(() => title.current === "Before");
+export const updated = next(() => title.current === "After");
+"#,
+        )
+        .run();
+}
+
+#[test]
+fn test_request_preconditions() {
+    BrowserIntegrationTest::new("precondition")
+        .expect_definite()
+        .extra_headers(HashMap::from([
+            ("If-Match".into(), "\"old\"".into()),
+            (
+                "If-Unmodified-Since".into(),
+                "Sun, 06 Nov 1994 08:49:37 GMT".into(),
+            ),
+        ]))
+        .specification(
+            r#"
+import { now } from "@antithesishq/bombadil";
+import { extract } from "@antithesishq/bombadil/browser";
+export { clicks } from "@antithesishq/bombadil/browser/defaults/actions";
+const title = extract(s => s.document.title);
+export const conditional = now(() => title.current === "412");
+"#,
+        )
+        .run();
+}
+
+#[test]
+fn test_single_compressed_request() {
+    for page in ["single", "brotli"] {
+        BrowserIntegrationTest::new(page)
+            .expect_definite()
+            .specification(
+                r#"
+import { now } from "@antithesishq/bombadil";
+import { extract } from "@antithesishq/bombadil/browser";
+export { clicks } from "@antithesishq/bombadil/browser/defaults/actions";
+const value = extract(s => s.window.compressed ?? null);
+export const executed = now(() => value.current === "decoded");
+"#,
+            )
+            .run();
+    }
+}
+
+#[test]
+fn test_external_scripts_after_reload() {
+    BrowserIntegrationTest::new("revalidate")
+        .expect_definite()
+        .expect_blocks_hit()
+        .time_limit(Duration::from_secs(10))
+        .specification(r#"
+import { eventually } from "@antithesishq/bombadil";
+import { actions, extract } from "@antithesishq/bombadil/browser";
+import { clicks, lastAction } from "@antithesishq/bombadil/browser/defaults/actions";
+const title = extract(s => s.document.title);
+export const reloadThenClick = actions(() => lastAction.current === null ? ["Reload"] : clicks.generate());
+export const ran = eventually(() => title.current === "decoded");
+"#).run();
 }
 
 #[test]
@@ -905,12 +1189,10 @@ export const returnsFromEveryAttempt = eventually(
 }
 
 #[test]
-fn test_file_origin_instruments_its_script_files() {
-    BrowserIntegrationTest::new("file-origin-script")
-        .file_origin()
-        .time_limit(Duration::from_secs(5))
-        .expect_blocks_hit()
-        .run();
+fn test_file_origin_script() {
+    check_increment_script(
+        BrowserIntegrationTest::new("file-origin-script").file_origin(),
+    );
 }
 
 #[test]
@@ -960,6 +1242,14 @@ fn test_blocks_resolve_through_the_source_map_of_their_script() {
 #[test]
 fn test_action_within_iframe() {
     BrowserIntegrationTest::new("action-within-iframe")
+        .expect_definite()
+        .specification(r#"
+import { eventually } from "@antithesishq/bombadil";
+import { extract } from "@antithesishq/bombadil/browser";
+export { clicks } from "@antithesishq/bombadil/browser/defaults/actions";
+const text = extract(s => s.document.querySelector("iframe").contentDocument.querySelector("button").textContent);
+export const clicked = eventually(() => text.current === "Click me (1)");
+"#)
         .time_limit(Duration::from_secs(5))
         .run();
 }
@@ -974,6 +1264,7 @@ fn test_no_action_available() {
 #[test]
 fn test_back_from_non_html() {
     BrowserIntegrationTest::new("back-from-non-html")
+        .expect_definite()
         .time_limit(Duration::from_secs(30))
         .specification(
             r#"
@@ -1000,6 +1291,7 @@ export const navigatesBackFromNonHtml = eventually(
 #[test]
 fn test_random_text_input() {
     BrowserIntegrationTest::new("random-text-input")
+        .expect_definite()
         .specification(
             r#"
 import { now, eventually } from "@antithesishq/bombadil";
@@ -1016,8 +1308,7 @@ export const inputEventuallyHasText = eventually(
 ).within(10, "seconds");
 "#,
         )
-        .run()
-        ;
+        .run();
 }
 
 #[test]
@@ -1095,6 +1386,7 @@ export const halvesNeverBothReplaced = always(
 #[test]
 fn test_textarea_backspace() {
     BrowserIntegrationTest::new("textarea-backspace")
+        .expect_definite()
         .specification(
             r#"
 import { eventually } from "@antithesishq/bombadil";
@@ -1110,6 +1402,46 @@ const editorValue = extract((state) => {
 export const editorEventuallyEmpty = eventually(
   () => editorValue.current === ""
 ).within(10, "seconds");
+"#,
+        )
+        .run();
+}
+
+#[test]
+fn test_key_caps_lock() {
+    let test = BrowserIntegrationTest::new("key-modifiers")
+        .time_limit(Duration::from_secs(5))
+        .specification(r#"
+import { eventually } from "@antithesishq/bombadil";
+import { actions, extract } from "@antithesishq/bombadil/browser";
+export const press = actions(() => [{ PressKey: { code: 20 } }]);
+const keys = extract(s => s.document.getElementById("keys").textContent);
+export const received = eventually(() => keys.current.includes("CapsLock|CapsLock"));
+"#);
+    if bidi_browser().as_deref() == Some("firefox") {
+        test.expect_error(
+            "driver error: cannot press CapsLock (code 20) without CDP",
+        )
+        .run();
+    } else {
+        test.expect_definite().run();
+    }
+}
+
+#[test]
+fn test_key_unknown_code() {
+    if bidi_browser().is_none() {
+        return;
+    }
+    BrowserIntegrationTest::new("key-modifiers")
+        .time_limit(Duration::from_secs(5))
+        .expect_error("driver error: unknown key code 255")
+        .specification(
+            r#"
+import { always } from "@antithesishq/bombadil";
+import { actions } from "@antithesishq/bombadil/browser";
+export const press = actions(() => [{ PressKey: { code: 255, ctrl: true } }]);
+export const keepGoing = always(() => true);
 "#,
         )
         .run();
@@ -1208,7 +1540,7 @@ fn test_counter_state_machine() {
         .time_limit(Duration::from_secs(3))
         .specification(
             r#"
-import { now, next, always } from "@antithesishq/bombadil";
+import { now, next, always, eventually } from "@antithesishq/bombadil";
 import { extract } from "@antithesishq/bombadil/browser";
 export { clicks } from "@antithesishq/bombadil/browser/defaults/actions";
 
@@ -1233,10 +1565,10 @@ const decrement = now(() => {
 });
 
 export const counterStateMachine = always(unchanged.or(increment).or(decrement));
+export const changes = eventually(() => counterValue.current !== 0).within(2, "seconds");
 "#,
         )
-        .run()
-        ;
+        .run();
 }
 
 #[test]
@@ -1333,8 +1665,7 @@ export const noDomLeak = noResourceLeak({
 });
 "#,
         )
-        .run()
-        ;
+        .run();
 }
 
 #[test]
@@ -1353,14 +1684,17 @@ export const noDomLeak = noResourceLeak({
 });
 "#,
         )
-        .run()
-        ;
+        .run();
 }
 
 #[test]
 fn test_extractor_exception_stack_trace() {
     BrowserIntegrationTest::new("extractor-exception")
-        .expect_error("\n    at throwingFunction")
+        .expect_error(if bidi_browser().as_deref() == Some("firefox") {
+            "\nthrowingFunction@"
+        } else {
+            "\n    at throwingFunction"
+        })
         .specification(
             r##"
 import { extract } from "@antithesishq/bombadil/browser";
@@ -1401,6 +1735,8 @@ export const counterNeverChanges = always(() => counterValue.current === 0);
 #[test]
 fn test_double_click() {
     BrowserIntegrationTest::new("double-click")
+        .no_screenshots()
+        .expect_definite()
         .time_limit(Duration::from_secs(5))
         .specification(
             r#"
@@ -1412,15 +1748,16 @@ const counterValue = extract((state) => {
   return parseInt(element?.textContent ?? "0", 10);
 });
 
-const fingerprint = extract((state) => {
-  return getFingerprint(state.document.getElementById( "double-click-target"));
+const target = extract((state) => {
+  const button = state.document.getElementById("double-click-target");
+  const { x, y, width, height } = button.getBoundingClientRect();
+  return { fingerprint: getFingerprint(button), point: { x: x + width / 2, y: y + height / 2 } };
 });
 
 export const doubleClicks = actions(() => [
   {
     DoubleClick: {
-      fingerprint: fingerprint.current,
-      point: { x: 400, y: 300 },
+      ...target.current,
       delayMillis: 100,
     },
   },
@@ -1429,8 +1766,7 @@ export const doubleClicks = actions(() => [
 export const counterIncreases = eventually(() => counterValue.current > 0);
 "#,
         )
-        .run()
-        ;
+        .run();
 }
 
 #[test]
@@ -1622,18 +1958,28 @@ export const servedByNetwork = now(() => {
 
 #[test]
 fn test_service_worker() {
-    BrowserIntegrationTest::new("service-worker")
+    check_increment_script(
+        BrowserIntegrationTest::new("service-worker")
+            // A worker that fetches during install never activates under
+            // virtual time.
+            .virtual_time_policy(None)
+            // Only script.js has blocks, so a block hit means the page ran the
+            // instrumented script and not the worker's cached copy.
+            .instrumentation(InstrumentationConfig {
+                instrument_files: true,
+                instrument_inline: false,
+            }),
+    );
+}
+
+fn check_increment_script(test: BrowserIntegrationTest<'_>) {
+    let test = if bidi_browser().as_deref() == Some("firefox") {
+        test
+    } else {
+        test.expect_blocks_hit()
+    };
+    test.expect_definite()
         .time_limit(Duration::from_secs(10))
-        // A worker that fetches during install never activates under
-        // virtual time.
-        .virtual_time_policy(None)
-        // Only script.js has blocks, so a block hit means the page ran the
-        // instrumented script and not the worker's cached copy.
-        .instrumentation(InstrumentationConfig {
-            instrument_files: true,
-            instrument_inline: false,
-        })
-        .expect_blocks_hit()
         .specification(
             r##"
 import { eventually } from "@antithesishq/bombadil";
@@ -1669,21 +2015,17 @@ export const neverDone = always(() => true);
 #[test]
 fn test_file_download() {
     BrowserIntegrationTest::new("file-download")
+        .expect_definite()
         .time_limit(Duration::from_secs(10))
         .specification(
             r#"
 import { eventually } from "@antithesishq/bombadil";
-import { extract } from "@antithesishq/bombadil/browser";
-export { clicks } from "@antithesishq/bombadil/browser/defaults/actions";
+import { actions, extract } from "@antithesishq/bombadil/browser";
+import { clicks, lastAction } from "@antithesishq/bombadil/browser/defaults/actions";
 
-const messageText = extract((state) => {
-  const message = state.document.querySelector("\#message");
-  return message ? message.textContent : "";
-});
-
-export const downloadCompletes = eventually(
-  () => messageText.current === "you have downloaded the file"
-);
+export const download = actions(() => lastAction.current === null ? clicks.generate() : ["Wait"]);
+const contents = extract(s => s.document.title);
+export const downloadCompletes = eventually(() => contents.current === "test file contents");
 "#,
         )
         .run();
@@ -1730,6 +2072,7 @@ export const fileUploaded = eventually(
     );
 
     BrowserIntegrationTest::new("file-picker")
+        .expect_definite()
         .time_limit(Duration::from_secs(30))
         .specification(&specification)
         .run();
@@ -1776,6 +2119,7 @@ export const geolocationGranted = now(() => {
 #[test]
 fn test_extra_headers() {
     BrowserIntegrationTest::new("fetch-headers")
+        .expect_definite()
         .extra_headers(HashMap::from([(
             "Authorization".to_string(),
             "Bearer bombadil".to_string(),
@@ -1802,6 +2146,7 @@ export const secretResourceLoaded = eventually(
 #[test]
 fn test_sse_message() {
     BrowserIntegrationTest::new("sse-message")
+        .expect_definite()
         .time_limit(Duration::from_secs(15))
         .specification(
             r#"
@@ -1827,6 +2172,7 @@ export const sseMessageReceived = eventually(
 #[test]
 fn test_ws_message() {
     BrowserIntegrationTest::new("ws-message")
+        .expect_definite()
         .time_limit(Duration::from_secs(15))
         .specification(
             r#"
@@ -1855,6 +2201,7 @@ export const greetedByName = eventually(() => {
 #[test]
 fn test_cookies() {
     BrowserIntegrationTest::new("fetch-headers")
+        .expect_definite()
         .cookies(vec![BrowserCookie::parse("session=bombadil").unwrap()])
         .time_limit(Duration::from_secs(15))
         .specification(
@@ -1878,6 +2225,7 @@ export const sessionCookiePresent = eventually(
 #[test]
 fn test_cookie_domain() {
     BrowserIntegrationTest::new("cookie-domain")
+        .expect_definite()
         .cookies(vec![
             BrowserCookie::parse("session=bombadil; Domain=localhost").unwrap(),
         ])
@@ -1943,6 +2291,7 @@ export const keepRunning = always(() => !onSubdomain.current);
 #[test]
 fn test_allow_url_subdomain() {
     BrowserIntegrationTest::new("subdomain-origin")
+        .expect_definite()
         .allow_urls(vec![
             bombadil_browser::match_pattern::MatchPattern::parse(
                 "*://*.localhost:*/*",
@@ -1999,6 +2348,7 @@ export const keepRunning = always(() => true);
 #[test]
 fn test_file_origin_allows_its_own_query_string() {
     BrowserIntegrationTest::new("file-origin-query")
+        .expect_definite()
         .file_origin()
         .time_limit(Duration::from_secs(15))
         .specification(FILE_ORIGIN_QUERY_SPEC)
@@ -2020,6 +2370,7 @@ fn test_allow_url_opens_up_the_file_directory() {
     let directory =
         BrowserIntegrationTest::fixture_directory("file-origin-sibling");
     BrowserIntegrationTest::new("file-origin-sibling")
+        .expect_definite()
         .file_origin()
         .allow_urls(vec![
             MatchPattern::parse(&format!("file://{directory}/*")).unwrap(),
@@ -2070,6 +2421,7 @@ export const keepRunning = always(() => true);
 #[test]
 fn test_mouse_drag() {
     BrowserIntegrationTest::new("mouse-drag")
+        .expect_definite()
         .time_limit(Duration::from_secs(5))
         .specification(
             r##"
@@ -2101,6 +2453,7 @@ export const wasDragged = eventually(() => status.current === "dragged");
 #[test]
 fn test_set_viewport() {
     BrowserIntegrationTest::new("set-viewport")
+        .expect_definite()
         .time_limit(Duration::from_secs(5))
         .specification(
             r##"
@@ -2124,10 +2477,15 @@ export const viewportApplied = eventually(() => size.current === "1024x768");
 
 #[test]
 fn test_media_queries() {
+    let cross_origin = if bidi_browser().as_deref() == Some("firefox") {
+        ""
+    } else {
+        r#"["(min-width: 1700px)", (width) => width >= 1700],"#
+    };
     BrowserIntegrationTest::new("media-queries")
         .time_limit(Duration::from_secs(10))
         .specification(
-            r##"
+            &r##"
 import { always, eventually } from "@antithesishq/bombadil";
 import { extract } from "@antithesishq/bombadil/browser";
 import {
@@ -2145,7 +2503,7 @@ const queries: [string, (width: number) => boolean][] = [
   ["(max-width: 899px)", (width) => width <= 899],
   ["(min-width: 75em)", (width) => width >= 1200],
   ["(width >= 1500px)", (width) => width >= 1500],
-  ["(min-width: 1700px)", (width) => width >= 1700],
+  CROSS_ORIGIN_QUERY
   ["(min-width: 1800px)", (width) => width >= 1800],
 ];
 
@@ -2159,10 +2517,10 @@ export const activeQueriesFollowWidth = always(() => {
   return JSON.stringify(mediaQueriesActive.current) === JSON.stringify(expected);
 });
 
-export const reachesCrossOriginQuery = eventually(() =>
-  mediaQueriesActive.current.includes("(min-width: 1700px)"),
+export const reachesLargestQuery = eventually(() =>
+  mediaQueriesActive.current.includes("(min-width: 1800px)"),
 );
-"##,
+"##.replace("CROSS_ORIGIN_QUERY", cross_origin),
         )
         .run();
 }
@@ -2170,6 +2528,7 @@ export const reachesCrossOriginQuery = eventually(() =>
 #[test]
 fn test_custom_element_slot() {
     BrowserIntegrationTest::new("custom-element-slot")
+        .expect_definite()
         .time_limit(Duration::from_secs(5))
         .specification(
             r##"
@@ -2191,6 +2550,7 @@ export const eventuallyDone = eventually(() => isDone.current);
 #[test]
 fn test_custom_action() {
     BrowserIntegrationTest::new("custom-action")
+        .expect_definite()
         .time_limit(Duration::from_secs(10))
         .specification(
             r##"
@@ -2228,49 +2588,66 @@ export const counterDoubled = eventually(() =>
 ).within(5, "seconds");
 "##,
         )
-        .run()
-        ;
+        .run();
 }
 
 #[test]
 fn test_back_forward() {
     BrowserIntegrationTest::new("back-forward")
+        .expect_definite()
         .time_limit(Duration::from_secs(5))
         .specification(
             r##"
-import { eventually, always } from "@antithesishq/bombadil";
-import { branch } from "@antithesishq/bombadil/actions";
+import { eventually } from "@antithesishq/bombadil";
 import { actions, extract } from "@antithesishq/bombadil/browser";
 import { clicks, back, forward, lastAction } from "@antithesishq/bombadil/browser/defaults/actions";
 
+const other = extract(s => s.window.location.pathname.endsWith("/other.html"));
 export const _actions = actions(() => {
-  if (lastAction.current === null) {
-    return clicks.generate();
-  }
-  return branch([[1, back.generate()], [1, forward.generate()]]);
+  if (lastAction.current === null) return clicks.generate();
+  return other.current ? back.generate() : forward.generate();
 });
 
-// export const eventuallyDone = eventually(() => lastAction.current == "Forward");
-export const ok = always(() => true);
+export const eventuallyDone = eventually(() => lastAction.current === "Forward" && other.current);
 "##,
         )
         .run();
 }
 
 #[test]
+fn test_frame_history() {
+    BrowserIntegrationTest::new("frame-history")
+        .expect_definite()
+        .time_limit(Duration::from_secs(5))
+        .specification(r#"
+import { eventually } from "@antithesishq/bombadil";
+import { actions, extract } from "@antithesishq/bombadil/browser";
+import { clicks, lastAction } from "@antithesishq/bombadil/browser/defaults/actions";
+const path = extract(s => s.window.frames[0].location.pathname);
+export const navigate = actions(() => {
+  if (lastAction.current === null) return clicks.generate();
+  if (lastAction.current === "Back") return path.current.endsWith("/child.html") ? ["Forward"] : [];
+  return path.current.endsWith("/next.html") ? ["Back"] : [];
+});
+export const restored = eventually(() => lastAction.current === "Forward" && path.current.endsWith("/next.html"));
+"#)
+        .run();
+}
+
+#[test]
 fn test_back_forward_cache() {
     BrowserIntegrationTest::new("back-forward")
+        .expect_definite()
         .time_limit(Duration::from_secs(10))
         .state_interval_max(Duration::from_secs(5))
         .specification(
             r#"
-import { always } from "@antithesishq/bombadil";
-import { weighted } from "@antithesishq/bombadil/browser";
-import { clicks, back, forward } from "@antithesishq/bombadil/browser/defaults/actions";
-
-export const history = weighted([[1, clicks], [3, back], [3, forward]]);
-
-export const ok = always(() => true);
+import { eventually } from "@antithesishq/bombadil";
+import { actions, extract } from "@antithesishq/bombadil/browser";
+import { clicks, back, lastAction } from "@antithesishq/bombadil/browser/defaults/actions";
+const home = extract(s => s.document.querySelector("a") !== null);
+export const navigate = actions(() => home.current ? clicks.generate() : back.generate());
+export const restored = eventually(() => lastAction.current === "Back" && home.current);
 "#,
         )
         .run();
@@ -2279,6 +2656,7 @@ export const ok = always(() => true);
 #[test]
 fn test_opens_tabs() {
     BrowserIntegrationTest::new("opens-tabs")
+        .expect_definite()
         .state_interval_max(Duration::from_secs(5))
         .specification(
             r#"
@@ -2302,6 +2680,9 @@ export const keepsGoing = eventually(() => count.current >= 10).within(
 
 #[test]
 fn test_debugger_in_handler() {
+    if bidi_browser().is_some() {
+        return;
+    }
     BrowserIntegrationTest::new("debugger-in-handler")
         .state_interval_max(Duration::from_secs(5))
         .specification(
@@ -2327,6 +2708,9 @@ export const handlerCompletes = eventually(() => count.current >= 3).within(
 
 #[test]
 fn test_load_while_paused() {
+    if bidi_browser().is_some() {
+        return;
+    }
     BrowserIntegrationTest::new("load-while-paused")
         .time_limit(Duration::from_secs(30))
         .state_interval_max(Duration::from_secs(10))
@@ -2384,6 +2768,7 @@ export const stillBlocked = always(() => clicks.current < 3);
 #[test]
 fn test_hit_test() {
     BrowserIntegrationTest::new("hit-test")
+        .expect_definite()
         .time_limit(Duration::from_secs(30))
         .specification(
             r#"
@@ -2391,7 +2776,7 @@ import { eventually } from "@antithesishq/bombadil";
 import { extract } from "@antithesishq/bombadil/browser";
 import { queryAll } from "@antithesishq/bombadil/browser/dom";
 export { clicks, scroll } from "@antithesishq/bombadil/browser/defaults/actions";
-export { noUncaughtExceptions } from "@antithesishq/bombadil/browser/defaults/properties";
+const errors = extract(s => s.errors.uncaughtExceptions);
 
 const TARGET_COUNT = 9;
 
@@ -2403,7 +2788,10 @@ const clicked = extract(
 );
 
 export const targetsAreClicked = eventually(
-  () => clicked.current === TARGET_COUNT,
+  () => {
+    if (errors.current.length) throw new Error(JSON.stringify(errors.current));
+    return clicked.current === TARGET_COUNT;
+  },
 ).within(27, "seconds");
 "#,
         )

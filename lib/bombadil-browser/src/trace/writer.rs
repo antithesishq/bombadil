@@ -2,7 +2,7 @@ use std::{borrow::Cow, path::PathBuf};
 
 use anyhow::Result;
 use bombadil::{
-    driver::{OutputWriter, RunId, TraceWriter},
+    driver::{InterfaceSession, OutputWriter, RunId, TraceWriter},
     model::{Picked, StepError, StepModel, TraceError},
     specification::domain::Snapshot,
     tree::Leaves,
@@ -13,7 +13,7 @@ use bombadil_trace::{TraceDriver, TraceFileWriter};
 use crate::{
     browser::{
         actions::{BrowserAction, BrowserActionTemplate},
-        state::BrowserState,
+        state::{CapturedState, PendingScreenshot},
     },
     convert::ToSchema,
     driver::BrowserSession,
@@ -55,16 +55,28 @@ impl FileTraceWriter {
     }
 }
 
-impl TraceWriter<BrowserSession> for FileTraceWriter {
+impl<S> TraceWriter<S> for FileTraceWriter
+where
+    S: InterfaceSession<
+            Action = BrowserAction,
+            ActionTemplate = BrowserActionTemplate,
+        >,
+    S::State: AsRef<CapturedState>,
+{
     fn write(
         &mut self,
-        state: &BrowserState,
+        state: &S::State,
         snapshots: &[Snapshot],
         violations: &[PropertyViolation],
         actions_available: &Leaves<'_, BrowserActionTemplate>,
         action_previous: Option<&Picked<BrowserAction>>,
     ) -> Result<()> {
-        let screenshot = state.screenshot.get()?;
+        let state = state.as_ref();
+        let screenshot = state
+            .screenshot
+            .as_deref()
+            .map(PendingScreenshot::get)
+            .transpose()?;
         let last_action = action_previous.map(|picked| &picked.action);
         let model = StepModel::new(
             actions_available,
@@ -74,7 +86,8 @@ impl TraceWriter<BrowserSession> for FileTraceWriter {
             timestamp: state.timestamp,
             url: Cow::Borrowed(&state.url),
             action: last_action.map(Cow::Borrowed),
-            screenshot: screenshot.format.extension(),
+            screenshot: screenshot
+                .map_or("", |screenshot| screenshot.format.extension()),
             snapshots: Cow::Borrowed(snapshots),
             violations: Cow::Borrowed(violations),
             resources: Cow::Borrowed(&state.resources),
@@ -83,8 +96,10 @@ impl TraceWriter<BrowserSession> for FileTraceWriter {
             branches: Cow::Borrowed(&state.coverage.branches),
         };
         // The screenshot is shared with the state, not copied.
-        self.trace
-            .write_state(entry.to_schema(), Some(screenshot.data.clone()))
+        self.trace.write_state(
+            entry.to_schema(),
+            screenshot.map(|screenshot| screenshot.data.clone()),
+        )
     }
 
     fn write_error(

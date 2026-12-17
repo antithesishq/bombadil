@@ -9,13 +9,16 @@ use bombadil::{
     specification::domain::Snapshot,
 };
 use bombadil_schema::Time;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json as json;
 use url::Url;
 
 use crate::browser::actions::BrowserAction;
 use crate::browser::actions::BrowserActionTemplate;
-use crate::browser::state::{BrowserState, ConsoleEntry};
+use crate::browser::state::{
+    BrowserState, ConsoleEntry, Exception, MediaQuery, NavigationHistory,
+    Resources,
+};
 use crate::browser::{Browser, BrowserEvent, NAVIGATION_TIMEOUT};
 use crate::browser_options::BrowserOptions;
 use crate::chromium;
@@ -115,7 +118,7 @@ impl InterfaceSession for BrowserSession {
     ) -> Option<DriverEvent<BrowserState>> {
         match self.browser.next_event(timeout) {
             Ok(BrowserEvent::StateChanged(state)) => {
-                self.coverage.report(&state.coverage.branches);
+                self.coverage.report(&state.captured.coverage.branches);
                 // Then forward the event.
                 Some(DriverEvent::StateChanged(Arc::new(state)))
             }
@@ -161,48 +164,49 @@ impl InterfaceSession for BrowserSession {
     }
 
     fn state_timestamp(state: &BrowserState) -> SystemTime {
-        state.timestamp
+        state.captured.timestamp
     }
 }
 
-#[derive(Debug, Clone, Deserialize)]
-struct PartialSnapshot {
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExtractorState<'a> {
+    pub errors: ExtractorErrors<'a>,
+    #[serde(serialize_with = "serialize_console")]
+    pub console: &'a [ConsoleEntry],
+    pub navigation_history: &'a NavigationHistory,
+    pub last_action: Option<&'a JsAction<String>>,
+    pub resources: Option<&'a Resources>,
+    pub media_queries: Option<&'a [MediaQuery]>,
+}
+
+fn serialize_console<S: serde::Serializer>(
+    entries: &[ConsoleEntry],
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    serializer.collect_seq(entries.iter().map(ConsoleEntry::to_json))
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExtractorErrors<'a> {
+    pub uncaught_exceptions: &'a [Exception],
+}
+
+#[derive(Debug, Deserialize)]
+pub struct PartialSnapshot {
     index: usize,
     name: Option<String>,
     value: json::Value,
     excluded: bool,
 }
 
-fn run_extractors(
-    state: Arc<BrowserState>,
-    last_action: Option<&BrowserAction>,
-) -> Result<Vec<Snapshot>> {
-    let console_entries: Vec<json::Value> = state
-        .console_entries
-        .iter()
-        .map(ConsoleEntry::to_json)
-        .collect();
-
-    let state_partial = json::json!({
-        "errors": {
-            "uncaughtExceptions": &state.exceptions,
-        },
-        "console": console_entries,
-        "navigationHistory": &state.navigation_history,
-        "lastAction": last_action.map(JsAction::<String>::from),
-        "resources": &state.resources,
-        "mediaQueries": &state.media_queries,
-    });
-
-    let partial_snapshots: Vec<PartialSnapshot> = state
-            .evaluate_function_call(
-                "(state) => __bombadilRequire('@antithesishq/bombadil').runtime.runExtractors({ ...state, document, window })",
-                vec![state_partial]
-            )
-            ?;
-
-    let time = Time::from_system_time(state.timestamp);
-    let results: Vec<Snapshot> = partial_snapshots
+pub fn snapshots(
+    partial: Vec<PartialSnapshot>,
+    timestamp: SystemTime,
+) -> Vec<Snapshot> {
+    let time = Time::from_system_time(timestamp);
+    partial
         .into_iter()
         .map(|partial| Snapshot {
             index: partial.index,
@@ -211,9 +215,33 @@ fn run_extractors(
             time,
             excluded: partial.excluded,
         })
-        .collect();
+        .collect()
+}
 
-    Ok(results)
+fn run_extractors(
+    state: Arc<BrowserState>,
+    last_action: Option<&BrowserAction>,
+) -> Result<Vec<Snapshot>> {
+    let captured = &state.captured;
+    let state_partial = json::to_value(ExtractorState {
+        errors: ExtractorErrors {
+            uncaught_exceptions: &captured.exceptions,
+        },
+        console: &captured.console_entries,
+        navigation_history: &captured.navigation_history,
+        last_action: last_action.map(JsAction::from).as_ref(),
+        resources: Some(&captured.resources),
+        media_queries: Some(&state.media_queries),
+    })?;
+
+    let partial_snapshots: Vec<PartialSnapshot> = state
+            .evaluate_function_call(
+                "(state) => __bombadilRequire('@antithesishq/bombadil').runtime.runExtractors({ ...state, document, window })",
+                vec![state_partial]
+            )
+            ?;
+
+    Ok(snapshots(partial_snapshots, captured.timestamp))
 }
 
 /// Ensure __bombadilRequire is available (wait for bundle script to execute
