@@ -127,6 +127,99 @@ process the trace with tools like `jq`.
 
 ::: browser
 
+## Running with WebDriver BiDi
+
+::: {.callout .callout-warning}
+This is experimental.
+:::
+
+By default, Bombadil uses the Chrome DevTools Protocol (CDP) to drive your
+browser. This limits you to Chrome and Chromium.
+
+With [WebDriver BiDi](https://w3c.github.io/webdriver-bidi/) you can also
+test your application in Firefox and Ladybird. For example, to run a test in
+Firefox:
+
+```bash
+bombadil bidi test --browser firefox https://example.com
+```
+
+You don't need to change your specification to use a different browser. To
+run a test in Ladybird with your own specification:
+
+```bash
+bombadil bidi test --browser ladybird https://example.com my-spec.ts
+```
+
+If you leave out `--browser`, [bombadil bidi test] runs Chrome or Chromium.
+
+Bombadil doesn't download browsers or WebDriver servers for you. Depending
+on which browser you want to use, put the following executable on your `PATH`
+or point the corresponding environment variable at it:
+
+| Browser | Executable | Environment variable |
+|---|---|---|
+| Firefox | `firefox` | `FIREFOX` |
+| Ladybird | `WebDriver` | `LADYBIRD_WEBDRIVER` |
+| Chrome or Chromium | `chromedriver` | `CHROMEDRIVER` |
+
+For Chrome and Chromium, make sure the version of ChromeDriver matches your
+browser. You can point `CHROME` at the browser executable.
+
+As with regular browser tests, you can [inspect the results][Inspecting test results]
+and [reproduce violations][Reproducing violations]. Use the same browser and
+options when reproducing a violation.
+
+### Using an existing browser
+
+If you'd prefer to start the browser yourself, use [bombadil bidi test-external].
+For instance, start Firefox with remote debugging enabled:
+
+```bash
+firefox --remote-debugging-port=9222
+```
+
+Then, in another terminal, run:
+
+```bash
+bombadil bidi test-external \
+  --remote ws://127.0.0.1:9222/session \
+  --create-target \
+  https://example.com
+```
+
+With `--create-target`, Bombadil opens a new tab and navigates to the URL
+you supplied. Without it, Bombadil uses the first available tab.
+
+You can also point `--remote` at a WebDriver server, such as
+`http://127.0.0.1:9515` for ChromeDriver.
+
+### Limitations
+
+WebDriver BiDi support varies between browsers. In particular, there are a
+few things to keep in mind:
+
+* Some keyboard actions and inserting text into cross-origin iframes require CDP.
+* Some resource usage metrics are only available in Chrome and Chromium.
+* Ladybird doesn't currently support redirecting downloads.
+* The BiDi driver doesn't yet support fuzzing campaigns or shrinking violations.
+
+You may also run into problems when navigating back and forth between pages
+containing iframes. In Firefox, history navigation can time out. In Ladybird,
+taking a screenshot during navigation can fail.
+
+In Chrome and Chromium, ChromeDriver can fail to take screenshots of pages
+restored from the back/forward cache. You can work around this by disabling
+the cache:
+
+```bash
+bombadil bidi test --browser-option=--disable-features=BackForwardCache https://example.com
+```
+
+If you don't need screenshots, you can instead use `--no-screenshots`.
+You'll still get a trace to inspect, but without images of the states visited
+during the test.
+
 ## Running with chrome-headless-shell
 
 ::: {.callout .callout-warning}

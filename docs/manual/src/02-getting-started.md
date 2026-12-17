@@ -203,6 +203,9 @@ This will run until you shut it down using <kbd>Ctrl</kbd>+<kbd>C</kbd>. Any
 property violations will be logged as errors, and with the `--output-path`
 option you will get results to inspect afterwards.
 
+By default, Bombadil runs Chrome or Chromium. If you'd like to test your
+application in Firefox or Ladybird, see [Running with WebDriver BiDi].
+
 The trace is the file `my-test`, including its screenshots. Any filename is
 accepted, but its parent directory must already exist; an existing directory
 cannot be used as the output path.
