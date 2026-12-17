@@ -17,16 +17,17 @@ fn main() -> Result<()> {
     let args = Args::parse();
     let mut root = Cli::command();
     root.build();
-    let driver = root
-        .get_subcommands()
-        .find(|command| command.get_name() == args.driver)
-        .ok_or_else(|| anyhow!("no such driver: {}", args.driver))?;
     let mut output = String::new();
-    render_commands(
-        &mut output,
-        &[root.get_name(), driver.get_name()],
-        driver,
-    )?;
+    let drivers: &[&str] = match args.driver.as_str() {
+        "browser" => &["browser", "bidi"],
+        name => &[name],
+    };
+    for name in drivers {
+        let driver = root
+            .find_subcommand(*name)
+            .ok_or_else(|| anyhow!("no such driver: {name}"))?;
+        render_commands(&mut output, &[root.get_name(), name], driver)?;
+    }
     // Top-level commands without subcommands are shared by all drivers.
     for command in root.get_subcommands() {
         if command.has_subcommands()
