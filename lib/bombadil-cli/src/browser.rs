@@ -330,7 +330,7 @@ pub struct ManagedBrowserOptions {
     pub no_sandbox: bool,
     /// Which kind of Chrome/Chromium build to run. `headless-shell`
     /// (chrome-headless-shell) controls rendering frame by frame, which
-    /// is faster but experimental, and implies `--headless`
+    /// is faster, and implies `--headless`
     #[arg(long, value_enum)]
     pub chrome_variant: Option<ChromeVariant>,
 }

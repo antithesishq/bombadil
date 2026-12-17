@@ -222,10 +222,6 @@ during the test.
 
 ## Running with chrome-headless-shell
 
-::: {.callout .callout-warning}
-This is experimental.
-:::
-
 By default, Bombadil runs a regular Chrome or Chromium. For higher throughput
 (up to 4x), consider using
 [chrome-headless-shell](https://developer.chrome.com/docs/automation-and-testing/headless-chrome-shell)
