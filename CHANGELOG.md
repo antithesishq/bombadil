@@ -1,5 +1,76 @@
 # The Bombadil Changelog
 
+## 0.9.0
+
+Breaking changes:
+
+* The `ScrollUp` and `ScrollDown` browser actions are replaced by a single
+  `Scroll` action. Specifications that produce them, or inspect them in
+  `lastAction`, need updating (#504)
+* `lastAction` in browser specifications now has the same shape as the
+  TypeScript `Action` type (#558)
+* `--allow-url` now also restricts navigation and instrumentation, not only
+  which actions are generated (#429)
+
+Major updates:
+
+* Add `bombadil bidi` for testing in Firefox, Ladybird and Chromium over WebDriver BiDi (#561, #570)
+* Add `bombadil external` and an RPC protocol for third-party drivers (#560, #564, #565)
+* Learned action weights and Quest (pending companion service offering):
+    * Pick actions by learned weights with `--weights` (#442, #459)
+    * Upload traces to Quest with `--quest-upload`, and steer runs with
+      weights it has learned (#470)
+    * Write the action template table with `--action-templates` (#437)
+    * Record per-function coverage hashes with `--coverage-components` (#434)
+* Agent skills:
+    * Add `bombadil skill` to install skills that guide coding agents (#448)
+    * Add the investigating-failures and writing-specifications skills (#451,
+      #452)
+* Stabilization:
+    * `fuzz`, `terminal` and chrome-headless-shell are no longer marked as
+      experimental (#557, #571)
+
+Minor updates:
+
+* Browser:
+    * Add `Hover` action (#427)
+    * Add modifiers to `PressKey` (#456)
+    * Scroll inner containers by default (#497)
+    * Expose media queries in state (#440)
+    * Resolve coverage blocks through source maps (#432)
+    * Report coverage to an Antithesis module per script (#555)
+    * Bypass service workers (#428)
+    * Keep generated element ids out of fingerprints (#425)
+    * Decode screencast frames once and gate on monotonic frame time (#525)
+    * Pipeline `PressKey` CDP events (#524)
+    * Edge coverage is no longer reported to Antithesis, block coverage is
+      reported instead (#460)
+* Terminal:
+    * Add `Wait` action (#545)
+* General:
+    * Shorter and plainer default typed text (#556)
+    * Omit excluded snapshots from JSON trace export with `--drop-excluded` (#443)
+    * Log failed fuzzer runs at error level (#424)
+    * Give every specification export a documentation comment (#547)
+
+Bug fixes:
+
+* Let Chromium pick the remote debugging port, avoiding collisions in parallel runs (#540)
+* Populate `state.scrollback` in terminal driver (#481)
+* Replay and shrink consecutive waits by their recorded duration (#543, #544, #567)
+
+Internal:
+
+* Upgrade to Chromium 158 and regenerate the CDP protocol (#511, #512)
+* Update deprecated Nix methods (#517)
+* State key tiers in specifications (#430)
+* Split picking an action from `on_new_state` in the runner (#562)
+* Style while writing instead of building strings (#532)
+* Drop retryable write counter in CDP (#458)
+* Allow more stale screencast screenshots in tests (#559)
+* Add hegel and hegel-review skills for agents, drop `CLAUDE.md` symlink (#529, #530)
+* Explain how to run the Wikipedia example (#569)
+
 ## 0.8.1
 
 Minor updates:
