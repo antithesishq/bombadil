@@ -3,26 +3,48 @@ source: lib/bombadil-browser/src/instrumentation/html.rs
 expression: output.snapshot()
 ---
 <!DOCTYPE html><html><head>
-<script>globalThis.__bombadil__ = globalThis.__bombadil__ || {
-	hits: new globalThis.Set(),
-	hits_cache: new globalThis.Int32Array(65536).fill(-1)
-};
+<script>globalThis.__bombadil__ = typeof globalThis.__bombadil__?.h === "function" ? globalThis.__bombadil__ : (() => {
+	const hits = new globalThis.Set();
+	const hits_cache = new globalThis.Int32Array(65536).fill(-1);
+	return {
+		hits,
+		hits_cache,
+		h(id) {
+			const slot = id % 65536;
+			if (hits_cache[slot] !== id) {
+				hits_cache[slot] = id;
+				hits.add(id);
+			}
+		}
+	};
+})();
 if (a) {
-	__bombadil__.hits_cache[16989] === 488063581 || (__bombadil__.hits_cache[16989] = 488063581, __bombadil__.hits.add(488063581));
+	__bombadil__.h(488063581);
 } else {
-	__bombadil__.hits_cache[24510] === 114450366 || (__bombadil__.hits_cache[24510] = 114450366, __bombadil__.hits.add(114450366));
+	__bombadil__.h(114450366);
 }
 </script>
 <script src="/app.js"></script>
 <script type="application/json">{"if": true}</script>
 </head>
 <body>
-<script type="module">globalThis.__bombadil__ = globalThis.__bombadil__ || {
-	hits: new globalThis.Set(),
-	hits_cache: new globalThis.Int32Array(65536).fill(-1)
-};
+<script type="module">globalThis.__bombadil__ = typeof globalThis.__bombadil__?.h === "function" ? globalThis.__bombadil__ : (() => {
+	const hits = new globalThis.Set();
+	const hits_cache = new globalThis.Int32Array(65536).fill(-1);
+	return {
+		hits,
+		hits_cache,
+		h(id) {
+			const slot = id % 65536;
+			if (hits_cache[slot] !== id) {
+				hits_cache[slot] = id;
+				hits.add(id);
+			}
+		}
+	};
+})();
 export function example(a) {
-	return a ? (__bombadil__.hits_cache[31960] === 1391230168 || (__bombadil__.hits_cache[31960] = 1391230168, __bombadil__.hits.add(1391230168)), 1) : (__bombadil__.hits_cache[20922] === 1228362170 || (__bombadil__.hits_cache[20922] = 1228362170, __bombadil__.hits.add(1228362170)), 2);
+	return a ? (__bombadil__.h(1391230168), 1) : (__bombadil__.h(1228362170), 2);
 }
 </script>
 
