@@ -31,42 +31,45 @@ pub fn instrument_js_coverage(
     blocks: BlockRegistry,
     origin: Url,
 ) -> Result<mpmc::Receiver<anyhow::Error>> {
-    connection
-        .send(
-            fetch::EnableParams::builder()
-                .pattern(
-                    fetch::RequestPattern::builder()
-                        .request_stage(fetch::RequestStage::Response)
-                        .resource_type(network::ResourceType::Script)
-                        .build(),
-                )
-                .pattern(
-                    fetch::RequestPattern::builder()
-                        .request_stage(fetch::RequestStage::Request)
-                        .resource_type(network::ResourceType::Document)
-                        .build(),
-                )
-                .pattern(
-                    fetch::RequestPattern::builder()
-                        .request_stage(fetch::RequestStage::Response)
-                        .resource_type(network::ResourceType::Document)
-                        .build(),
-                )
+    if !config.instrument_files && !config.instrument_inline {
+        bail!("instrument_js_coverage called with instrumentation disabled");
+    }
+    // Navigations are paused before they are sent, so that ones to disallowed
+    // URLs can be blocked.
+    let mut enable_builder = fetch::EnableParams::builder().pattern(
+        fetch::RequestPattern::builder()
+            .request_stage(fetch::RequestStage::Request)
+            .resource_type(network::ResourceType::Document)
+            .build(),
+    );
+    if config.instrument_files {
+        enable_builder = enable_builder.pattern(
+            fetch::RequestPattern::builder()
+                .request_stage(fetch::RequestStage::Response)
+                .resource_type(network::ResourceType::Script)
                 .build(),
-            Some(session_id),
-        )
+        );
+    }
+    if config.instrument_inline {
+        enable_builder = enable_builder.pattern(
+            fetch::RequestPattern::builder()
+                .request_stage(fetch::RequestStage::Response)
+                .resource_type(network::ResourceType::Document)
+                .build(),
+        );
+    }
+    connection
+        .send(enable_builder.build(), Some(session_id))
         .context("failed enabling request interception")?;
 
     // A service worker answers requests before Fetch interception sees them, so
     // its scripts would run uninstrumented.
-    if config.instrument_files || config.instrument_inline {
-        connection
-            .send(
-                network::SetBypassServiceWorkerParams::new(true),
-                Some(session_id),
-            )
-            .context("failed bypassing service workers")?;
-    }
+    connection
+        .send(
+            network::SetBypassServiceWorkerParams::new(true),
+            Some(session_id),
+        )
+        .context("failed bypassing service workers")?;
 
     let events = connection.events.subscribe::<fetch::EventRequestPaused>();
 
@@ -191,40 +194,27 @@ pub fn instrument_js_coverage(
             let body_instrumented = if event.resource_type
                 == network::ResourceType::Script
             {
-                if !config.instrument_files {
-                    log::debug!(
-                        "skipping script file (disabled): {}",
-                        event.request.url
-                    );
-                    body.clone()
-                } else {
-                    // Block IDs depend on the map, so wait for the map before
-                    // instrumenting.
-                    if source_mapping_url(&body).is_some() {
-                        return Ok(Some(ScriptAwaitingMap {
-                            url,
-                            source_id,
-                            text: body,
-                            etag,
-                        }));
-                    }
-                    let instrumented =
-                        instrument_script(source_id, &body, None)?;
-                    blocks.register(instrumented.blocks);
-                    instrumented.text
+                // Block IDs depend on the map, so wait for the map before
+                // instrumenting.
+                if source_mapping_url(&body).is_some() {
+                    return Ok(Some(ScriptAwaitingMap {
+                        url,
+                        source_id,
+                        text: body,
+                        etag,
+                    }));
                 }
+                let instrumented =
+                    instrument_script(source_id, &body, None)?;
+                blocks.register(instrumented.blocks);
+                instrumented.text
             } else if is_html_document {
-                if config.instrument_inline {
-                    let instrumented =
-                        instrumentation::html::instrument_inline_scripts(
-                            source_id, &body,
-                        )?;
-                    blocks.register(instrumented.blocks);
-                    instrumented.text
-                } else {
-                    log::debug!("skipping inline scripts (disabled)");
-                    body.clone()
-                }
+                let instrumented =
+                    instrumentation::html::instrument_inline_scripts(
+                        source_id, &body,
+                    )?;
+                blocks.register(instrumented.blocks);
+                instrumented.text
             } else if is_document {
                 // Non-HTML documents (XML, PDF, etc.) are passed
                 // through without instrumentation.
