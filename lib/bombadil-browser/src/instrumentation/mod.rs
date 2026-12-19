@@ -134,11 +134,13 @@ pub struct BlockRegistry {
     scripts: Arc<Scripts>,
 }
 
-/// A script or HTML document as served: its URL and a hash of its body.
+/// A script or HTML document as served.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct ScriptKey {
     pub source_id: SourceId,
-    pub body_hash: u64,
+    /// A hash of the body, or of what pins the body without reading it, such
+    /// as the full URL and a strong `ETag`.
+    pub content: u64,
 }
 
 /// A large bundle is tens of megabytes once instrumented and encoded.
@@ -1058,7 +1060,7 @@ mod tests {
     fn script_key(script: u8) -> ScriptKey {
         ScriptKey {
             source_id: SourceId(format!("/{script}.js").into()),
-            body_hash: u64::from(script),
+            content: u64::from(script),
         }
     }
 

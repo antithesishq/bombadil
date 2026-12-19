@@ -152,6 +152,52 @@ pub fn instrument_js_coverage(
                 return continue_request(event).map(|()| None);
             }
 
+            let source_id = blocks.source_id(&url, &origin);
+            let original_etag = event
+                .response_headers
+                .iter()
+                .flatten()
+                .find(|h| h.name.eq_ignore_ascii_case("etag"))
+                .map(|h| h.value.as_str());
+            let authorized = event
+                .request
+                .headers
+                .inner()
+                .as_object()
+                .is_some_and(|headers| {
+                    headers
+                        .keys()
+                        .any(|name| name.eq_ignore_ascii_case("authorization"))
+                });
+            let pinned = if event.resource_type == network::ResourceType::Script
+            {
+                event.response_headers.as_deref().and_then(|headers| {
+                    pinned_content(&event.request.url, authorized, headers)
+                })
+            } else {
+                None
+            };
+            let key = |content: &[u8]| ScriptKey {
+                source_id: source_id.clone(),
+                content: stdx::hash::fnv1a64(content.iter().copied()),
+            };
+            // Only scripts and HTML documents are instrumented, so a script
+            // found here is one of them.
+            let fulfill_instrumented = |content: &[u8]| -> Result<bool> {
+                let Some(encoded) = blocks.instrumented(&key(content)) else {
+                    return Ok(false);
+                };
+                let etag = content_etag(original_etag, content);
+                fulfill_request(&connection, &session_id, event, &encoded, etag)?;
+                Ok(true)
+            };
+            if let Some(pinned) = &pinned
+                && fulfill_instrumented(pinned.as_bytes())?
+            {
+                log::debug!("fulfilled {url} without reading its body");
+                return Ok(None);
+            }
+
             let body_response = connection
                 .send(
                     fetch::GetResponseBodyParams::builder()
@@ -166,25 +212,13 @@ pub fn instrument_js_coverage(
                     Some(&session_id),
                 )
                 .context("failed getting response body")?;
-
-            let source_id = blocks.source_id(&url, &origin);
-            let original = event
-                .response_headers
-                .iter()
-                .flatten()
-                .find(|h| h.name.eq_ignore_ascii_case("etag"));
             let raw_body = body_response.body.as_bytes();
-            let etag = content_etag(original.map(|h| h.value.as_str()), raw_body);
-            let key = ScriptKey {
-                source_id: source_id.clone(),
-                body_hash: stdx::hash::fnv1a64(raw_body.iter().copied()),
-            };
-            // Only scripts and HTML documents are instrumented, so a body
-            // found here is one of them.
-            if let Some(encoded) = blocks.instrumented(&key) {
-                fulfill_request(&connection, &session_id, event, &encoded, etag)?;
+            let content = pinned.as_deref().map_or(raw_body, str::as_bytes);
+            if pinned.is_none() && fulfill_instrumented(content)? {
                 return Ok(None);
             }
+            let etag = content_etag(original_etag, content);
+            let key = key(content);
 
             let body = if body_response.base64_encoded {
                 String::from_utf8(BASE64_STANDARD.decode(raw_body)?)?
@@ -680,6 +714,48 @@ pub fn is_html_content_type(content_type: &str) -> bool {
     })
 }
 
+/// What pins a script's body without reading it: its full URL with a strong
+/// `ETag`, or with `Cache-Control: immutable`. `None` when the body could
+/// differ between requests for the same URL, or the server asks not to reuse
+/// it.
+fn pinned_content(
+    url: &str,
+    authorized: bool,
+    headers: &[fetch::HeaderEntry],
+) -> Option<String> {
+    let header = |name: &str| {
+        headers
+            .iter()
+            .find(|header| header.name.eq_ignore_ascii_case(name))
+            .map(|header| header.value.trim())
+    };
+    let vary = header("vary").unwrap_or_default().to_ascii_lowercase();
+    if ["*", "cookie", "authorization"]
+        .iter()
+        .any(|name| vary.contains(name))
+    {
+        return None;
+    }
+    let cache_control = header("cache-control")
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    if ["no-store", "no-cache", "private"]
+        .iter()
+        .any(|directive| cache_control.contains(directive))
+        || (authorized && !cache_control.contains("public"))
+    {
+        return None;
+    }
+    if let Some(etag) = header("etag")
+        .filter(|etag| !etag.is_empty() && !etag.starts_with("W/"))
+    {
+        return Some(format!("{url} {etag}"));
+    }
+    cache_control
+        .contains("immutable")
+        .then(|| format!("{url} immutable"))
+}
+
 /// A hash of the original ETag, or of the body when there is none, so the
 /// browser revalidates when content changes.
 pub fn content_etag(original_etag: Option<&str>, body: &[u8]) -> String {
@@ -833,5 +909,108 @@ mod tests {
             ),
             Interception::Instrument
         );
+    }
+
+    #[derive(Debug)]
+    struct ScriptResponse {
+        url: &'static str,
+        authorized: bool,
+        etag: Option<&'static str>,
+        cache_control: Vec<&'static str>,
+        vary: Option<&'static str>,
+    }
+
+    impl ScriptResponse {
+        fn headers(&self) -> Vec<fetch::HeaderEntry> {
+            let header = |name: &str, value: String| fetch::HeaderEntry {
+                name: name.to_string(),
+                value,
+            };
+            let mut headers = Vec::new();
+            if let Some(etag) = self.etag {
+                headers.push(header("ETag", etag.to_string()));
+            }
+            if !self.cache_control.is_empty() {
+                headers.push(header(
+                    "cache-control",
+                    self.cache_control.join(", "),
+                ));
+            }
+            if let Some(vary) = self.vary {
+                headers.push(header("Vary", vary.to_string()));
+            }
+            headers
+        }
+
+        fn strong_etag(&self) -> Option<&'static str> {
+            self.etag.filter(|etag| etag.starts_with('"'))
+        }
+
+        fn pinned(&self) -> Option<String> {
+            pinned_content(self.url, self.authorized, &self.headers())
+        }
+    }
+
+    const SCRIPT_URLS: &[&str] =
+        &["https://app.test/a.js", "https://app.test/a.js?v=2"];
+    const ETAGS: &[&str] = &["\"a\"", "\"b\"", "W/\"a\"", ""];
+
+    #[hegel::composite]
+    fn script_responses(tc: &TestCase) -> ScriptResponse {
+        let directives = [
+            "public",
+            "private",
+            "immutable",
+            "no-cache",
+            "no-store",
+            "max-age=31536000",
+        ];
+        let varies = ["Accept-Encoding", "Cookie", "*", "Authorization"];
+        ScriptResponse {
+            url: tc.draw_silent(sampled_from(SCRIPT_URLS)),
+            authorized: tc.draw_silent(booleans()),
+            etag: tc.draw_silent(optional(sampled_from(ETAGS))),
+            cache_control: tc.draw_silent(
+                vecs(sampled_from(directives.as_slice())).max_size(3),
+            ),
+            vary: tc.draw_silent(optional(sampled_from(varies.as_slice()))),
+        }
+    }
+
+    #[hegel::test(test_cases = 1000)]
+    fn test_responses_with_one_pin_have_one_url_and_etag(tc: TestCase) {
+        let first = tc.draw(script_responses().print_as_debug());
+        // The same response headers but for the URL and ETag, so that both
+        // are often pinned.
+        let second = ScriptResponse {
+            url: tc.draw(sampled_from(SCRIPT_URLS)),
+            etag: tc.draw(optional(sampled_from(ETAGS))),
+            cache_control: first.cache_control.clone(),
+            ..first
+        };
+        if let (Some(first_pin), Some(second_pin)) =
+            (first.pinned(), second.pinned())
+            && first_pin == second_pin
+        {
+            assert_eq!(first.url, second.url);
+            assert_eq!(first.strong_etag(), second.strong_etag());
+        }
+    }
+
+    #[hegel::test]
+    fn test_responses_that_may_differ_are_not_pinned(tc: TestCase) {
+        let response = tc.draw(script_responses().print_as_debug());
+        let directive = |name| response.cache_control.contains(&name);
+        let may_differ = ["Cookie", "*", "Authorization"]
+            .iter()
+            .any(|vary| response.vary == Some(vary))
+            || directive("private")
+            || directive("no-cache")
+            || directive("no-store")
+            || (response.authorized && !directive("public"))
+            || (response.strong_etag().is_none() && !directive("immutable"));
+        if may_differ {
+            assert_eq!(response.pinned(), None);
+        }
     }
 }
