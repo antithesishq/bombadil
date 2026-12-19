@@ -20,7 +20,9 @@ jobs:
     outputs:
       changelog: ${{ steps.changelog.outputs.notes }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
       - name: Verify tag matches Cargo.toml version
         run: |
           cargo_version=$(grep '^version' Cargo.toml | head -1 | sed 's/.*"\(.*\)"/\1/')
@@ -49,7 +51,7 @@ jobs:
     name: Build (x86_64-linux)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: ./.github/actions/setup-nix
         with:
           scope: build-x86_64-linux
@@ -57,7 +59,7 @@ jobs:
       - name: Build package
         run: nix build .#default
       - name: Upload binary
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: bombadil-x86_64-linux
           path: result/bin/bombadil
@@ -66,7 +68,7 @@ jobs:
     name: Build (aarch64-linux)
     runs-on: ubuntu-24.04-arm
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: ./.github/actions/setup-nix
         with:
           scope: build-aarch64-linux
@@ -74,7 +76,7 @@ jobs:
       - name: Build package
         run: nix build .#default
       - name: Upload binary
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: bombadil-aarch64-linux
           path: result/bin/bombadil
@@ -84,7 +86,7 @@ jobs:
     runs-on: macos-15-xlarge
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: ./.github/actions/setup-nix
         with:
           scope: build-aarch64-darwin
@@ -92,7 +94,7 @@ jobs:
       - name: Build package
         run: nix build .#default
       - name: Upload binary
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: bombadil-aarch64-darwin
           path: result/bin/bombadil
@@ -101,14 +103,14 @@ jobs:
     name: Build Docker image
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: ./.github/actions/setup-nix
         with:
           scope: docker
           cachix-auth-token: ${{ secrets.CACHIX_AUTH_TOKEN }}
       - run: nix build .#docker -o bombadil-docker-image.tar.gz
       - name: Upload package artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: bombadil-docker-image
           path: bombadil-docker-image.tar.gz
@@ -117,7 +119,7 @@ jobs:
     name: Check (fmt)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: ./.github/actions/setup-nix
         with:
           scope: check-fmt
@@ -128,7 +130,7 @@ jobs:
     name: Check (clippy)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: ./.github/actions/setup-nix
         with:
           scope: check-clippy
@@ -148,7 +150,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: ./.github/actions/setup-nix
         with:
           scope: check-tests-unit-${{ matrix.system }}
@@ -168,7 +170,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: ./.github/actions/setup-nix
         with:
           scope: check-tests-browser-${{ matrix.system }}
@@ -204,7 +206,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: ./.github/actions/setup-nix
         with:
           scope: check-tests-exit-codes-${{ matrix.system }}
@@ -216,7 +218,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: ./.github/actions/setup-nix
         with:
           scope: check-tests-browser-headless-shell-x86_64-linux
@@ -226,7 +228,7 @@ jobs:
   build-npm-package:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: ./.github/actions/setup-nix
         with:
           scope: npm-package
@@ -240,7 +242,7 @@ jobs:
       - name: Create package tarball
         run: tar -czf bombadil-npm-package.tar.gz -C npm-pkg-dist .
       - name: Upload package artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: bombadil-npm-package
           path: bombadil-npm-package.tar.gz
@@ -248,7 +250,7 @@ jobs:
   build-manual:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: ./.github/actions/setup-nix
         with:
           scope: manual
@@ -258,12 +260,12 @@ jobs:
       - name: Create manual archive
         run: tar -czf bombadil-manual.tar.gz -C result .
       - name: Upload manual artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: bombadil-manual
           path: bombadil-manual.tar.gz
       - name: Upload manual for GitHub Pages
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: manual-pages
           path: result/
@@ -277,13 +279,15 @@ jobs:
         mode: [managed, external-create-target, external-attach]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
       - uses: browser-actions/setup-chrome@c785b87e244131f27c9f19c1a33e2ead956ab7ce # v1.7.3
         id: setup-chrome
         with:
           chrome-version: stable
       - run: echo "CHROME=${{ steps.setup-chrome.outputs.chrome-path }}" >> $GITHUB_ENV
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: bombadil-x86_64-linux
       - name: Generate report
@@ -343,7 +347,7 @@ jobs:
           esac
       - name: Upload inspect test output
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: inspect-test-output-${{ matrix.mode }}
           path: inspect-test-output/
@@ -362,7 +366,9 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
       - uses: browser-actions/setup-chrome@c785b87e244131f27c9f19c1a33e2ead956ab7ce # v1.7.3
         id: setup-chrome
         if: runner.os == 'Linux'
@@ -370,7 +376,7 @@ jobs:
           chrome-version: stable
       - if: runner.os == 'Linux'
         run: echo "CHROME=${{ steps.setup-chrome.outputs.chrome-path }}" >> $GITHUB_ENV
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: ${{ matrix.artifact }}
       - name: Fuzz a page without violations
@@ -427,7 +433,7 @@ jobs:
           ./bombadil trace "$trace" | grep violated
       - name: Upload fuzz test output
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: fuzz-test-output-${{ matrix.os }}
           path: fuzz-test-output/
@@ -445,8 +451,10 @@ jobs:
             artifact: bombadil-aarch64-darwin
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: ${{ matrix.artifact }}
       - name: Test binary runs
@@ -476,7 +484,7 @@ jobs:
           ./bombadil trace terminal-test-output --state "$((states - 1))" --screen
       - name: Upload terminal test output
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: terminal-test-output-${{ matrix.os }}
           path: terminal-test-output
@@ -486,8 +494,10 @@ jobs:
     needs: build-docker
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: bombadil-docker-image
       - name: Load Docker image
@@ -524,7 +534,7 @@ jobs:
             trace /output/trace.bin
       - name: Upload docker smoke test output
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: docker-smoke-output
           path: docker-smoke-output/
@@ -543,13 +553,13 @@ jobs:
             binary: bombadil-darwin-arm64
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: bombadil-npm-package
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: ${{ matrix.artifact }}
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "24"
       - name: Test npm package end to end
@@ -589,7 +599,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           path: artifacts
       - name: Prepare release binaries
@@ -627,14 +637,14 @@ jobs:
     permissions:
       id-token: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           path: artifacts
       - name: Extract npm package
         run: |
           mkdir -p pkg
           tar -xzf artifacts/bombadil-npm-package/bombadil-npm-package.tar.gz -C pkg
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "24"
       - name: Bundle binaries
@@ -666,7 +676,7 @@ jobs:
         with:
           username: antithesishq
           password: ${{ steps.docker_oidc.outputs.token }}
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: bombadil-docker-image
           path: bombadil-docker-image
@@ -691,7 +701,7 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - name: Download manual pages
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: manual-pages
           path: manual
@@ -706,12 +716,12 @@ jobs:
           - Terminal driver: terminal/bombadil-manual.txt
           EOF
       - name: Upload to GitHub Pages
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
         with:
           path: manual
       - name: Deploy to GitHub Pages
         id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4
 
   all-checks-passed:
     if: always()
