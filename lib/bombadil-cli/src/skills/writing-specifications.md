@@ -3,9 +3,23 @@
 Translate the application's contract into general properties, not fixed test
 scripts. Let generators supply the actions and their input values; a
 specification that types hand-written values in a set order is a unit test,
-not a fuzzing campaign. Read existing specifications and the installed
-TypeScript definitions before writing new ones. Use the project's
-`@antithesishq/bombadil` package.
+not a fuzzing campaign. Read existing specifications before writing new ones.
+Use the project's `@antithesishq/bombadil` package.
+
+This guide covers how to write a specification. For what the API offers, ask
+the executable; its answers come from the package's own documentation
+comments, for the version you run:
+
+```sh
+bombadil api list
+bombadil api describe ActionTemplate --module browser
+bombadil api describe eventually
+```
+
+`list` prints every module with its exports. `describe` prints an export's
+documentation and declaration; given a name that is not an export, such as
+`TypeText`, it prints the declarations that mention it. Look a name up before
+using it, and do not guess a parameter's shape.
 
 Ground every property in evidence: documentation, visible UI text and labels,
 existing tests, and invariants the code itself asserts. An ordinary
@@ -117,10 +131,9 @@ the application, not to avoid a violation.
 
 Text parameters in an action template take a string generator, not a string,
 and numeric parameters take a `[min, max]` range. Bombadil draws a new value
-each time it picks the action. Read the installed `@antithesishq/bombadil`
-`.d.ts` definitions (or the manual's TypeScript reference) for the full set of
-browser and terminal actions, string generators (`StringGenerator`), and
-`CharSet` helpers rather than guessing shapes.
+each time it picks the action. `bombadil api describe StringGenerator` lists
+the generators, and `bombadil api describe CharSet` shows how to build a
+character set. The two drivers place the generator differently:
 
 ```typescript
 // Browser: the generator goes under `text`.

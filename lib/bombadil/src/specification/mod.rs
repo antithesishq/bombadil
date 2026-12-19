@@ -4,6 +4,7 @@ pub mod domain;
 pub mod extract;
 pub mod generators;
 pub mod js;
+pub mod reference;
 pub mod resolver;
 pub mod result;
 pub mod snapshots;
