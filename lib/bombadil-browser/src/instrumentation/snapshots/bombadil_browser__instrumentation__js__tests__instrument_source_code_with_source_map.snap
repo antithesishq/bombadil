@@ -2,21 +2,32 @@
 source: lib/bombadil-browser/src/instrumentation/js.rs
 expression: "instrument_with(bundle, SourceType::unambiguous(),\nSome(&source_map)).snapshot()"
 ---
-globalThis.__bombadil__ = globalThis.__bombadil__ || {
-	hits: new globalThis.Set(),
-	hits_cache: new globalThis.Int32Array(65536).fill(-1)
-};
+globalThis.__bombadil__ = typeof globalThis.__bombadil__?.h === "function" ? globalThis.__bombadil__ : (() => {
+	const hits = new globalThis.Set();
+	const hits_cache = new globalThis.Int32Array(65536).fill(-1);
+	return {
+		hits,
+		hits_cache,
+		h(id) {
+			const slot = id % 65536;
+			if (hits_cache[slot] !== id) {
+				hits_cache[slot] = id;
+				hits.add(id);
+			}
+		}
+	};
+})();
 (() => {
-	var x = self.x ? (__bombadil__.hits_cache[53625] === 225366393 || (__bombadil__.hits_cache[53625] = 225366393, __bombadil__.hits.add(225366393)), 1) : (__bombadil__.hits_cache[44442] === 459648410 || (__bombadil__.hits_cache[44442] = 459648410, __bombadil__.hits.add(459648410)), 0);
+	var x = self.x ? (__bombadil__.h(225366393), 1) : (__bombadil__.h(459648410), 0);
 	function t(n) {
-		return n > 1 ? (__bombadil__.hits_cache[63559] === 807008327 || (__bombadil__.hits_cache[63559] = 807008327, __bombadil__.hits.add(807008327)), "clicks") : (__bombadil__.hits_cache[50628] === 447268292 || (__bombadil__.hits_cache[50628] = 447268292, __bombadil__.hits.add(447268292)), "click");
+		return n > 1 ? (__bombadil__.h(807008327), "clicks") : (__bombadil__.h(447268292), "click");
 	}
 	var e = { o: function(n) {
 		if (n) {
-			__bombadil__.hits_cache[24843] === 289890571 || (__bombadil__.hits_cache[24843] = 289890571, __bombadil__.hits.add(289890571));
+			__bombadil__.h(289890571);
 			t(n);
 		} else {
-			__bombadil__.hits_cache[24200] === 721510024 || (__bombadil__.hits_cache[24200] = 721510024, __bombadil__.hits.add(721510024));
+			__bombadil__.h(721510024);
 		}
 	} };
 	e.o(x);
