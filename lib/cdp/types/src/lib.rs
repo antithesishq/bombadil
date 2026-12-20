@@ -10,21 +10,22 @@ pub type MethodId = Cow<'static, str>;
 
 /// A Request sent by the client, identified by the `id`
 ///
-/// It borrows its parameters so that they are written straight into the
-/// frame. Some, such as a fulfilled response body, are tens of megabytes.
+/// It holds the command itself so that its parameters are written straight
+/// into the frame. Some, such as a fulfilled response body, are tens of
+/// megabytes.
 #[derive(Serialize, Debug)]
-pub struct MethodCall<'a, T> {
+pub struct MethodCall<T> {
     /// Identifier for this method call
     ///
     /// [`MethodCall`] id's must be unique for every session
     pub id: CallId,
     /// The method identifier
-    pub method: &'a str,
+    pub method: MethodId,
     /// The CDP session id of any
     #[serde(rename = "sessionId", skip_serializing_if = "Option::is_none")]
-    pub session_id: Option<&'a str>,
+    pub session_id: Option<String>,
     /// The payload of the request
-    pub params: &'a T,
+    pub params: T,
 }
 
 /// Identifier for a request send to the chromium server
