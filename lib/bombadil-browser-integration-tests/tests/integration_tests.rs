@@ -481,6 +481,11 @@ impl<'a> BrowserIntegrationTest<'a> {
                     ([(header::ETAG, "\"script\""), (header::CACHE_CONTROL, "no-cache"), (header::CONTENT_TYPE, "text/javascript")],
                         "document.querySelector('button').onclick = () => { if (window.compressed) { document.title = window.compressed; } };").into_response()
                 }))
+                // No Cache-Control, so the browser loads it again on reload.
+                .route("/pinned.js", get(|| async {
+                    ([(header::ETAG, "\"pinned\""), (header::CONTENT_TYPE, "text/javascript")],
+                        "document.querySelector('button').onclick = () => { if (document.title !== 'pinned') { document.title = 'pinned'; } };")
+                }))
                 .route("/test-file", get(download_testfile))
                 .route("/downloaded", get(move || async move {
                     std::fs::read_dir(downloads).unwrap()
@@ -1115,6 +1120,22 @@ import { clicks, lastAction } from "@antithesishq/bombadil/browser/defaults/acti
 const title = extract(s => s.document.title);
 export const reloadThenClick = actions(() => lastAction.current === null ? ["Reload"] : clicks.generate());
 export const ran = eventually(() => title.current === "decoded");
+"#).run();
+}
+
+#[test]
+fn test_script_pinned_by_etag_after_reload() {
+    BrowserIntegrationTest::new("pinned")
+        .expect_definite()
+        .expect_blocks_hit()
+        .time_limit(Duration::from_secs(10))
+        .specification(r#"
+import { eventually } from "@antithesishq/bombadil";
+import { actions, extract } from "@antithesishq/bombadil/browser";
+import { clicks, lastAction } from "@antithesishq/bombadil/browser/defaults/actions";
+const title = extract(s => s.document.title);
+export const reloadThenClick = actions(() => lastAction.current === null ? ["Reload"] : clicks.generate());
+export const ran = eventually(() => title.current === "pinned");
 "#).run();
 }
 
