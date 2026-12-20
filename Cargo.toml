@@ -106,7 +106,6 @@ zerocopy = { version = "0.8.57", features = ["derive"] }
 zstd = { version = "0.13.3", default-features = false }
 
 [profile.release]
-opt-level = "z"
 lto = true
 codegen-units = 1
 strip = true
