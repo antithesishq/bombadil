@@ -4,13 +4,11 @@ use std::fmt;
 use std::sync::Arc;
 
 use const_format::formatcp;
-use oxc::ast::ast::{
-    AssignmentOperator, AssignmentTarget, Expression, Statement,
-};
-use oxc::codegen::Codegen;
+use oxc::ast::ast::{AssignmentTarget, Expression, Statement};
+use oxc::codegen::{Codegen, CodegenOptions};
 use oxc::semantic::SemanticBuilder;
 use oxc::{
-    allocator::{Allocator, CloneIn, TakeIn},
+    allocator::{Allocator, TakeIn},
     ast::ast::{self},
     parser::Parser,
     span::{GetSpan, SPAN, SourceType, Span},
@@ -55,17 +53,36 @@ pub const NAMESPACE: &str = "__bombadil__";
 /// The ids of the blocks run since the last state capture.
 pub const HITS: &str = "hits";
 /// The id last added to the hits, per slot (the id modulo the size), or -1.
-/// A block that finds its own id there skips the set: a loop pays a typed
-/// array read per iteration instead of a hash insert. Whoever clears the
-/// hits has to fill this with -1 as well.
+/// A hit whose id is already there skips the set: a loop pays a typed array
+/// read per iteration instead of a hash insert. Whoever clears the hits has
+/// to fill this with -1 as well.
 pub const HITS_CACHE: &str = "hits_cache";
-pub const HITS_CACHE_SIZE: usize = 64 * 1024;
+const HITS_CACHE_SIZE: usize = 64 * 1024;
+
+/// The function each block calls with its id. A call instead of the inline
+/// cache check keeps instrumented bundles small, which makes them faster to
+/// send and to compile, and optimized code inlines it.
+const HIT: &str = "h";
 
 const PRELUDE: &str = formatcp!(
-    "globalThis.{NAMESPACE} = globalThis.{NAMESPACE} || {{
-        {HITS}: new globalThis.Set(),
-        {HITS_CACHE}: new globalThis.Int32Array({HITS_CACHE_SIZE}).fill(-1),
-    }};"
+    // A page instrumented by an older version has the namespace without the
+    // function. Its scripts only use the hits and their cache, which the new
+    // namespace has too.
+    "globalThis.{NAMESPACE} = typeof globalThis.{NAMESPACE}?.{HIT} === \"function\" ? globalThis.{NAMESPACE} : (() => {{
+        const {HITS} = new globalThis.Set();
+        const {HITS_CACHE} = new globalThis.Int32Array({HITS_CACHE_SIZE}).fill(-1);
+        return {{
+            {HITS},
+            {HITS_CACHE},
+            {HIT}(id) {{
+                const slot = id % {HITS_CACHE_SIZE};
+                if ({HITS_CACHE}[slot] !== id) {{
+                    {HITS_CACHE}[slot] = id;
+                    {HITS}.add(id);
+                }}
+            }},
+        }};
+    }})();"
 );
 
 /// With a `source_map`, a block that the map resolves to an original source
@@ -90,10 +107,24 @@ pub fn instrument_source_code(
     let prelude = parse(&allocator, PRELUDE, source_type)?;
     program.body.splice(0..0, prelude.body);
 
+    // Pretty-printing a minified bundle grows it by a fifth, and the whole
+    // text is sent to the browser as base64. Readable scripts stay readable,
+    // so stack traces in them still point at sensible lines.
+    let options = if is_minified(source_text) {
+        CodegenOptions::minify()
+    } else {
+        CodegenOptions::default()
+    };
     Ok(Instrumented {
-        text: Codegen::new().build(&program).code,
+        text: Codegen::new().with_options(options).build(&program).code,
         blocks,
     })
+}
+
+/// A large script with an average line length above 200 bytes.
+fn is_minified(source_text: &str) -> bool {
+    let lines = source_text.bytes().filter(|&byte| byte == b'\n').count() + 1;
+    source_text.len() > 4096 && source_text.len() / lines > 200
 }
 
 fn parse<'a>(
@@ -632,46 +663,14 @@ impl Instrumenter<'_> {
         ctx: &mut TraverseCtx<'b, ()>,
         span: Span,
     ) -> Expression<'b> {
-        let antithesis_member = |name: &'static str| -> Expression {
+        let id = self.new_block(span);
+        ctx.ast.expression_call(
+            SPAN,
             ctx.ast
                 .member_expression_static(
                     SPAN,
                     ctx.ast.expression_identifier(SPAN, NAMESPACE),
-                    ctx.ast.identifier_name(SPAN, name),
-                    false,
-                )
-                .into()
-        };
-
-        let id = self.new_block(span);
-
-        let branch_id = ctx.ast.expression_numeric_literal(
-            SPAN,
-            id as f64,
-            None,
-            ast::NumberBase::Decimal,
-        );
-
-        let hits_cache_slot = || {
-            ctx.ast.alloc_computed_member_expression(
-                SPAN,
-                antithesis_member(HITS_CACHE),
-                ctx.ast.expression_numeric_literal(
-                    SPAN,
-                    (id as usize % HITS_CACHE_SIZE) as f64,
-                    None,
-                    ast::NumberBase::Decimal,
-                ),
-                false,
-            )
-        };
-        let hit_add = ctx.ast.expression_call(
-            SPAN,
-            ctx.ast
-                .member_expression_static(
-                    SPAN,
-                    antithesis_member(HITS),
-                    ctx.ast.identifier_name(SPAN, "add"),
+                    ctx.ast.identifier_name(SPAN, HIT),
                     false,
                 )
                 .into(),
@@ -679,33 +678,14 @@ impl Instrumenter<'_> {
                 oxc::allocator::Box<'_, ast::TSTypeParameterInstantiation<'_>>,
             >,
             ctx.ast.vec1(ast::Argument::from(
-                branch_id.clone_in_with_semantic_ids(ctx.ast.allocator),
+                ctx.ast.expression_numeric_literal(
+                    SPAN,
+                    id as f64,
+                    None,
+                    ast::NumberBase::Decimal,
+                ),
             )),
             false,
-        );
-        ctx.ast.expression_logical(
-            SPAN,
-            ctx.ast.expression_binary(
-                SPAN,
-                Expression::ComputedMemberExpression(hits_cache_slot()),
-                ast::BinaryOperator::StrictEquality,
-                branch_id.clone_in_with_semantic_ids(ctx.ast.allocator),
-            ),
-            ast::LogicalOperator::Or,
-            ctx.ast.expression_sequence(
-                SPAN,
-                ctx.ast.vec_from_array([
-                    ctx.ast.expression_assignment(
-                        SPAN,
-                        AssignmentOperator::Assign,
-                        AssignmentTarget::ComputedMemberExpression(
-                            hits_cache_slot(),
-                        ),
-                        branch_id.clone_in_with_semantic_ids(ctx.ast.allocator),
-                    ),
-                    hit_add,
-                ]),
-            ),
         )
     }
 
@@ -713,8 +693,7 @@ impl Instrumenter<'_> {
     /// statement in a block with it at the start:
     ///
     /// ```not_rust
-    /// __bombadil__.hits_cache[<id> % 65536] === <id>
-    ///     || (__bombadil__.hits_cache[<id> % 65536] = <id>, __bombadil__.hits.add(<id>));
+    /// __bombadil__.h(<id>);
     /// ```
     ///
     /// The <id> is the block's structural 31-bit ID.
@@ -920,7 +899,7 @@ mod tests {
     }
 
     fn hook_ids(code: &str) -> Vec<u32> {
-        let hook = formatcp!("{NAMESPACE}.{HITS}.add(");
+        let hook = formatcp!("{NAMESPACE}.{HIT}(");
         code.split(hook)
             .skip(1)
             .map(|rest| {
@@ -954,6 +933,21 @@ mod tests {
             "if ({first}) {{}} else {{}}\nif ({second}) {{}} else {{}}"
         );
         assert_eq!(coverage_hits(source_id, &source), 2);
+    }
+
+    #[hegel::test(test_cases = 8)]
+    fn minified_script_stays_minified_and_records_coverage(tc: TestCase) {
+        let conditions = tc.draw(vecs(booleans()).min_size(300).max_size(500));
+        let source: String = conditions
+            .iter()
+            .map(|condition| format!("if({condition}){{}}else{{}}"))
+            .collect();
+        let code = instrument(&source, SourceType::cjs()).text;
+        assert_eq!(code.lines().count(), 1, "{code}");
+        assert_eq!(
+            coverage_hits(SourceId("/test.js".into()), &source),
+            conditions.len() as u32
+        );
     }
 
     #[test]

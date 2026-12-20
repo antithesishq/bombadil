@@ -2,12 +2,23 @@
 source: lib/bombadil-browser/src/instrumentation/js.rs
 expression: snapshot(source_text)
 ---
-globalThis.__bombadil__ = globalThis.__bombadil__ || {
-	hits: new globalThis.Set(),
-	hits_cache: new globalThis.Int32Array(65536).fill(-1)
-};
+globalThis.__bombadil__ = typeof globalThis.__bombadil__?.h === "function" ? globalThis.__bombadil__ : (() => {
+	const hits = new globalThis.Set();
+	const hits_cache = new globalThis.Int32Array(65536).fill(-1);
+	return {
+		hits,
+		hits_cache,
+		h(id) {
+			const slot = id % 65536;
+			if (hits_cache[slot] !== id) {
+				hits_cache[slot] = id;
+				hits.add(id);
+			}
+		}
+	};
+})();
 async function example(a) {
-	return a ? (__bombadil__.hits_cache[53351] === 1447678055 || (__bombadil__.hits_cache[53351] = 1447678055, __bombadil__.hits.add(1447678055)), await bar()) : (__bombadil__.hits_cache[38372] === 1015584228 || (__bombadil__.hits_cache[38372] = 1015584228, __bombadil__.hits.add(1015584228)), await baz());
+	return a ? (__bombadil__.h(1447678055), await bar()) : (__bombadil__.h(1015584228), await baz());
 }
 
 ---- blocks ----
