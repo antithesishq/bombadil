@@ -10,7 +10,7 @@ export function queryAll(root: Element, selector: string): Element[] {
       results.push(element);
     }
     if (element.shadowRoot) {
-      for (const child of Array.from(element.shadowRoot.children)) {
+      for (let child = element.shadowRoot.firstElementChild; child; child = child.nextElementSibling) {
         queue.push(child);
       }
     } else if (element instanceof HTMLSlotElement) {
@@ -25,7 +25,7 @@ export function queryAll(root: Element, selector: string): Element[] {
     ) {
       queue.push(element.contentDocument.body);
     } else {
-      for (const child of Array.from(element.children)) {
+      for (let child = element.firstElementChild; child; child = child.nextElementSibling) {
         queue.push(child);
       }
     }
