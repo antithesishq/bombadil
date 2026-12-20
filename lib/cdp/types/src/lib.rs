@@ -9,19 +9,22 @@ use serde::{Deserialize, Serialize};
 pub type MethodId = Cow<'static, str>;
 
 /// A Request sent by the client, identified by the `id`
-#[derive(Serialize, Debug, PartialEq, Eq, Clone)]
-pub struct MethodCall {
+///
+/// It borrows its parameters so that they are written straight into the
+/// frame. Some, such as a fulfilled response body, are tens of megabytes.
+#[derive(Serialize, Debug)]
+pub struct MethodCall<'a, T> {
     /// Identifier for this method call
     ///
     /// [`MethodCall`] id's must be unique for every session
     pub id: CallId,
     /// The method identifier
-    pub method: MethodId,
+    pub method: &'a str,
     /// The CDP session id of any
     #[serde(rename = "sessionId", skip_serializing_if = "Option::is_none")]
-    pub session_id: Option<String>,
+    pub session_id: Option<&'a str>,
     /// The payload of the request
-    pub params: serde_json::Value,
+    pub params: &'a T,
 }
 
 /// Identifier for a request send to the chromium server

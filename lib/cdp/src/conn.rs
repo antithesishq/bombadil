@@ -172,9 +172,9 @@ impl ConnectionInner {
 
         let call = MethodCall {
             id: call_id,
-            method: cmd.identifier(),
-            session_id: session_id.map(|id| id.inner().into()),
-            params: serde_json::to_value(&cmd)?,
+            method: &cmd.identifier(),
+            session_id: session_id.map(|id| id.inner().as_str()),
+            params: &cmd,
         };
 
         self.transport.post(call_id, serde_json::to_string(&call)?)
@@ -197,9 +197,9 @@ impl ConnectionInner {
         );
         let call = MethodCall {
             id: call_id,
-            method: method.clone(),
-            session_id: session_id.map(|id| id.inner().into()),
-            params: serde_json::to_value(&cmd)?,
+            method: &method,
+            session_id: session_id.map(|id| id.inner().as_str()),
+            params: &cmd,
         };
         let reply_rx = self
             .transport
