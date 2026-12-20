@@ -14,12 +14,12 @@ use std::thread;
 use url::Url;
 
 use crate::instrumentation;
-use crate::instrumentation::BlockRegistry;
 use crate::instrumentation::InstrumentationConfig;
 use crate::instrumentation::source_id::SourceId;
 use crate::instrumentation::source_map::{
     self, Location, SourceMap, source_mapping_url,
 };
+use crate::instrumentation::{BlockRegistry, ScriptKey};
 use crate::match_pattern::MatchPattern;
 
 pub fn instrument_js_coverage(
@@ -167,17 +167,30 @@ pub fn instrument_js_coverage(
                 )
                 .context("failed getting response body")?;
 
+            let source_id = blocks.source_id(&url, &origin);
+            let original = event
+                .response_headers
+                .iter()
+                .flatten()
+                .find(|h| h.name.eq_ignore_ascii_case("etag"));
+            let raw_body = body_response.body.as_bytes();
+            let etag = content_etag(original.map(|h| h.value.as_str()), raw_body);
+            let key = ScriptKey {
+                source_id: source_id.clone(),
+                body_hash: stdx::hash::fnv1a64(raw_body.iter().copied()),
+            };
+            // Only scripts and HTML documents are instrumented, so a body
+            // found here is one of them.
+            if let Some(encoded) = blocks.instrumented(&key) {
+                fulfill_request(&connection, &session_id, event, &encoded, etag)?;
+                return Ok(None);
+            }
+
             let body = if body_response.base64_encoded {
-                let bytes = body_response.body.as_bytes();
-                String::from_utf8(BASE64_STANDARD.decode(bytes)?)?
+                String::from_utf8(BASE64_STANDARD.decode(raw_body)?)?
             } else {
                 body_response.body.clone()
             };
-
-            let source_id = blocks.source_id(&url, &origin);
-            let original = event.response_headers.iter().flatten()
-                .find(|h| h.name.eq_ignore_ascii_case("etag"));
-            let etag = content_etag(original.map(|h| h.value.as_str()), body.as_bytes());
 
             let is_html_document = is_document
                 && event
@@ -191,34 +204,31 @@ pub fn instrument_js_coverage(
                     .map(|h| is_html_content_type(&h.value))
                     .unwrap_or_else(|| !body.trim_start().starts_with("<?xml"));
 
-            let body_instrumented = if event.resource_type
-                == network::ResourceType::Script
+            let encoded = if event.resource_type == network::ResourceType::Script
             {
                 // Block IDs depend on the map, so wait for the map before
                 // instrumenting.
                 if source_mapping_url(&body).is_some() {
                     return Ok(Some(ScriptAwaitingMap {
                         url,
-                        source_id,
+                        key,
                         text: body,
                         etag,
                     }));
                 }
-                let instrumented =
-                    instrument_script(source_id, &body, None)?;
-                blocks.register(instrumented.blocks);
-                instrumented.text
+                blocks.instrument(key, || {
+                    instrument_script(source_id, &body, None)
+                })?
             } else if is_html_document {
-                let instrumented =
+                blocks.instrument(key, || {
                     instrumentation::html::instrument_inline_scripts(
                         source_id, &body,
-                    )?;
-                blocks.register(instrumented.blocks);
-                instrumented.text
+                    )
+                })?
             } else if is_document {
                 // Non-HTML documents (XML, PDF, etc.) are passed
                 // through without instrumentation.
-                body.clone()
+                BASE64_STANDARD.encode(&body).into()
             } else {
                 bail!(
                     "should only intercept script and document resources, but got {:?}",
@@ -230,7 +240,7 @@ pub fn instrument_js_coverage(
                 &connection,
                 &session_id,
                 event,
-                body_instrumented,
+                &encoded,
                 etag,
             )?;
             Ok(None)
@@ -338,12 +348,12 @@ fn fulfill_request(
     connection: &cdp::Connection,
     session_id: &SessionId,
     event: &fetch::EventRequestPaused,
-    body_instrumented: String,
+    body_encoded: &str,
     etag: String,
 ) -> Result<()> {
     let mut builder = fetch::FulfillRequestParams::builder()
         .request_id(event.request_id.clone())
-        .body(BASE64_STANDARD.encode(body_instrumented))
+        .body(body_encoded.to_string())
         .response_code(200)
         .response_header(fetch::HeaderEntry {
             name: "etag".to_string(),
@@ -393,7 +403,7 @@ fn instrument_script(
 
 struct ScriptAwaitingMap {
     url: Url,
-    source_id: SourceId,
+    key: ScriptKey,
     text: String,
     etag: String,
 }
@@ -410,19 +420,20 @@ fn finish_script(
     SourceMapJob { event, script }: SourceMapJob,
     source_map: Option<&SourceMap>,
 ) {
-    let fulfilled =
-        instrument_script(script.source_id, &script.text, source_map).and_then(
-            |instrumented| {
-                blocks.register(instrumented.blocks);
-                fulfill_request(
-                    connection,
-                    session_id,
-                    &event,
-                    instrumented.text,
-                    script.etag,
-                )
-            },
-        );
+    let source_id = script.key.source_id.clone();
+    let fulfilled = blocks
+        .instrument(script.key, || {
+            instrument_script(source_id, &script.text, source_map)
+        })
+        .and_then(|encoded| {
+            fulfill_request(
+                connection,
+                session_id,
+                &event,
+                &encoded,
+                script.etag,
+            )
+        });
     if let Err(error) = fulfilled {
         continue_after_failure(connection, session_id, &event, error);
     }
@@ -499,12 +510,12 @@ impl SourceMapResolver {
         let script = &job.script;
         if self
             .source_maps
-            .get(&script.source_id, &script.etag)
+            .get(&script.key.source_id, &script.etag)
             .is_none()
         {
             match self.source_map(script) {
                 Ok((source_map, bytes)) => self.source_maps.put(
-                    script.source_id.clone(),
+                    script.key.source_id.clone(),
                     script.etag.clone(),
                     source_map,
                     bytes,
@@ -514,7 +525,8 @@ impl SourceMapResolver {
                 }
             }
         }
-        let source_map = self.source_maps.get(&script.source_id, &script.etag);
+        let source_map =
+            self.source_maps.get(&script.key.source_id, &script.etag);
         finish_script(
             &self.connection,
             &self.session_id,
