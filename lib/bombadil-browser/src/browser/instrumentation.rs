@@ -168,7 +168,7 @@ pub fn instrument_js_coverage(
                 let bytes = body_response.body.as_bytes();
                 String::from_utf8(BASE64_STANDARD.decode(bytes)?)?
             } else {
-                body_response.body.clone()
+                body_response.body
             };
 
             let source_id = blocks.source_id(&url, &origin);
@@ -196,7 +196,7 @@ pub fn instrument_js_coverage(
                         "skipping script file (disabled): {}",
                         event.request.url
                     );
-                    body.clone()
+                    body
                 } else {
                     // Block IDs depend on the map, so wait for the map before
                     // instrumenting.
@@ -223,12 +223,12 @@ pub fn instrument_js_coverage(
                     instrumented.text
                 } else {
                     log::debug!("skipping inline scripts (disabled)");
-                    body.clone()
+                    body
                 }
             } else if is_document {
                 // Non-HTML documents (XML, PDF, etc.) are passed
                 // through without instrumentation.
-                body.clone()
+                body
             } else {
                 bail!(
                     "should only intercept script and document resources, but got {:?}",
