@@ -50,18 +50,25 @@ export function string(generator: StringGenerator): Generated {
   return { $generate: { String: generator } };
 }
 
+/**
+ * Creates a cell whose value is extracted from each state the driver reports.
+ */
 export function extract<S extends JSON, T extends JSON>(
   query: (state: S) => T,
 ): Cell<T> {
   return bombadil.extract<S, T>(query);
 }
 
+/**
+ * Creates an action generator from the templates possible in the current state.
+ */
 export function actions(
   generate: () => Tree<ActionTemplate> | ActionTemplate[],
 ): ActionGenerator<ActionTemplate> {
   return bombadil.actions<ActionTemplate>(generate);
 }
 
+/** Combines actions and generators, each with a relative weight. */
 export function weighted(
   value: [number, ActionTemplate | ActionGenerator<ActionTemplate>][],
 ): ActionGenerator<ActionTemplate> {
