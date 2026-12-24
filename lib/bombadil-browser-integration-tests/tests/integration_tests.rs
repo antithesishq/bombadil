@@ -945,6 +945,33 @@ export const noErrorWithComponentAndCallStack = always(
 }
 
 #[test]
+fn test_console_cleared_on_navigation() {
+    // The BiDi driver keeps console entries across navigations.
+    if bidi_browser().is_some() {
+        return;
+    }
+    BrowserIntegrationTest::new("console-error-navigation")
+        .expect_definite()
+        .time_limit(Duration::from_secs(10))
+        .specification(
+            r#"
+import { eventually } from "@antithesishq/bombadil";
+import { actions, extract } from "@antithesishq/bombadil/browser";
+import { clicks, lastAction } from "@antithesishq/bombadil/browser/defaults/actions";
+const other = extract((state) => state.window.location.pathname.endsWith("/other.html"));
+const messages = extract((state) => state.console.map((entry) => entry.args[0]));
+export const leaveAndReturn = actions(() => {
+  if (lastAction.current === null) return clicks.generate();
+  return other.current ? ["Back"] : ["Wait"];
+});
+export const clearedOnLeaving = eventually(() => other.current && messages.current.length === 0);
+export const clearedOnReturning = eventually(() => lastAction.current === "Back" && !other.current && messages.current.length === 0);
+"#,
+        )
+        .run();
+}
+
+#[test]
 fn test_links() {
     BrowserIntegrationTest::new("links")
         .expect_error("404")

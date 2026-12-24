@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <title>Console Error Before Navigation</title>
+  </head>
+  <body>
+    <button>Leave</button>
+
+    <script>
+      document.querySelector("button").addEventListener("click", () => {
+        console.error("oh no, an error before leaving");
+        location.href = "other.html";
+      });
+    </script>
+  </body>
+</html>

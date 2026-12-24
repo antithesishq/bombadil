@@ -1362,17 +1362,6 @@ fn process_event(
             }
         }
         (state, InnerEvent::DownloadWillBegin { .. }) => state,
-        (
-            InnerState {
-                kind: kind @ Navigating { .. },
-                mut shared,
-            },
-            InnerEvent::ConsoleEntry(_),
-        ) => {
-            // NOTE: clearing between page navigations, but we could retain logs
-            shared.console_entries.clear();
-            InnerState { kind, shared }
-        }
         (mut state, InnerEvent::ConsoleEntry(entry)) => {
             state.shared.console_entries.push(entry);
             state
@@ -1387,8 +1376,13 @@ fn process_event(
         }
         (state, InnerEvent::FrameNavigated(frame_id, navigation_type)) => {
             if frame_id == context.frame_id {
+                // Cleared here and not when the navigation starts, because a
+                // download or a same-document navigation keeps the page. A
+                // back/forward cache restore also replays the restored page's
+                // old entries right before this event.
                 let shared = InnerStateShared {
                     generation: state.shared.generation.next(),
+                    console_entries: ConsoleEntries::default(),
                     ..state.shared
                 };
                 let kind = match navigation_type {
