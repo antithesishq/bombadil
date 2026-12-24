@@ -1362,17 +1362,22 @@ fn process_event(
             }
         }
         (state, InnerEvent::DownloadWillBegin { .. }) => state,
+        // A back/forward cache restore replays the restored page's old entries
+        // before `FrameNavigated`. Earlier states already had them.
         (
-            InnerState {
-                kind: kind @ Navigating { .. },
-                mut shared,
+            state @ InnerState {
+                kind:
+                    Navigating {
+                        navigation_type:
+                            Some(
+                                page::FrameStartedNavigatingNavigationType::HistoryDifferentDocument,
+                            ),
+                        ..
+                    },
+                ..
             },
             InnerEvent::ConsoleEntry(_),
-        ) => {
-            // NOTE: clearing between page navigations, but we could retain logs
-            shared.console_entries.clear();
-            InnerState { kind, shared }
-        }
+        ) => state,
         (mut state, InnerEvent::ConsoleEntry(entry)) => {
             state.shared.console_entries.push(entry);
             state

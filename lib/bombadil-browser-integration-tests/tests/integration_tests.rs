@@ -945,6 +945,50 @@ export const noErrorWithComponentAndCallStack = always(
 }
 
 #[test]
+fn test_console_kept_across_navigation() {
+    BrowserIntegrationTest::new("console-error-navigation")
+        .expect_definite()
+        .time_limit(Duration::from_secs(10))
+        .specification(
+            r#"
+import { eventually } from "@antithesishq/bombadil";
+import { extract } from "@antithesishq/bombadil/browser";
+export { clicks } from "@antithesishq/bombadil/browser/defaults/actions";
+const messages = extract((state) => state.console.map((entry) => entry.args[0]).join());
+export const kept = eventually(() => messages.current === "before,during");
+"#,
+        )
+        .run();
+}
+
+#[test]
+fn test_console_not_repeated_after_going_back() {
+    // The BiDi driver reports the entries that a back/forward cache restore
+    // replays.
+    if bidi_browser().is_some() {
+        return;
+    }
+    BrowserIntegrationTest::new("console-error-navigation")
+        .expect_definite()
+        .time_limit(Duration::from_secs(10))
+        .specification(
+            r#"
+import { eventually } from "@antithesishq/bombadil";
+import { actions, extract } from "@antithesishq/bombadil/browser";
+import { clicks, lastAction } from "@antithesishq/bombadil/browser/defaults/actions";
+const left = extract((state) => state.window.location.pathname === "/delay/500");
+const count = extract((state) => state.console.length);
+export const leaveAndReturn = actions(() => {
+  if (lastAction.current === null) return clicks.generate();
+  return left.current ? ["Back"] : ["Wait"];
+});
+export const notRepeated = eventually(() => lastAction.current === "Back" && !left.current && count.current === 0);
+"#,
+        )
+        .run();
+}
+
+#[test]
 fn test_links() {
     BrowserIntegrationTest::new("links")
         .expect_error("404")

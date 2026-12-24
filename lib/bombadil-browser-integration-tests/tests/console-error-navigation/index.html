@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <title>Console Error Before Navigation</title>
+  </head>
+  <body>
+    <button>Leave</button>
+
+    <script>
+      document.querySelector("button").addEventListener("click", () => {
+        console.error("before");
+        location.href = "/delay/500";
+        // The server answers after 500 ms, so this warning arrives while
+        // the page is navigating.
+        setTimeout(() => console.warn("during"), 100);
+      });
+    </script>
+  </body>
+</html>
