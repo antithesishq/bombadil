@@ -459,3 +459,61 @@ fn a_state_waiting_at_the_deadline_is_still_checked() {
     let states = open_trace::<ExternalTraceEntry>(&path).unwrap().count();
     assert_eq!(states, 1);
 }
+
+#[test]
+fn fuzz_reports_a_violation_in_a_state_without_actions() {
+    use bombadil::fuzzer;
+
+    let (driver, specification_bundle, _specification) = driver_with_spec(
+        r#"
+import { always } from "@antithesishq/bombadil";
+import { actions, extract } from "@antithesishq/bombadil/external";
+
+const count = extract((state: { count: number }) => state.count);
+
+export const countPositive = always(() => count.current > 0);
+
+export const nothing = actions(() => []);
+"#,
+        &[],
+    );
+    let output = tempfile::tempdir().unwrap();
+    let result = fuzzer::fuzz(fuzzer::FuzzOptions {
+        rng: StdRng::seed_from_u64(0),
+        driver: Arc::new(driver),
+        specification_bundle,
+        strategy: || ExternalStrategy {
+            rng: StdRng::seed_from_u64(0),
+            mode: ExternalTestMode::RandomWalk,
+            test_start: None,
+            violations_count: 0,
+            not_applied_count: 0,
+            exit_on_violation: false,
+            deadline: None,
+            quiet: true,
+        },
+        output_writer: ExternalOutputWriter {
+            root_path: output.path().join("run"),
+            overwrite: false,
+            protected: Vec::new(),
+        },
+        templates: None,
+        weights: None,
+        interrupted: Arc::default(),
+        time_limit_fuzz: Duration::from_secs(10),
+        time_limit_run: Duration::from_secs(3),
+        swarm: false,
+        parallelism: 1.try_into().unwrap(),
+        exit_on_violation: true,
+    })
+    .unwrap();
+    assert!(
+        matches!(result.exit_reason, fuzzer::FuzzExitReason::ExitOnViolation),
+        "{result:?}"
+    );
+    assert_eq!(
+        result.property_violation_run_ids.get("countPositive"),
+        Some(&BTreeSet::from([RunId(0)])),
+        "{result:?}"
+    );
+}

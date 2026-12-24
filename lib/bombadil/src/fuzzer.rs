@@ -821,8 +821,14 @@ impl<
         leaves: &Leaves<'_, Session::ActionTemplate>,
     ) -> anyhow::Result<ControlFlow<Self::StopValue, Picked<Session::Action>>>
     {
-        let picked = self.pick_action(leaves)?;
         let violations = std::mem::take(&mut self.violations);
+        let picked = match self.pick_action(leaves) {
+            Ok(picked) => picked,
+            Err(error) => {
+                self.send_step(state, None, violations);
+                return Err(error);
+            }
+        };
         self.send_step(state, Some(picked.action.clone()), violations);
         Ok(ControlFlow::Continue(picked))
     }
