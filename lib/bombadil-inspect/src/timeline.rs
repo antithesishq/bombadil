@@ -448,6 +448,23 @@ fn format_bytes(size: u64) -> String {
     if val >= 10.0 {
         format!("{:.0}{}", val as u64, suffix)
     } else {
-        format!(".{:.1}{}", (val * 10.0) as u64 % 10, suffix)
+        let tenths = (val * 10.0) as u64;
+        format!("{}.{}{}", tenths / 10, tenths % 10, suffix)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn format_bytes_keeps_whole_part_below_ten() {
+        assert_eq!(format_bytes(1023), "1023B");
+        assert_eq!(format_bytes(1024), "1.0K");
+        assert_eq!(format_bytes(1536), "1.5K");
+        assert_eq!(format_bytes(2560), "2.5K");
+        assert_eq!(format_bytes(10 * 1024 - 1), "9.9K");
+        assert_eq!(format_bytes(10 * 1024), "10K");
+        assert_eq!(format_bytes(1536 * 1024), "1.5M");
     }
 }
