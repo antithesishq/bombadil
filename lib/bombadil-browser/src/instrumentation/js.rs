@@ -1,4 +1,3 @@
-use anyhow::anyhow;
 use std::collections::{BTreeSet, HashMap};
 use std::fmt;
 use std::sync::Arc;
@@ -29,11 +28,7 @@ pub enum InstrumentationError {
     SemanticErrors(Vec<oxc::diagnostics::OxcDiagnostic>),
 }
 
-impl From<InstrumentationError> for anyhow::Error {
-    fn from(value: InstrumentationError) -> Self {
-        anyhow!(value)
-    }
-}
+impl std::error::Error for InstrumentationError {}
 
 impl fmt::Display for InstrumentationError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

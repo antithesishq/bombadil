@@ -1876,6 +1876,28 @@ export const moduleLoaded = now(() => {
 }
 
 #[test]
+fn test_script_syntax_error() {
+    BrowserIntegrationTest::new("script-syntax-error")
+        .specification(
+            r##"
+import { eventually } from "@antithesishq/bombadil";
+import { extract } from "@antithesishq/bombadil/browser";
+export { clicks } from "@antithesishq/bombadil/browser/defaults/actions";
+
+const count = extract((state) =>
+  parseInt(state.document.querySelector("#counter").textContent, 10)
+);
+
+export const buttonWorks = eventually(() => count.current >= 1).within(
+  10,
+  "seconds"
+);
+"##,
+        )
+        .run();
+}
+
+#[test]
 fn test_snapshot_references_in_violation() {
     BrowserIntegrationTest::new("snapshot-references")
         .expect_error("pageValue =")

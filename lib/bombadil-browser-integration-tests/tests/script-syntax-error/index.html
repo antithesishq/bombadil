@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <title>Script Syntax Error</title>
+  </head>
+  <body>
+    <button>Increment</button>
+    <p id="counter">0</p>
+
+    <script src="./script.js"></script>
+    <script>
+      let y = ;
+    </script>
+    <script>
+      const counter = document.querySelector("#counter");
+      let count = 0;
+      document.querySelector("button").addEventListener("click", () => {
+        count++;
+        counter.textContent = count;
+      });
+    </script>
+  </body>
+</html>
